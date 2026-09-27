@@ -18,6 +18,38 @@ export const verifyPgRestore = async (filePath: string): Promise<void> => {
   await execFileAsync("pg_restore", ["-l", filePath]);
 };
 
+export const pruneBackups = async (
+  backupDir: string,
+  keepCount: number = 7
+): Promise<string[]> => {
+  let entries: string[];
+  try {
+    entries = await fs.readdir(backupDir);
+  } catch {
+    return [];
+  }
+
+  const dumpFiles = entries.filter((file) => file.endsWith(".dump"));
+  if (dumpFiles.length <= keepCount) {
+    return [];
+  }
+
+  const fileStats = await Promise.all(
+    dumpFiles.map(async (fileName) => {
+      const fullPath = path.join(backupDir, fileName);
+      const stat = await fs.stat(fullPath);
+      return { path: fullPath, mtimeMs: stat.mtimeMs };
+    })
+  );
+
+  fileStats.sort((a, b) => b.mtimeMs - a.mtimeMs || b.path.localeCompare(a.path));
+
+  const toRemove = fileStats.slice(keepCount);
+  await Promise.all(toRemove.map((file) => fs.unlink(file.path)));
+
+  return toRemove.map((f) => f.path);
+};
+
 export const createPgDumpBackup = async (
   databaseUrl: string,
   backupDir: string
@@ -26,6 +58,7 @@ export const createPgDumpBackup = async (
   const timestamp = new Date().toISOString().replace(/[:.]/g, "-");
   const filePath = path.join(backupDir, `backup-${timestamp}.dump`);
   await execFileAsync("pg_dump", ["-Fc", "-d", databaseUrl, "-f", filePath]);
+  await pruneBackups(backupDir, 7);
   return filePath;
 };
 

@@ -73,17 +73,16 @@ if nc -z -w 1 127.0.0.1 5432 2>/dev/null; then
   exit 1
 fi
 
-echo "5. Verifying pre-migration backup behavior..."
-# Trigger a second migration inside app container; since DB now has tables, it must create a backup
+echo "5. Verifying migration backup behavior..."
+# Clean bootstrap creates one verified backup; rerun with no pending migration creates no extra dump.
+BACKUP_COUNT_BEFORE=$(docker compose exec -T app sh -c "ls -1 /app/backups/*.dump 2>/dev/null | wc -l" | tr -d '\r')
 docker compose exec -T app node dist/server/commands/migrate.js
-
-# Check that backup file was created and verified
-BACKUP_COUNT=$(docker compose exec -T app sh -c "ls -1 /app/backups/*.dump 2>/dev/null | wc -l" | tr -d '\r')
-if [ "$BACKUP_COUNT" -lt 1 ]; then
-  echo "FAIL: Expected at least 1 backup dump file in /app/backups"
+BACKUP_COUNT_AFTER=$(docker compose exec -T app sh -c "ls -1 /app/backups/*.dump 2>/dev/null | wc -l" | tr -d '\r')
+if [ "$BACKUP_COUNT_BEFORE" -lt 1 ] || [ "$BACKUP_COUNT_AFTER" -ne "$BACKUP_COUNT_BEFORE" ]; then
+  echo "FAIL: Expected one initial verified backup and no backup without a pending migration"
   exit 1
 fi
-echo "Verified pre-migration backup created ($BACKUP_COUNT dump file(s))."
+echo "Verified initial backup and no-op migration behavior ($BACKUP_COUNT_AFTER dump file(s))."
 
 echo "6. Verifying persistent restart..."
 docker compose restart

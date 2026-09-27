@@ -1,16 +1,7 @@
 import React, { useEffect, useState } from "react";
+import type { Readiness, ReadinessCheck } from "../modules/local-operations/readiness.js";
 
-export interface ReadinessCheck {
-  name: string;
-  status: "ready" | "degraded";
-  message: string;
-}
-
-export interface Readiness {
-  overall: "ready" | "degraded";
-  checkedAt: string;
-  checks: ReadinessCheck[];
-}
+export type { Readiness, ReadinessCheck };
 
 export const App: React.FC = () => {
   const [data, setData] = useState<Readiness | null>(null);

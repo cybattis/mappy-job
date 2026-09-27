@@ -1,18 +1,7 @@
 import Fastify, { type FastifyInstance, type FastifyRequest } from "fastify";
 import fastifyStatic from "@fastify/static";
 import * as fs from "node:fs";
-
-export type ReadinessCheck = {
-  name: string;
-  status: "ready" | "degraded";
-  message: string;
-};
-
-export type Readiness = {
-  overall: "ready" | "degraded";
-  checkedAt: string;
-  checks: ReadinessCheck[];
-};
+import type { Readiness } from "../../modules/local-operations/readiness.js";
 
 export type HttpConfig = {
   allowedOrigins: string[];

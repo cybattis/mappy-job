@@ -7,12 +7,13 @@ import type { ReadinessDependencies } from "./readiness.js";
 export interface LiveReadinessOptions {
   config: AppConfig;
   db: Kysely<DatabaseSchema>;
+  verifyBackup?: (filePath: string) => Promise<void>;
 }
 
 export const buildLiveReadinessDependencies = (
   options: LiveReadinessOptions
 ): ReadinessDependencies => {
-  const { config, db } = options;
+  const { config, db, verifyBackup } = options;
 
   return {
     database: async () => {
@@ -61,7 +62,7 @@ export const buildLiveReadinessDependencies = (
     },
 
     backup: async () => {
-      return findLatestBackup({ backupDir: config.BACKUP_DIR });
+      return findLatestBackup({ backupDir: config.BACKUP_DIR, verifyBackup });
     },
 
     now: () => new Date(),

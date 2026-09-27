@@ -16,6 +16,7 @@ export const startApp = async () => {
   const allowedOrigins = [
     `http://127.0.0.1:${config.APP_PORT}`,
     `http://localhost:${config.APP_PORT}`,
+    `http://[::1]:${config.APP_PORT}`,
   ];
 
   const app = await createServer({ allowedOrigins, staticRoot }, readinessProvider);

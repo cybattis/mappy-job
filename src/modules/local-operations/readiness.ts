@@ -1,4 +1,14 @@
-import type { Readiness, ReadinessCheck } from "../../server/http/create-server.js";
+export type ReadinessCheck = {
+  name: string;
+  status: "ready" | "degraded";
+  message: string;
+};
+
+export type Readiness = {
+  overall: "ready" | "degraded";
+  checkedAt: string;
+  checks: ReadinessCheck[];
+};
 
 const requiredExtensions = ["postgis", "pg_trgm", "unaccent"] as const;
 const requiredSources = ["france-travail", "la-bonne-alternance"] as const;

@@ -9,28 +9,53 @@ export const checkDatabaseHasTables = async <T>(db: Kysely<T>): Promise<boolean>
   const result = await sql<{ count: string }>`
     SELECT count(*)::text as count
     FROM information_schema.tables
-    WHERE table_schema = 'public' AND table_type = 'BASE TABLE'
+    WHERE table_schema = 'public'
+      AND table_type = 'BASE TABLE'
+      AND table_name NOT IN ('kysely_migration', 'kysely_migration_lock')
   `.execute(db);
 
   const count = Number(result.rows[0]?.count ?? "0");
   return count > 0;
 };
 
+export type MigrationBackupOperations = {
+  create: (databaseUrl: string, backupDir: string) => Promise<string>;
+  verify: (filePath: string) => Promise<void>;
+};
+
+const defaultBackupOperations: MigrationBackupOperations = {
+  create: createPgDumpBackup,
+  verify: verifyPgRestore,
+};
+
 export const runMigrations = async (
   databaseUrl?: string,
-  backupDir?: string
+  backupDir?: string,
+  backupOperations: MigrationBackupOperations = defaultBackupOperations
 ) => {
-  const config = loadConfig();
+  const config = databaseUrl
+    ? { DATABASE_URL: databaseUrl, BACKUP_DIR: backupDir ?? "./backups" }
+    : loadConfig();
   const dbUrl = databaseUrl ?? config.DATABASE_URL;
-  const bDir = backupDir ?? config.BACKUP_DIR;
+  const resolvedBackupDir = backupDir ?? config.BACKUP_DIR;
 
   const db = createDatabase(dbUrl);
 
   try {
     const result = await migrateDatabase({
       hasDatabase: () => checkDatabaseHasTables(db),
-      createBackup: () => createPgDumpBackup(dbUrl, bDir),
-      verifyBackup: (filePath) => verifyPgRestore(filePath),
+      getPendingMigrations: async () => {
+        const migrator = new Migrator({
+          db: db as unknown as Kysely<unknown>,
+          provider: new AppMigrationProvider(),
+        });
+        const migrations = await migrator.getMigrations();
+        return migrations
+          .filter((migration) => !migration.executedAt)
+          .map((migration) => migration.name);
+      },
+      createBackup: () => backupOperations.create(dbUrl, resolvedBackupDir),
+      verifyBackup: (filePath) => backupOperations.verify(filePath),
       applyMigrations: async () => {
         const migrator = new Migrator({
           db: db as unknown as Kysely<unknown>,
@@ -55,7 +80,7 @@ if (process.argv[1]?.endsWith("migrate.ts") || process.argv[1]?.endsWith("migrat
     .then((result) => {
       console.log(`Migrations complete. Applied: ${result.applied.join(", ") || "none"}`);
       if (result.backup) {
-        console.log(`Pre-migration backup verified: ${result.backup}`);
+        console.log(`Backup verified: ${result.backup}`);
       }
       process.exit(0);
     })
