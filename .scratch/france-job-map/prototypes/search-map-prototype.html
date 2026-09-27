@@ -1,0 +1,188 @@
+<!doctype html>
+<html lang="fr">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>PROTOTYPE - France Job Map</title>
+  <!-- PROTOTYPE ONLY: Three search/map interaction variants, switchable via ?variant=A|B|C. -->
+  <style>
+    :root {
+      --ink: #17201d;
+      --paper: #f4f0e6;
+      --cream: #fffaf0;
+      --red: #d54b2a;
+      --teal: #0c766e;
+      --yellow: #e8bd45;
+      --line: rgba(23, 32, 29, .18);
+      --shadow: 0 18px 55px rgba(26, 31, 28, .16);
+      --serif: Baskerville, "Iowan Old Style", Georgia, serif;
+      --sans: "Avenir Next", Futura, "Trebuchet MS", sans-serif;
+      --mono: "IBM Plex Mono", "Courier New", monospace;
+    }
+    * { box-sizing: border-box; }
+    body { margin: 0; color: var(--ink); background: var(--paper); font-family: var(--sans); }
+    button, input, select { font: inherit; }
+    button { cursor: pointer; }
+    .prototype-banner { position: fixed; z-index: 50; top: 12px; left: 50%; transform: translateX(-50%); padding: 6px 12px; background: var(--ink); color: white; border-radius: 999px; font: 700 11px/1 var(--mono); letter-spacing: .08em; text-transform: uppercase; }
+    .variant { min-height: 100vh; padding-bottom: 110px; }
+    .eyebrow { font: 800 11px/1 var(--mono); letter-spacing: .11em; text-transform: uppercase; color: var(--teal); }
+    .search-row { display: grid; grid-template-columns: minmax(180px, 1fr) minmax(170px, .7fr) auto; gap: 8px; }
+    .field { min-height: 46px; border: 1px solid var(--line); background: white; padding: 0 14px; color: var(--ink); }
+    .action { border: 0; padding: 0 18px; min-height: 46px; background: var(--red); color: white; font-weight: 800; }
+    .chip { border: 1px solid var(--line); background: transparent; border-radius: 999px; padding: 7px 10px; font-size: 12px; }
+    .chip.on { color: white; background: var(--teal); border-color: var(--teal); }
+    .precision { font: 700 10px/1 var(--mono); text-transform: uppercase; color: var(--teal); }
+    .source { font: 700 10px/1 var(--mono); text-transform: uppercase; letter-spacing: .05em; }
+    .job { border: 1px solid var(--line); background: rgba(255,255,255,.7); padding: 16px; transition: .15s ease; }
+    .job:hover, .job.selected { border-color: var(--red); box-shadow: 4px 4px 0 var(--red); transform: translate(-2px,-2px); }
+    .job h3 { margin: 5px 0 8px; font: 700 21px/1.05 var(--serif); }
+    .meta { color: #59615d; font-size: 12px; line-height: 1.45; }
+    .map { position: relative; overflow: hidden; min-height: 520px; background: #d9e5dc; border: 1px solid var(--line); }
+    .map:before { content: ""; position: absolute; inset: 0; opacity: .5; background-image: linear-gradient(30deg, transparent 47%, rgba(12,118,110,.16) 48% 52%, transparent 53%), linear-gradient(120deg, transparent 47%, rgba(12,118,110,.12) 48% 52%, transparent 53%); background-size: 68px 68px; }
+    .river { position: absolute; width: 150%; height: 70px; left: -25%; top: 44%; border: 15px solid #8fc2cb; border-left: 0; border-right: 0; transform: rotate(-12deg); opacity: .8; }
+    .marker { position: absolute; width: 34px; height: 34px; border: 3px solid white; border-radius: 50% 50% 50% 6px; background: var(--red); color: white; transform: rotate(-45deg); box-shadow: 0 4px 12px rgba(0,0,0,.25); }
+    .marker span { display: grid; place-items: center; height: 100%; transform: rotate(45deg); font: 800 11px var(--mono); }
+    .marker.approx { border-style: dashed; background: var(--teal); }
+    .marker.selected { width: 46px; height: 46px; z-index: 4; background: var(--ink); }
+    .map-note { position: absolute; z-index: 3; left: 14px; bottom: 14px; max-width: 250px; background: rgba(255,250,240,.94); padding: 12px; font-size: 12px; box-shadow: var(--shadow); }
+    .section-title { display:flex; justify-content:space-between; align-items:end; gap: 12px; }
+    .section-title h2 { margin: 0; font: 800 34px/.95 var(--serif); }
+    .remote-row { border: 1px dashed var(--teal); background: #e5f2ed; padding: 14px; }
+    .debug { position: fixed; z-index: 40; right: 14px; bottom: 78px; width: min(330px, calc(100vw - 28px)); background: rgba(23,32,29,.94); color: #e8f1ed; padding: 12px; font: 11px/1.5 var(--mono); box-shadow: var(--shadow); }
+    .switcher { position: fixed; z-index: 60; bottom: 18px; left: 50%; transform: translateX(-50%); display: flex; align-items: center; gap: 7px; padding: 7px; background: var(--ink); color: white; border-radius: 999px; box-shadow: var(--shadow); }
+    .switcher button { width: 38px; height: 38px; border: 0; border-radius: 50%; background: white; color: var(--ink); font-size: 19px; }
+    .switcher strong { min-width: 170px; text-align: center; font: 700 12px var(--mono); }
+    .a-header { padding: 54px 4vw 18px; display:grid; grid-template-columns: .7fr 1.3fr; align-items:end; gap: 30px; border-bottom: 1px solid var(--line); }
+    .a-header h1 { margin:0; max-width: 520px; font: 800 clamp(40px,6vw,82px)/.82 var(--serif); letter-spacing: -.04em; }
+    .a-tools { padding: 16px 4vw; display:flex; flex-wrap:wrap; gap:8px; border-bottom:1px solid var(--line); }
+    .a-main { display:grid; grid-template-columns: minmax(360px, .78fr) minmax(480px, 1.22fr); min-height: 650px; }
+    .a-list { padding: 24px 4vw; display:flex; flex-direction:column; gap:12px; max-height: 720px; overflow:auto; }
+    .a-main .map { position:sticky; top:0; height:720px; border-width:0 0 0 1px; }
+    .b { background: #13211f; color: #f5efdf; }
+    .b-hero { padding: 72px 5vw 24px; position:relative; z-index:4; }
+    .b-hero h1 { margin:8px 0 22px; max-width:900px; font: 800 clamp(42px,8vw,110px)/.78 var(--serif); color:#f3d26b; letter-spacing:-.05em; }
+    .b .search-row { max-width: 920px; grid-template-columns:1.2fr .8fr auto; }
+    .b .field { background:#23322f; border-color:#51615c; color:white; }
+    .b-stage { position:relative; min-height:720px; margin: 0 3vw; border:1px solid #52605c; }
+    .b-stage .map { position:absolute; inset:0; min-height:0; border:0; filter:saturate(.7) contrast(1.08); }
+    .b-deck { position:absolute; z-index:4; top:22px; left:22px; width:min(430px, calc(100% - 44px)); max-height:650px; overflow:auto; display:grid; gap:10px; }
+    .b .job { background:rgba(19,33,31,.9); border-color:#66736f; color:white; backdrop-filter:blur(8px); }
+    .b .meta { color:#bcc8c3; }
+    .b .job.selected { box-shadow:5px 5px 0 #f3d26b; border-color:#f3d26b; }
+    .b-filters { position:absolute; z-index:5; right:18px; top:18px; display:grid; gap:8px; }
+    .b .chip { color:white; background:#17201dcc; border-color:#73807c; }
+    .b .chip.on { background:#f3d26b; color:#17201d; }
+    .c { background:#f0eee8; }
+    .c-top { padding: 58px 3vw 16px; border-bottom:4px solid var(--ink); display:flex; align-items:end; justify-content:space-between; gap:20px; }
+    .c-top h1 { margin:0; font: 900 clamp(36px,5vw,68px)/.85 var(--sans); text-transform:uppercase; letter-spacing:-.06em; }
+    .c-search { padding:14px 3vw; border-bottom:1px solid var(--ink); }
+    .c-main { display:grid; grid-template-columns: 1fr 360px; }
+    .table-wrap { overflow:auto; }
+    table { width:100%; border-collapse:collapse; min-width:830px; }
+    th { position:sticky; top:0; background:#e1ded4; padding:10px; text-align:left; border-bottom:2px solid var(--ink); font:800 10px var(--mono); text-transform:uppercase; }
+    td { padding:13px 10px; border-bottom:1px solid var(--line); font-size:13px; vertical-align:top; }
+    tr.pick { background:#fff3ca; }
+    tr:hover { background:white; }
+    .c-side { border-left:2px solid var(--ink); padding:16px; }
+    .c-side .map { min-height:330px; position:sticky; top:12px; }
+    .review { margin-top:14px; border:2px solid var(--red); padding:13px; background:#fff; }
+    .review h3 { margin:0 0 7px; font:800 18px var(--serif); }
+    @media (max-width: 820px) {
+      .search-row { grid-template-columns: 1fr; }
+      .a-header { grid-template-columns:1fr; padding-top:72px; }
+      .a-main { grid-template-columns:1fr; }
+      .a-main .map { position:relative; height:440px; border-left:0; border-top:1px solid var(--line); }
+      .b-hero { padding-top:78px; }
+      .b-stage { margin:0; border-left:0; border-right:0; }
+      .b-deck { bottom:18px; top:auto; max-height:55%; }
+      .b-filters { top:14px; right:14px; }
+      .c-top { padding-top:76px; align-items:start; flex-direction:column; }
+      .c-main { grid-template-columns:1fr; }
+      .c-side { border:0; border-top:2px solid var(--ink); }
+      .debug { display:none; }
+    }
+  </style>
+</head>
+<body>
+  <div class="prototype-banner">Throwaway prototype</div>
+  <main id="app"></main>
+  <div class="debug" id="debug"></div>
+  <nav class="switcher" aria-label="Prototype variants">
+    <button id="prev" aria-label="Previous variant">←</button>
+    <strong id="variantLabel"></strong>
+    <button id="next" aria-label="Next variant">→</button>
+  </nav>
+  <script>
+    const variants = [
+      { key: 'A', name: 'Atlas split' },
+      { key: 'B', name: 'Map command deck' },
+      { key: 'C', name: 'Triage table' }
+    ];
+    const jobs = [
+      { id:'j1', title:'Développeur Python · Data', company:'Cartes & Territoires', place:'Nantes 44000', precision:'Adresse', distance:'2,1 km', age:'Publié il y a 1 j', contract:'CDI', mode:'Hybride', sources:'2 listings · 2 Sources', grouped:true, x:45, y:34 },
+      { id:'j2', title:'Ingénieur backend Python', company:'Océan Logiciel', place:'Saint-Herblain 44800', precision:'Commune · approximatif', distance:'7,4 km', age:'Publié il y a 3 j', contract:'CDI', mode:'Sur site', sources:'France Travail', grouped:false, x:27, y:56 },
+      { id:'j3', title:'Alternance développeur SIG', company:'Atelier Latitude', place:'Rezé 44400', precision:'Rue', distance:'4,9 km', age:'Publié il y a 6 h', contract:'Alternance', mode:'Hybride', sources:'La bonne alternance', grouped:false, x:59, y:67 },
+      { id:'j4', title:'Data engineer Python', company:'Hexa Flux', place:'France', precision:'Télétravail complet', distance:'Hors carte', age:'Publié il y a 2 j', contract:'CDD', mode:'Télétravail', sources:'France Travail', grouped:false, remote:true },
+      { id:'j5', title:'Développeur Python', company:'Cartes & Territoires', place:'Nantes 44000', precision:'Possible Duplicate', distance:'2,1 km', age:'Publié il y a 1 j', contract:'CDI', mode:'Hybride', sources:'La bonne alternance', duplicate:true, x:48, y:37 }
+    ];
+    const state = { query:'développeur python', location:'Nantes 44000 · 10 km', selected:'j1', remote:true, mapMoved:false, broad:false, variant:'A' };
+
+    function selectedJob() { return jobs.find(j => j.id === state.selected) || jobs[0]; }
+    function marker(job) {
+      if (job.remote) return '';
+      const cls = ['marker', job.precision.includes('approximatif') ? 'approx' : '', state.selected === job.id ? 'selected' : ''].filter(Boolean).join(' ');
+      return `<button class="${cls}" data-select="${job.id}" style="left:${job.x}%;top:${job.y}%" aria-label="${job.title}"><span>${job.id.slice(1)}</span></button>`;
+    }
+    function mapHtml() {
+      return `<div class="map"><div class="river"></div>${jobs.map(marker).join('')}<div class="map-note"><strong>${state.mapMoved ? 'Carte déplacée' : 'Nantes · rayon 10 km'}</strong><br>${state.mapMoved ? 'La zone visible ne modifie pas encore la recherche.' : '3 opportunités dans le rayon · 1 position approximative'}<br><button class="chip" data-action="move">${state.mapMoved ? 'Revenir au rayon' : 'Simuler déplacement'}</button></div></div>`;
+    }
+    function jobCard(job) {
+      return `<article class="job ${state.selected === job.id ? 'selected' : ''}" data-select="${job.id}">
+        <div class="source">${job.sources}</div><h3>${job.title}</h3>
+        <div class="meta"><strong>${job.company}</strong> · ${job.place}<br>${job.contract} · ${job.mode} · ${job.distance}<br>${job.age}</div>
+        <p class="precision">${job.precision}${job.grouped ? ' · Groupée' : ''}</p>
+      </article>`;
+    }
+    function searchHtml() {
+      return `<div class="search-row"><input class="field" value="${state.query}" aria-label="Métier ou mots-clés"><input class="field" value="${state.location}" aria-label="Lieu et rayon"><button class="action">Rechercher</button></div>`;
+    }
+    function chips() {
+      return `<button class="chip on">CDI + CDD</button><button class="chip">Hybride + télétravail</button><button class="chip">7 derniers jours</button><button class="chip">Occupation</button><button class="chip">Source</button>`;
+    }
+    function remoteHtml() {
+      const r = jobs.find(j => j.remote);
+      return state.remote ? `<section class="remote-row"><span class="eyebrow">Hors carte · télétravail complet</span><strong> ${r.title}</strong> · ${r.company} · ${r.contract}</section>` : '';
+    }
+    function renderA() {
+      return `<div class="variant a"><header class="a-header"><div><span class="eyebrow">12 opportunités · 14 listings</span><h1>Le travail, remis sur la carte.</h1></div>${searchHtml()}</header><div class="a-tools">${chips()}</div><section class="a-main"><div class="a-list"><div class="section-title"><h2>Dans 10 km</h2><span class="meta">Tri: pertinence</span></div>${jobs.filter(j=>!j.remote&&!j.duplicate).map(jobCard).join('')}${remoteHtml()}</div>${mapHtml()}</section></div>`;
+    }
+    function renderB() {
+      return `<div class="variant b"><header class="b-hero"><span class="eyebrow">Exploration géographique</span><h1>Où voulez-vous travailler?</h1>${searchHtml()}</header><section class="b-stage">${mapHtml()}<div class="b-filters"><button class="chip on">10 km</button><button class="chip">Filtres · 4</button><button class="chip">Liste ↕</button></div><div class="b-deck">${jobs.filter(j=>!j.remote&&!j.duplicate).map(jobCard).join('')}${remoteHtml()}</div></section></div>`;
+    }
+    function renderC() {
+      const rows = jobs.filter(j=>!j.remote).map(j => `<tr class="${state.selected === j.id ? 'pick' : ''}" data-select="${j.id}"><td><strong>${j.title}</strong><br><span class="meta">${j.company}</span></td><td>${j.place}<br><span class="precision">${j.precision}</span></td><td>${j.contract}<br>${j.mode}</td><td>${j.age}</td><td>${j.sources}</td></tr>`).join('');
+      return `<div class="variant c"><header class="c-top"><div><span class="eyebrow">Mode vérification</span><h1>Radar emplois</h1></div><strong>12 opportunités / 14 listings</strong></header><div class="c-search">${searchHtml()}<div style="margin-top:10px">${chips()}</div></div><section class="c-main"><div class="table-wrap"><table><thead><tr><th>Opportunité</th><th>Lieu</th><th>Contrat</th><th>Fraîcheur</th><th>Provenance</th></tr></thead><tbody>${rows}</tbody></table>${remoteHtml()}</div><aside class="c-side">${mapHtml()}<div class="review"><span class="eyebrow">À vérifier</span><h3>Possible Duplicate</h3><p>${jobs[4].title} · ${jobs[4].company}</p><button class="chip">Comparer</button> <button class="chip">Garder séparé</button></div></aside></section></div>`;
+    }
+    function updateUrl() { const url = new URL(location.href); url.searchParams.set('variant', state.variant); history.replaceState({}, '', url); }
+    function render() {
+      const renderer = state.variant === 'B' ? renderB : state.variant === 'C' ? renderC : renderA;
+      document.getElementById('app').innerHTML = renderer();
+      const v = variants.find(x => x.key === state.variant);
+      document.getElementById('variantLabel').textContent = `${v.key} · ${v.name}`;
+      document.getElementById('debug').textContent = `STATE\nvariant: ${state.variant}\nquery: ${state.query}\nlocation: ${state.location}\nselected: ${selectedJob().title}\nremote section: ${state.remote}\nmap moved: ${state.mapMoved}\nduplicate review: 1 pending`;
+      document.querySelectorAll('[data-select]').forEach(el => el.addEventListener('click', () => { state.selected = el.dataset.select; render(); }));
+      document.querySelectorAll('[data-action="move"]').forEach(el => el.addEventListener('click', () => { state.mapMoved = !state.mapMoved; render(); }));
+    }
+    function cycle(step) { const i = variants.findIndex(v => v.key === state.variant); state.variant = variants[(i + step + variants.length) % variants.length].key; updateUrl(); render(); }
+    const requested = new URL(location.href).searchParams.get('variant');
+    state.variant = variants.some(v => v.key === requested) ? requested : 'A';
+    document.getElementById('prev').addEventListener('click', () => cycle(-1));
+    document.getElementById('next').addEventListener('click', () => cycle(1));
+    document.addEventListener('keydown', e => {
+      if (!['ArrowLeft','ArrowRight'].includes(e.key) || ['INPUT','TEXTAREA'].includes(document.activeElement.tagName) || document.activeElement.isContentEditable) return;
+      cycle(e.key === 'ArrowLeft' ? -1 : 1);
+    });
+    updateUrl(); render();
+  </script>
+</body>
+</html>
