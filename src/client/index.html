@@ -1,0 +1,93 @@
+<!DOCTYPE html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>France Job Map - System Status</title>
+    <style>
+      :root {
+        --bg: #f8fafc;
+        --text: #0f172a;
+        --border: #cbd5e1;
+        --card-bg: #ffffff;
+        --ready-bg: #f0fdf4;
+        --ready-border: #16a34a;
+        --ready-text: #14532d;
+        --degraded-bg: #fffbeb;
+        --degraded-border: #d97706;
+        --degraded-text: #78350f;
+      }
+      body {
+        margin: 0;
+        font-family: system-ui, -apple-system, sans-serif;
+        background-color: var(--bg);
+        color: var(--text);
+        line-height: 1.5;
+        padding: 1.5rem;
+      }
+      .container {
+        max-width: 640px;
+        margin: 0 auto;
+      }
+      .card {
+        background: var(--card-bg);
+        border: 1px solid var(--border);
+        border-radius: 8px;
+        padding: 1.5rem;
+        margin-top: 1rem;
+      }
+      .badge {
+        display: inline-block;
+        padding: 0.25rem 0.75rem;
+        font-weight: 700;
+        border-radius: 4px;
+        font-size: 0.875rem;
+      }
+      .badge-ready {
+        background: var(--ready-bg);
+        color: var(--ready-text);
+        border: 1px solid var(--ready-border);
+      }
+      .badge-degraded {
+        background: var(--degraded-bg);
+        color: var(--degraded-text);
+        border: 1px solid var(--degraded-border);
+      }
+      ul {
+        list-style: none;
+        padding: 0;
+        margin: 1rem 0 0 0;
+      }
+      li {
+        padding: 0.75rem 0;
+        border-bottom: 1px solid var(--border);
+      }
+      li:last-child {
+        border-bottom: none;
+      }
+      .check-header {
+        display: flex;
+        justify-content: space-between;
+        align-items: center;
+        margin-bottom: 0.25rem;
+      }
+      .check-name {
+        font-weight: 600;
+        text-transform: capitalize;
+      }
+      .check-message {
+        font-size: 0.875rem;
+        color: #334155;
+      }
+    </style>
+  </head>
+  <body>
+    <div id="root">
+      <main class="container">
+        <h1>France Job Map</h1>
+        <p>Loading system status...</p>
+      </main>
+    </div>
+    <script type="module" src="./main.tsx"></script>
+  </body>
+</html>

@@ -1,0 +1,49 @@
+import * as path from "node:path";
+import { loadConfig } from "./config.js";
+import { createDatabase } from "./database.js";
+import { createServer } from "./http/create-server.js";
+import { checkReadiness } from "../modules/local-operations/readiness.js";
+import { buildLiveReadinessDependencies } from "../modules/local-operations/create-readiness-provider.js";
+
+export const startApp = async () => {
+  const config = loadConfig();
+  const db = createDatabase(config.DATABASE_URL);
+
+  const dependencies = buildLiveReadinessDependencies({ config, db });
+  const readinessProvider = () => checkReadiness(dependencies);
+
+  const staticRoot = path.resolve(process.cwd(), "dist/client");
+  const allowedOrigins = [
+    `http://127.0.0.1:${config.APP_PORT}`,
+    `http://localhost:${config.APP_PORT}`,
+  ];
+
+  const app = await createServer({ allowedOrigins, staticRoot }, readinessProvider);
+
+  const close = async () => {
+    await app.close();
+    await db.destroy();
+  };
+
+  process.on("SIGINT", async () => {
+    await close();
+    process.exit(0);
+  });
+
+  process.on("SIGTERM", async () => {
+    await close();
+    process.exit(0);
+  });
+
+  const address = await app.listen({ host: config.APP_HOST, port: config.APP_PORT });
+  console.log(`France Job Map started at ${address}`);
+
+  return { app, db, close };
+};
+
+if (process.argv[1]?.endsWith("main.ts") || process.argv[1]?.endsWith("main.js")) {
+  startApp().catch((err) => {
+    console.error("Failed to start application:", err);
+    process.exit(1);
+  });
+}
