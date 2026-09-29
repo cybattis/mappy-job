@@ -4,18 +4,25 @@ set -euo pipefail
 APP_PORT="${APP_PORT:-3081}"
 export APP_PORT
 
-echo "=== Owner Journey: Local Runtime Foundation (Port $APP_PORT) ==="
+# Every invocation owns disposable volumes; never select the owner's Compose project.
+readonly JOURNEY_PROJECT="mappy-job-journey-$$-${RANDOM}"
+readonly COMPOSE_FILE="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)/docker-compose.yml"
+compose() {
+  docker compose --project-name "$JOURNEY_PROJECT" --file "$COMPOSE_FILE" "$@"
+}
+
+echo "=== Owner Journey: Local Runtime Foundation (Port $APP_PORT, Project $JOURNEY_PROJECT) ==="
 
 cleanup() {
   echo "Cleaning up containers and volumes..."
-  docker compose down -v --remove-orphans > /dev/null 2>&1 || true
+  compose down -v --remove-orphans > /dev/null 2>&1 || true
 }
 
 trap cleanup EXIT
 
 echo "1. Starting clean stack via Docker Compose..."
-docker compose down -v --remove-orphans > /dev/null 2>&1 || true
-docker compose up -d --build
+compose down -v --remove-orphans > /dev/null 2>&1 || true
+compose up -d --build
 
 echo "Waiting for app to become healthy..."
 RETRIES=30
@@ -30,7 +37,7 @@ done
 
 if [ $RETRIES -eq 0 ]; then
   echo "FAIL: App did not start in time. Logs:"
-  docker compose logs
+  compose logs
   exit 1
 fi
 
@@ -75,9 +82,9 @@ fi
 
 echo "5. Verifying migration backup behavior..."
 # Clean bootstrap creates one verified backup; rerun with no pending migration creates no extra dump.
-BACKUP_COUNT_BEFORE=$(docker compose exec -T app sh -c "ls -1 /app/backups/*.dump 2>/dev/null | wc -l" | tr -d '\r')
-docker compose exec -T app node dist/server/commands/migrate.js
-BACKUP_COUNT_AFTER=$(docker compose exec -T app sh -c "ls -1 /app/backups/*.dump 2>/dev/null | wc -l" | tr -d '\r')
+BACKUP_COUNT_BEFORE=$(compose exec -T app sh -c "ls -1 /app/backups/*.dump 2>/dev/null | wc -l" | tr -d '\r')
+compose exec -T app node dist/server/commands/migrate.js
+BACKUP_COUNT_AFTER=$(compose exec -T app sh -c "ls -1 /app/backups/*.dump 2>/dev/null | wc -l" | tr -d '\r')
 if [ "$BACKUP_COUNT_BEFORE" -lt 1 ] || [ "$BACKUP_COUNT_AFTER" -ne "$BACKUP_COUNT_BEFORE" ]; then
   echo "FAIL: Expected one initial verified backup and no backup without a pending migration"
   exit 1
@@ -85,7 +92,7 @@ fi
 echo "Verified initial backup and no-op migration behavior ($BACKUP_COUNT_AFTER dump file(s))."
 
 echo "6. Verifying persistent restart..."
-docker compose restart
+compose restart
 sleep 2
 
 STATUS_AFTER_RESTART=$(curl -s -H "Host: 127.0.0.1:$APP_PORT" http://127.0.0.1:$APP_PORT/api/readiness)

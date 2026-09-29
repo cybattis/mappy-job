@@ -1,3 +1,5 @@
+import { currentSchemaVersion } from "../../server/migrations/version.js";
+
 export type ReadinessCheck = {
   name: string;
   status: "ready" | "degraded";
@@ -12,11 +14,11 @@ export type Readiness = {
 
 const requiredExtensions = ["postgis", "pg_trgm", "unaccent"] as const;
 const requiredSources = ["france-travail", "la-bonne-alternance"] as const;
-const expectedSchemaVersion = 1;
+const expectedSchemaVersion = currentSchemaVersion;
 
 export type ReadinessDependencies = {
   database: () => Promise<{ extensions: string[]; schemaVersion: number }>;
-  sourceRegistry: () => Promise<{ approvedSources: string[] }>;
+  sourceRegistry: () => Promise<{ approvedSources: string[]; permittedSources: string[] }>;
   credentials: () => Promise<Record<(typeof requiredSources)[number], "configured" | "missing">>;
   backup: () => Promise<{ state: "verified"; createdAt: string } | { state: "missing" | "invalid" }>;
   now: () => Date;
@@ -47,14 +49,20 @@ export const checkReadiness = async (dependencies: ReadinessDependencies): Promi
     : degraded("schema", `Expected schema version ${expectedSchemaVersion}`);
 
   let sourceRegistryCheck: ReadinessCheck;
+  let sourcePermissionCheck: ReadinessCheck;
   try {
     const registry = await dependencies.sourceRegistry();
     const missing = requiredSources.filter((source) => !registry.approvedSources.includes(source));
     sourceRegistryCheck = missing.length === 0
-      ? ready("source-registry", "Approved Sources configured")
-      : degraded("source-registry", `Missing approved Sources: ${missing.map(sourceName).join(", ")}`);
+      ? ready("source-registry", "Source Registry minimum fields configured")
+      : degraded("source-registry", `Missing or invalid approved Sources: ${missing.map(sourceName).join(", ")}`);
+    const blocked = requiredSources.filter((source) => !registry.permittedSources.includes(source));
+    sourcePermissionCheck = blocked.length === 0
+      ? ready("source-permissions", "Owner accepted configured Source terms")
+      : degraded("source-permissions", `Source ingestion blocked pending valid registry and accepted terms: ${blocked.map(sourceName).join(", ")}`);
   } catch {
     sourceRegistryCheck = degraded("source-registry", "Source Registry unavailable");
+    sourcePermissionCheck = degraded("source-permissions", "Source permission unavailable; ingestion blocked");
   }
 
   let credentialsCheck: ReadinessCheck;
@@ -78,7 +86,7 @@ export const checkReadiness = async (dependencies: ReadinessDependencies): Promi
     backupCheck = degraded("backup", "Backup state unavailable");
   }
 
-  const checks = [databaseCheck, schemaCheck, sourceRegistryCheck, credentialsCheck, backupCheck];
+  const checks = [databaseCheck, schemaCheck, sourceRegistryCheck, sourcePermissionCheck, credentialsCheck, backupCheck];
   return {
     overall: checks.every((check) => check.status === "ready") ? "ready" : "degraded",
     checkedAt: dependencies.now().toISOString(),

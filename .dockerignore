@@ -1,0 +1,22 @@
+# Build context contains application inputs only, never local runtime data.
+**
+!package.json
+!pnpm-lock.yaml
+!pnpm-workspace.yaml
+!tsconfig.json
+!tsconfig.server.json
+!vite.config.ts
+!src/
+!src/**
+!scripts/
+!scripts/entrypoint.sh
+
+# Keep secrets excluded even if placed inside application directories.
+**/.env
+**/.env.*
+**/secrets/**
+**/*.pem
+**/*.key
+**/*.dump
+**/backups/**
+**/node_modules/**

@@ -3,8 +3,11 @@ import { describe, expect, it } from "vitest";
 import { checkReadiness, type ReadinessDependencies } from "./readiness.js";
 
 const healthyDependencies = (): ReadinessDependencies => ({
-  database: async () => ({ extensions: ["postgis", "pg_trgm", "unaccent"], schemaVersion: 1 }),
-  sourceRegistry: async () => ({ approvedSources: ["france-travail", "la-bonne-alternance"] }),
+  database: async () => ({ extensions: ["postgis", "pg_trgm", "unaccent"], schemaVersion: 2 }),
+  sourceRegistry: async () => ({
+    approvedSources: ["france-travail", "la-bonne-alternance"],
+    permittedSources: ["france-travail", "la-bonne-alternance"],
+  }),
   credentials: async () => ({
     "france-travail": "configured",
     "la-bonne-alternance": "configured",
@@ -22,9 +25,44 @@ describe("startup readiness", () => {
       { name: "database", status: "ready" },
       { name: "schema", status: "ready" },
       { name: "source-registry", status: "ready" },
+      { name: "source-permissions", status: "ready" },
       { name: "credentials", status: "ready" },
       { name: "backup", status: "ready" },
     ]);
+  });
+
+  it("keeps an unmigrated runtime-only database degraded", async () => {
+    const dependencies = healthyDependencies();
+    dependencies.database = async () => ({ extensions: ["postgis", "pg_trgm", "unaccent"], schemaVersion: 1 });
+    const result = await checkReadiness(dependencies);
+    expect(result.overall).toBe("degraded");
+    expect(result.checks.find((check) => check.name === "schema")).toEqual({
+      name: "schema", status: "degraded", message: "Expected schema version 2",
+    });
+  });
+
+  it("reports blocked ingestion even with valid registry and configured credentials", async () => {
+    const dependencies = healthyDependencies();
+    dependencies.sourceRegistry = async () => ({
+      approvedSources: ["france-travail", "la-bonne-alternance"], permittedSources: [],
+    });
+    const result = await checkReadiness(dependencies);
+    expect(result.overall).toBe("degraded");
+    expect(result.checks.find((check) => check.name === "source-registry")?.status).toBe("ready");
+    expect(result.checks.find((check) => check.name === "credentials")?.status).toBe("ready");
+    expect(result.checks.find((check) => check.name === "source-permissions")).toEqual({
+      name: "source-permissions", status: "degraded",
+      message: "Source ingestion blocked pending valid registry and accepted terms: France Travail, La bonne alternance",
+    });
+  });
+
+  it("fails permission closed when Source Registry is unavailable", async () => {
+    const dependencies = healthyDependencies();
+    dependencies.sourceRegistry = async () => { throw new Error("password=secret"); };
+    const result = await checkReadiness(dependencies);
+    expect(result.overall).toBe("degraded");
+    expect(result.checks.find((check) => check.name === "source-permissions")?.status).toBe("degraded");
+    expect(JSON.stringify(result)).not.toContain("password=secret");
   });
 
   it("reports degraded checks without exposing credential values", async () => {
@@ -66,6 +104,6 @@ describe("startup readiness", () => {
       message: "Database unavailable",
     });
     expect(JSON.stringify(result)).not.toContain("client-secret");
-    expect(result.checks).toHaveLength(5);
+    expect(result.checks).toHaveLength(6);
   });
 });

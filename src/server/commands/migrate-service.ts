@@ -1,8 +1,10 @@
 export type MigrationDependencies = {
-  hasDatabase: () => Promise<boolean>;
+  // Retained for existing callers; backup safety no longer depends on table presence.
+  hasDatabase?: () => Promise<boolean>;
   getPendingMigrations: () => Promise<string[]>;
   createBackup: () => Promise<string>;
   verifyBackup: (path: string) => Promise<void>;
+  finalizeBackup?: (path: string) => Promise<void>;
   applyMigrations: () => Promise<string[]>;
 };
 
@@ -17,20 +19,11 @@ export const migrateDatabase = async (dependencies: MigrationDependencies): Prom
     return { applied: [], backup: null };
   }
 
-  const existingData = await dependencies.hasDatabase();
-  let backup: string | null = null;
-
-  if (existingData) {
-    backup = await dependencies.createBackup();
-    await dependencies.verifyBackup(backup);
-  }
-
+  // Bootstrap is a schema change too; its empty starting state must be recoverable.
+  const backup = await dependencies.createBackup();
+  await dependencies.verifyBackup(backup);
+  await dependencies.finalizeBackup?.(backup);
   const applied = await dependencies.applyMigrations();
-
-  if (!existingData) {
-    backup = await dependencies.createBackup();
-    await dependencies.verifyBackup(backup);
-  }
 
   return { applied, backup };
 };

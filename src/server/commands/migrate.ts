@@ -2,7 +2,7 @@ import { sql, Migrator, type Kysely } from "kysely";
 import { loadConfig } from "../config.js";
 import { createDatabase } from "../database.js";
 import { AppMigrationProvider } from "../migrations/provider.js";
-import { createPgDumpBackup, verifyPgRestore } from "../backup.js";
+import { createPgDumpBackup, pruneBackups, verifyPgRestore } from "../backup.js";
 import { migrateDatabase } from "./migrate-service.js";
 
 export const checkDatabaseHasTables = async <T>(db: Kysely<T>): Promise<boolean> => {
@@ -39,7 +39,7 @@ export const runMigrations = async (
   const dbUrl = databaseUrl ?? config.DATABASE_URL;
   const resolvedBackupDir = backupDir ?? config.BACKUP_DIR;
 
-  const db = createDatabase(dbUrl);
+  const db = createDatabase(dbUrl, { purpose: "maintenance" });
 
   try {
     const result = await migrateDatabase({
@@ -56,6 +56,9 @@ export const runMigrations = async (
       },
       createBackup: () => backupOperations.create(dbUrl, resolvedBackupDir),
       verifyBackup: (filePath) => backupOperations.verify(filePath),
+      finalizeBackup: async (filePath) => {
+        await pruneBackups(resolvedBackupDir, 7, filePath);
+      },
       applyMigrations: async () => {
         const migrator = new Migrator({
           db: db as unknown as Kysely<unknown>,

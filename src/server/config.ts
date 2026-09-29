@@ -3,11 +3,13 @@ import { z } from "zod";
 const environmentSchema = z.object({
   APP_HOST: z.string().min(1).default("127.0.0.1"),
   APP_PORT: z.coerce.number().int().min(1).max(65535).default(3081),
-  DATABASE_URL: z.string().min(1),
+  DATABASE_URL: z.string().min(1).default("postgres://localhost:5432/mappy_job"),
   BACKUP_DIR: z.string().min(1).default("./backups"),
   FRANCE_TRAVAIL_CLIENT_ID: z.string().optional(),
   FRANCE_TRAVAIL_CLIENT_SECRET: z.string().optional(),
   LA_BONNE_ALTERNANCE_API_KEY: z.string().optional(),
+  FRANCE_TRAVAIL_ACCEPTED_TERMS_VERSION: z.string().optional(),
+  LA_BONNE_ALTERNANCE_ACCEPTED_TERMS_VERSION: z.string().optional(),
 });
 
 export type AppConfig = z.infer<typeof environmentSchema>;

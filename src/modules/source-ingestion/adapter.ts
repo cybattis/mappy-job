@@ -1,0 +1,70 @@
+export type Checkpoint = string | null;
+
+export type CollectionRequest = {
+  runId: string;
+  mode: "scheduled" | "manual" | "dry-run" | "backfill";
+  checkpoint: Checkpoint;
+  signal?: AbortSignal;
+};
+
+// Only approved Source values cross this seam, never raw response bodies.
+export type ListingValues = {
+  title: string;
+  description: string | null;
+  employerName: string | null;
+  publishedAt: string | null;
+  updatedAt: string | null;
+  expiresAt: string | null;
+  originalUrl: string | null;
+  applicationUrls: readonly string[];
+  contractCode: string | null;
+  occupationCodes: readonly string[];
+  workLocationMode: "on-site" | "hybrid" | "fully-remote" | "unspecified";
+  location: {
+    label: string | null;
+    communeCode: string | null;
+    postalCode: string | null;
+    latitude: number | null;
+    longitude: number | null;
+    precision: "point" | "address" | "street" | "locality" | "commune" |
+      "postal-ambiguous" | "department" | "region" | "unknown";
+  };
+  upstreamPublisher: { name: string; listingId: string | null } | null;
+};
+
+export type Observation =
+  | { kind: "listing"; sourceListingId: string; values: ListingValues }
+  | { kind: "deleted"; sourceListingId: string }
+  | {
+      kind: "rejected";
+      sourceListingId: string | null;
+      code: "invalid-record" | "missing-required-field" | "unsupported-value";
+    };
+
+// Diagnostics are codes and bounded numeric hints, not upstream error text.
+export type Diagnostic = {
+  code: "retry" | "rate-limit" | "retrieval-failed";
+  attempt: number;
+  retryAfterSeconds?: number;
+};
+
+export type CollectionManifest = {
+  scope: "complete" | "incremental";
+  complete: boolean;
+  expectedPartitions: readonly string[];
+  completedPartitions: readonly string[];
+  observedCount: number;
+  sourceUpdatedAt: string | null;
+  proposedCheckpoint: Checkpoint;
+};
+
+export type CollectionEvent =
+  | { kind: "observation"; observation: Observation }
+  | { kind: "diagnostic"; diagnostic: Diagnostic }
+  | { kind: "manifest"; manifest: CollectionManifest };
+
+// Exactly one terminal manifest. Exceptions or early termination prove no completeness.
+export interface SourceAdapter {
+  readonly sourceKey: string;
+  collect(request: CollectionRequest): AsyncIterable<CollectionEvent>;
+}

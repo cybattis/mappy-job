@@ -3,21 +3,56 @@ import { promisify } from "node:util";
 import * as fs from "node:fs/promises";
 import * as path from "node:path";
 import pg from "pg";
+import { randomUUID } from "node:crypto";
+import { createServer } from "node:net";
 
 const execFileAsync = promisify(execFile);
+
+const selectHostPort = (): Promise<number> => new Promise((resolve, reject) => {
+  const server = createServer();
+  server.once("error", reject);
+  server.listen(0, "127.0.0.1", () => {
+    const address = server.address();
+    if (address === null || typeof address === "string") {
+      server.close();
+      reject(new Error("Could not select isolated database port"));
+      return;
+    }
+    server.close((error) => error ? reject(error) : resolve(address.port));
+  });
+});
+
+const waitForDatabase = async (connectionString: string): Promise<void> => {
+  const deadline = Date.now() + 30_000;
+  while (Date.now() < deadline) {
+    const client = new pg.Client({ connectionString, connectionTimeoutMillis: 1000,
+      statement_timeout: 1000, query_timeout: 1500 });
+    try {
+      await client.connect();
+      await client.query("select 1");
+      return;
+    } catch {
+      await new Promise((resolve) => setTimeout(resolve, 250));
+    } finally { await client.end().catch(() => undefined); }
+  }
+  throw new Error("Isolated PostGIS failed to accept connections within timeout");
+};
 
 export interface IsolatedDatabase {
   containerId: string;
   connectionString: string;
   createBackup: (databaseUrl: string, backupDir: string) => Promise<string>;
   verifyBackup: (filePath: string) => Promise<void>;
+  restoreBackup: (filePath: string) => Promise<string>;
+  restart: () => Promise<void>;
   stop: () => Promise<void>;
 }
 
 export const startIsolatedPostgis = async (
   image: string = "postgis/postgis:16-3.4-alpine"
 ): Promise<IsolatedDatabase> => {
-  const containerName = `test-postgis-${Date.now()}-${Math.floor(Math.random() * 10000)}`;
+  const containerName = `test-postgis-${randomUUID()}`;
+  const selectedPort = await selectHostPort();
 
   const { stdout: containerIdRaw } = await execFileAsync("docker", [
     "run",
@@ -32,7 +67,7 @@ export const startIsolatedPostgis = async (
     "-e",
     "POSTGRES_DB=test_mappy_job",
     "-p",
-    "127.0.0.1::5432",
+    `127.0.0.1:${selectedPort}:5432`,
     image,
   ]);
 
@@ -59,28 +94,11 @@ export const startIsolatedPostgis = async (
     const hostPort = match[1];
 
     const connectionString = `postgres://test_user:test_password@127.0.0.1:${hostPort}/test_mappy_job`;
-    let ready = false;
-    for (let i = 0; i < 60; i++) {
-      const client = new pg.Client({ connectionString });
-      try {
-        await client.connect();
-        await client.query("select 1");
-        ready = true;
-        break;
-      } catch {
-        await new Promise((resolve) => setTimeout(resolve, 500));
-      } finally {
-        await client.end().catch(() => undefined);
-      }
-    }
-
-    if (!ready) {
-      throw new Error("Isolated PostGIS container failed to accept host connections within timeout");
-    }
+    await waitForDatabase(connectionString);
 
     const createBackup = async (_databaseUrl: string, backupDir: string): Promise<string> => {
       await fs.mkdir(backupDir, { recursive: true });
-      const fileName = `backup-${new Date().toISOString().replace(/[:.]/g, "-")}.dump`;
+      const fileName = `backup-${new Date().toISOString().replace(/[:.]/g, "-")}-${randomUUID()}.dump`;
       const hostPath = path.join(backupDir, fileName);
       const containerPath = `/tmp/${fileName}`;
       await execFileAsync("docker", [
@@ -110,7 +128,26 @@ export const startIsolatedPostgis = async (
       }
     };
 
-    return { containerId, connectionString, createBackup, verifyBackup, stop };
+    const restoreBackup = async (filePath: string): Promise<string> => {
+      const databaseName = `restore_${randomUUID().replaceAll("-", "")}`;
+      const containerPath = `/tmp/${databaseName}.dump`;
+      await execFileAsync("docker", ["exec", containerId, "createdb", "-U", "test_user", databaseName]);
+      await execFileAsync("docker", ["cp", filePath, `${containerId}:${containerPath}`]);
+      try {
+        await execFileAsync("docker", ["exec", containerId, "pg_restore", "--exit-on-error",
+          "-U", "test_user", "-d", databaseName, containerPath]);
+      } finally {
+        await execFileAsync("docker", ["exec", containerId, "rm", "-f", containerPath]);
+      }
+      const restoredUrl = new URL(connectionString);
+      restoredUrl.pathname = `/${databaseName}`;
+      return restoredUrl.toString();
+    };
+    const restart = async (): Promise<void> => {
+      await execFileAsync("docker", ["restart", "-t", "2", containerId]);
+      await waitForDatabase(connectionString);
+    };
+    return { containerId, connectionString, createBackup, verifyBackup, restoreBackup, restart, stop };
   } catch (error) {
     await stop();
     throw error;

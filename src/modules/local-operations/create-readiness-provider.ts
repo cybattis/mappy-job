@@ -2,7 +2,9 @@ import { sql, type Kysely } from "kysely";
 import type { AppConfig } from "../../server/config.js";
 import type { DatabaseSchema } from "../../server/database.js";
 import { findLatestBackup } from "../../server/backup.js";
+import { currentSchemaMigration, currentSchemaVersion } from "../../server/migrations/version.js";
 import type { ReadinessDependencies } from "./readiness.js";
+import { evaluateSourcePermission, isValidSourceRegistryEntry } from "../source-ingestion/permission.js";
 
 export interface LiveReadinessOptions {
   config: AppConfig;
@@ -25,11 +27,11 @@ export const buildLiveReadinessDependencies = (
       let schemaVersion = 0;
       try {
         const migrationResult = await sql<{ name: string }>`
-          SELECT name FROM kysely_migration ORDER BY timestamp DESC LIMIT 1
+          SELECT name FROM kysely_migration ORDER BY timestamp DESC, name DESC LIMIT 1
         `.execute(db);
         const latest = migrationResult.rows[0]?.name;
-        if (latest === "001_runtime_foundation") {
-          schemaVersion = 1;
+        if (latest === currentSchemaMigration) {
+          schemaVersion = currentSchemaVersion;
         }
       } catch {
         schemaVersion = 0;
@@ -39,21 +41,26 @@ export const buildLiveReadinessDependencies = (
     },
 
     sourceRegistry: async () => {
-      const result = await db
-        .selectFrom("source_registry")
-        .select("source_key")
-        .where("permission_status", "=", "approved")
-        .execute();
+      const result = await db.selectFrom("source_registry").selectAll().execute();
+      const acceptedVersions: Record<string, string | undefined> = {
+        "france-travail": config.FRANCE_TRAVAIL_ACCEPTED_TERMS_VERSION,
+        "la-bonne-alternance": config.LA_BONNE_ALTERNANCE_ACCEPTED_TERMS_VERSION,
+      };
       return {
-        approvedSources: result.map((r) => r.source_key),
+        approvedSources: result.filter((entry) =>
+          isValidSourceRegistryEntry(entry) && entry.permission_status === "approved")
+          .map((entry) => entry.source_key),
+        permittedSources: result.filter((entry) =>
+          evaluateSourcePermission(entry, acceptedVersions[entry.source_key]) === "permitted")
+          .map((entry) => entry.source_key),
       };
     },
 
     credentials: async () => {
       const hasFranceTravail = Boolean(
-        config.FRANCE_TRAVAIL_CLIENT_ID && config.FRANCE_TRAVAIL_CLIENT_SECRET
+        config.FRANCE_TRAVAIL_CLIENT_ID?.trim() && config.FRANCE_TRAVAIL_CLIENT_SECRET?.trim()
       );
-      const hasLaBonneAlternance = Boolean(config.LA_BONNE_ALTERNANCE_API_KEY);
+      const hasLaBonneAlternance = Boolean(config.LA_BONNE_ALTERNANCE_API_KEY?.trim());
 
       return {
         "france-travail": hasFranceTravail ? "configured" : "missing",

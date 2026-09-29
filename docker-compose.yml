@@ -24,14 +24,19 @@ services:
       APP_HOST: 0.0.0.0
       APP_PORT: ${APP_PORT:-3081}
       BACKUP_DIR: /app/backups
+      DATABASE_STARTUP_ATTEMPTS: ${DATABASE_STARTUP_ATTEMPTS:-30}
+      MIGRATION_STARTUP_TIMEOUT_SECONDS: ${MIGRATION_STARTUP_TIMEOUT_SECONDS:-300}
       FRANCE_TRAVAIL_CLIENT_ID: ${FRANCE_TRAVAIL_CLIENT_ID:-}
       FRANCE_TRAVAIL_CLIENT_SECRET: ${FRANCE_TRAVAIL_CLIENT_SECRET:-}
       LA_BONNE_ALTERNANCE_API_KEY: ${LA_BONNE_ALTERNANCE_API_KEY:-}
+      FRANCE_TRAVAIL_ACCEPTED_TERMS_VERSION: ${FRANCE_TRAVAIL_ACCEPTED_TERMS_VERSION:-}
+      LA_BONNE_ALTERNANCE_ACCEPTED_TERMS_VERSION: ${LA_BONNE_ALTERNANCE_ACCEPTED_TERMS_VERSION:-}
     volumes:
       - backup_data:/app/backups
     depends_on:
       db:
-        condition: service_healthy
+        # App owns bounded readiness polling and remains available for diagnostics.
+        condition: service_started
 
 volumes:
   db_data:

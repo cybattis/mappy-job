@@ -1,7 +1,96 @@
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
+import { createDatabase } from "../../server/database.js";
+import { loadConfig } from "../../server/config.js";
+import { deterministicSourcesFixture } from "../../test/fixtures/sources.js";
 import { buildLiveReadinessDependencies } from "./create-readiness-provider.js";
 
 describe("buildLiveReadinessDependencies", () => {
+  for (const [migration, expectedVersion] of [
+    ["002_canonical_catalog", 2], ["001_runtime_foundation", 0], ["999_unknown", 0],
+  ] as const) {
+    it(`recognizes only the supported schema ledger entry (${migration})`, async () => {
+      const db = createDatabase("postgres://localhost/unused");
+      try {
+        const execute = vi.spyOn(db.getExecutor(), "executeQuery")
+          .mockResolvedValueOnce({ rows: [{ extname: "postgis" }, { extname: "pg_trgm" }, { extname: "unaccent" }] })
+          .mockResolvedValueOnce({ rows: [{ name: migration }] });
+        const deps = buildLiveReadinessDependencies({
+          db, config: loadConfig({ DATABASE_URL: "postgres://localhost/unused" }),
+        });
+        expect(await deps.database()).toEqual({
+          extensions: ["postgis", "pg_trgm", "unaccent"], schemaVersion: expectedVersion,
+        });
+        expect(execute.mock.calls[1]?.[0].sql.replace(/\s+/g, " "))
+          .toContain("ORDER BY timestamp DESC, name DESC LIMIT 1");
+      } finally { await db.destroy(); }
+    });
+  }
+
+  it("keeps schema unready when the migration ledger cannot be read", async () => {
+    const db = createDatabase("postgres://localhost/unused");
+    try {
+      vi.spyOn(db.getExecutor(), "executeQuery")
+        .mockResolvedValueOnce({ rows: [{ extname: "postgis" }] })
+        .mockRejectedValueOnce(new Error("ledger unavailable password=secret"));
+      const deps = buildLiveReadinessDependencies({
+        db, config: loadConfig({ DATABASE_URL: "postgres://localhost/unused" }),
+      });
+      expect(await deps.database()).toEqual({ extensions: ["postgis"], schemaVersion: 0 });
+    } finally { await db.destroy(); }
+  });
+  it("does not convert seeded registry placeholders into permission", async () => {
+    const db = createDatabase("postgres://localhost/unused");
+    try {
+      vi.spyOn(db.getExecutor(), "executeQuery").mockResolvedValue({ rows: deterministicSourcesFixture });
+      const deps = buildLiveReadinessDependencies({
+        db,
+        config: {
+          APP_HOST: "127.0.0.1", APP_PORT: 3080,
+          DATABASE_URL: "postgres://localhost/unused", BACKUP_DIR: "./backups",
+          FRANCE_TRAVAIL_ACCEPTED_TERMS_VERSION: "owner-confirmed-at-runtime",
+          LA_BONNE_ALTERNANCE_ACCEPTED_TERMS_VERSION: "owner-confirmed-at-runtime",
+        },
+      });
+      expect(await deps.sourceRegistry()).toEqual({
+        approvedSources: ["france-travail", "la-bonne-alternance"], permittedSources: [],
+      });
+    } finally { await db.destroy(); }
+  });
+
+  it("reports only valid registry entries and explicitly matched terms", async () => {
+    const db = createDatabase("postgres://localhost/unused");
+    try {
+      vi.spyOn(db.getExecutor(), "executeQuery").mockResolvedValue({ rows: deterministicSourcesFixture
+        .map((entry) => ({ ...entry, terms_version: "fixture-terms-v1",
+          attribution: entry.source_key === "la-bonne-alternance" ? "" : entry.attribution })) });
+      const deps = buildLiveReadinessDependencies({
+        db,
+        config: {
+          APP_HOST: "127.0.0.1", APP_PORT: 3080,
+          DATABASE_URL: "postgres://localhost/unused", BACKUP_DIR: "./backups",
+          FRANCE_TRAVAIL_ACCEPTED_TERMS_VERSION: "fixture-terms-v1",
+          LA_BONNE_ALTERNANCE_ACCEPTED_TERMS_VERSION: "fixture-terms-v1",
+        },
+      });
+      expect(await deps.sourceRegistry()).toEqual({
+        approvedSources: ["france-travail"], permittedSources: ["france-travail"],
+      });
+    } finally { await db.destroy(); }
+  });
+  it("treats whitespace-only credentials as missing", async () => {
+    const db = createDatabase("postgres://localhost/unused");
+    try {
+      const deps = buildLiveReadinessDependencies({
+        db, config: loadConfig({ DATABASE_URL: "postgres://localhost/unused",
+          FRANCE_TRAVAIL_CLIENT_ID: " ", FRANCE_TRAVAIL_CLIENT_SECRET: "\t",
+          LA_BONNE_ALTERNANCE_API_KEY: "\n" }),
+      });
+      expect(await deps.credentials()).toEqual({
+        "france-travail": "missing", "la-bonne-alternance": "missing",
+      });
+    } finally { await db.destroy(); }
+  });
+
   it("inspects credentials from environment without returning secret values", async () => {
     const deps = buildLiveReadinessDependencies({
       config: {
