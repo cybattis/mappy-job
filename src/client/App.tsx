@@ -1,94 +1,124 @@
-import React, { useEffect, useState } from "react";
-import type { Readiness, ReadinessCheck } from "../modules/local-operations/readiness.js";
+import React, { useEffect, useRef, useState } from "react";
+import { Map as MapLibre, Marker, NavigationControl } from "maplibre-gl";
+import { sampleJobs, type SampleJob } from "./sample-jobs.js";
 
-export type { Readiness, ReadinessCheck };
+const styleUrl = "https://data.geopf.fr/annexes/ressources/vectorTiles/styles/PLAN.IGN/standard.json";
 
 export const App: React.FC = () => {
-  const [data, setData] = useState<Readiness | null>(null);
-  const [error, setError] = useState<string | null>(null);
-  const [loading, setLoading] = useState(true);
+  const [selectedId, setSelectedId] = useState(sampleJobs[0].id);
+  const [view, setView] = useState<"list" | "map">("list");
+  const [mapWarning, setMapWarning] = useState(false);
+  const mapElement = useRef<HTMLDivElement>(null);
+  const mapRef = useRef<MapLibre | null>(null);
+  const markersRef = useRef(new Map<string, Marker>());
+  const listButtons = useRef(new Map<string, HTMLButtonElement>());
 
   useEffect(() => {
-    fetch("/api/readiness")
-      .then(async (res) => {
-        const json = await res.json();
-        setData(json);
-      })
-      .catch((err) => {
-        setError(err instanceof Error ? err.message : "Failed to load status");
-      })
-      .finally(() => {
-        setLoading(false);
+    if (!mapElement.current) return;
+    let map: MapLibre;
+    try {
+      map = new MapLibre({
+        container: mapElement.current,
+        style: styleUrl,
+        center: [2.35, 46.6],
+        zoom: 5,
+        maxBounds: [[-6, 40], [12, 52]],
+        attributionControl: false,
       });
+    } catch {
+      setMapWarning(true);
+      return;
+    }
+    mapRef.current = map;
+    map.addControl(new NavigationControl(), "top-right");
+    map.on("error", () => setMapWarning(true));
+    map.on("load", () => setMapWarning(false));
+
+    for (const job of sampleJobs) {
+      const button = document.createElement("button");
+      button.type = "button";
+      button.className = "map-pin";
+      button.setAttribute("aria-label", `Select sample job: ${job.title} in ${job.city}`);
+      button.addEventListener("click", () => {
+        setSelectedId(job.id);
+        const focusCard = () => {
+          listButtons.current.get(job.id)?.focus();
+          listButtons.current.get(job.id)?.scrollIntoView?.({ block: "nearest" });
+        };
+        if (window.matchMedia?.("(max-width: 760px)").matches) {
+          setView("list");
+          requestAnimationFrame(focusCard);
+        } else {
+          focusCard();
+        }
+      });
+      markersRef.current.set(job.id, new Marker({ element: button })
+        .setLngLat([job.longitude, job.latitude]).addTo(map));
+    }
+
+    return () => {
+      markersRef.current.forEach((marker) => marker.remove());
+      markersRef.current.clear();
+      map.remove();
+      mapRef.current = null;
+    };
   }, []);
 
-  if (loading) {
-    return (
-      <main className="container">
-        <h1>France Job Map</h1>
-        <p>Checking system readiness...</p>
-      </main>
-    );
-  }
+  useEffect(() => {
+    for (const [id, marker] of markersRef.current) {
+      marker.getElement().classList.toggle("selected", id === selectedId);
+    }
+  }, [selectedId]);
 
-  if (error || !data) {
-    return (
-      <main className="container">
-        <h1>France Job Map</h1>
-        <div className="card">
-          <h2>System Unavailable</h2>
-          <p>{error || "No readiness data returned."}</p>
-        </div>
-      </main>
-    );
-  }
+  useEffect(() => {
+    if (view === "map") mapRef.current?.resize();
+  }, [view]);
 
-  const isReady = data.overall === "ready";
+  function selectJob(job: SampleJob) {
+    setSelectedId(job.id);
+    const map = mapRef.current;
+    if (!map) return;
+    const center: [number, number] = [job.longitude, job.latitude];
+    if (window.matchMedia?.("(prefers-reduced-motion: reduce)").matches) {
+      map.jumpTo({ center, zoom: Math.max(map.getZoom(), 6) });
+    } else {
+      map.easeTo({ center, zoom: Math.max(map.getZoom(), 6), duration: 650 });
+    }
+  }
 
   return (
-    <main className="container">
-      <header>
-        <h1>France Job Map</h1>
-        <p>Local Runtime Foundation</p>
+    <main className="app-shell">
+      <header className="masthead">
+        <div><p className="eyebrow">An atlas of possibilities / France</p><h1>Work has a place.</h1>
+          <p className="intro">Explore a handful of imagined roles across France. This is a map demo, not a directory of open positions.</p></div>
+        <strong className="demo-stamp">SYNTHETIC DATA<br />NOT LIVE JOBS</strong>
       </header>
-
-      <section className="card" aria-labelledby="status-heading">
-        <div className="check-header">
-          <h2 id="status-heading" style={{ margin: 0 }}>
-            System Status
-          </h2>
-          <span
-            className={`badge ${isReady ? "badge-ready" : "badge-degraded"}`}
-            role="status"
-          >
-            {isReady ? "[Ready]" : "[Degraded]"}
-          </span>
-        </div>
-        <p style={{ margin: "0.5rem 0", fontSize: "0.875rem", color: "#64748b" }}>
-          Checked at: {new Date(data.checkedAt).toLocaleString()}
-        </p>
-
-        <ul aria-label="Readiness checks">
-          {data.checks.map((check) => {
-            const checkReady = check.status === "ready";
-            return (
-              <li key={check.name}>
-                <div className="check-header">
-                  <span className="check-name">{check.name.replace("-", " ")}</span>
-                  <span
-                    className={`badge ${
-                      checkReady ? "badge-ready" : "badge-degraded"
-                    }`}
-                  >
-                    {checkReady ? "OK" : "DEGRADED"}
-                  </span>
-                </div>
-                <div className="check-message">{check.message}</div>
-              </li>
-            );
-          })}
-        </ul>
-      </section>
+      <div className="mobile-switch" role="group" aria-label="Choose view">
+        <button type="button" aria-pressed={view === "list"} onClick={() => setView("list")}>List</button>
+        <button type="button" aria-pressed={view === "map"} onClick={() => setView("map")}>Map</button>
+      </div>
+      <div className="atlas-layout">
+        <section className={`jobs-panel ${view === "map" ? "mobile-hidden" : ""}`} aria-labelledby="jobs-heading">
+          <div className="panel-heading"><div><p className="eyebrow">01 / Browse</p><h2 id="jobs-heading">Sample jobs <span>({sampleJobs.length})</span></h2></div><p>Choose a card to locate it on the map.</p></div>
+          <ul className="job-list">{sampleJobs.map((job, index) => (
+            <li key={job.id} className={selectedId === job.id ? "active-job" : ""}>
+              <button type="button" ref={(element) => { if (element) listButtons.current.set(job.id, element); else listButtons.current.delete(job.id); }}
+                aria-pressed={selectedId === job.id} onClick={() => selectJob(job)}>
+                <span className="job-index">{String(index + 1).padStart(2, "0")}</span>
+                <span className="job-copy"><span className="sample-label">Sample job</span><strong>{job.title}</strong><span>{job.city} · {job.region}</span><small>{job.note}</small></span>
+                <span className="job-arrow" aria-hidden="true">↗</span>
+              </button>
+            </li>
+          ))}</ul>
+        </section>
+        <section className={`map-panel ${view === "list" ? "mobile-hidden" : ""}`} aria-label="Map of sample jobs">
+          <div className="map-topline"><span>02 / Locate</span><span>France · approximate city centers</span></div>
+          <div ref={mapElement} className="map-canvas" aria-label="Interactive France map" />
+          {mapWarning && <p className="map-warning" role="status">Map unavailable (tiles or browser graphics). Sample job list remains available.</p>}
+          <div className="map-credit">Map data © <a href="https://data.geopf.fr/tms/1.0.0/PLAN.IGN/metadata.json" target="_blank" rel="noopener noreferrer">IGN / PLAN IGN</a> · External tiles use network access</div>
+        </section>
+      </div>
+      <footer className="footnote">A local prototype. All job titles and descriptions are fictional; locations mark approximate city centers.</footer>
     </main>
   );
 };

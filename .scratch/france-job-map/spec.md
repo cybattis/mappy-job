@@ -1,7 +1,7 @@
 # France Job Map MVP Specification
 
-Status: implementation-ready planning artifact
-Scope: private, local, single-user MVP
+Status: revised map-first MVP; prior full job-discovery plan deferred
+Scope: private, local, single-user sample-job map
 
 ## Authority
 
@@ -13,11 +13,11 @@ This specification defines implementation behavior. Use these sources in order w
 4. Architecture decision records for durable implementation constraints.
 5. Research artifacts only for source facts, terms, and external references.
 
-Do not add public deployment, multi-user access, accounts, moderation cases, monetization, or future-public infrastructure. Material ambiguity becomes a new decision ticket rather than an implementation assumption.
+Do not add public deployment, multi-user access, accounts, moderation cases, monetization, or future-public infrastructure. The map-first acceptance gates below supersede older full-discovery requirements in this document and its linked decision tickets; all Source ingestion, job verification, grouping, search, and operations sections are deferred design, not MVP gates. Material ambiguity becomes a new decision ticket rather than an implementation assumption.
 
 ## Destination
 
-Build a private local France-focused job-discovery app for one Job Seeker. App searches approved Job Listings, groups proven duplicate listings into Employment Opportunities, and presents synchronized list and map views with honest location precision and Source provenance.
+Build a private local France map showing several explicitly synthetic sample jobs, with synchronized markers and list. No live Job Listing verification or Source credentials required for MVP. Real ingestion, grouping, search, and job validity checks belong to a later phase.
 
 ## Non-goals
 
@@ -36,15 +36,7 @@ Build a private local France-focused job-discovery app for one Job Seeker. App s
 
 ## Prerequisites
 
-Human provides:
-
-- Docker and Docker Compose
-- Local disk and network access
-- France Travail client ID and secret
-- La bonne alternance API key
-- Acceptance of current Source terms
-
-Credentials use runtime environment variables or mounted secret files. Never commit them or store them in app database, browser, logs, or backups.
+MVP needs local app runtime and map tile network access. Docker Compose is optional if the local Node.js runtime is available. France Travail credentials, La bonne alternance API key, and Source terms acceptance are not required to view synthetic sample jobs. Existing secret boundaries remain in force for later live ingestion.
 
 ## Domain
 
@@ -52,16 +44,11 @@ Use canonical terms from [`CONTEXT.md`](../../CONTEXT.md), especially Job Listin
 
 ## Primary Owner Journey
 
-1. Start app with one Docker Compose command.
-2. App validates database, migrations, credentials, Source Registry, and latest backups.
-3. App synchronizes approved Sources when freshness deadline requires it.
-4. Owner searches by free text, optional Occupation Category, and optional Search Anchor/radius.
-5. Owner refines by contract, Work-Location Mode, publication date, Occupation Category, and Source.
-6. App shows ranked Employment Opportunities in synchronized list and map.
-7. Owner inspects Source, freshness, precision, grouping, and application destination.
-8. Owner leaves app through explicit `Apply on <domain>` link.
-9. Owner may hide/correct locally or review a Possible Duplicate.
-10. Owner sees local Source health, retries failed Source, rebuilds projection, or restores backup when needed.
+1. Start the local app without Source credentials.
+2. See France basemap, sample-job markers, and matching list with a prominent synthetic-data label.
+3. Select a marker to highlight its list item; select a list item to focus its marker.
+4. Pan/zoom map and repeat selection at desktop and 390 px width.
+5. When tiles fail, keep sample-job list usable and show a map warning.
 
 ## Search and Filters
 
@@ -286,34 +273,27 @@ Detailed decision: [Define Source Operations and Recovery](issues/19-source-oper
 
 Detailed decision: [Define MVP Acceptance Gates](issues/13-mvp-acceptance-gates.md).
 
-Must pass:
+Map-first MVP must pass:
 
-- clean full sync for both Sources;
-- exact fixture correctness across search, geography, grouping, lifecycle, and overrides;
-- every visible listing fresh with safe destination checked within 24 hours;
-- at 500k listings/300k opportunities: search p95 <500 ms, first 50 <1 s, detail <300 ms;
-- keyboard core journey, visible focus, semantic controls, list equivalent, WCAG AA contrast, 200% zoom, reduced motion, no color-only state;
-- current Chromium/Firefox desktop and 390 px narrow viewport;
-- loopback-only access and data-minimization checks;
-- IGN outage leaves list/search/detail usable; manual fallback switches attribution;
-- latest verified backup <24 hours and successful restore preserving local decisions;
-- zero mandatory paid services;
-- five real owner searches, application destinations, local correction, and backup restore feel usable.
+- local launch without Source credentials shows multiple explicitly synthetic sample jobs on a France map and matching list;
+- marker/list selection stays synchronized; pan/zoom works on desktop and 390 px viewport;
+- list remains usable with a clear map warning when tiles fail;
+- keyboard selection, visible focus, reduced motion, and 200% zoom preserve the basic journey;
+- app binds to loopback and rejects non-local Host/Origin; no mandatory paid service;
+- automated sample/interaction tests and production build pass; owner confirms desktop and narrow-width sample-map journey.
+
+No live Source sync, job validity or application-link verification, freshness deadline, duplicate review, full search/filter, load benchmark, or backup restore is an MVP acceptance gate. See revised [acceptance ticket](issues/13-mvp-acceptance-gates.md).
 
 ## Implementation Sequence
 
-Implement and verify one vertical slice at a time:
+Current MVP sequence:
 
-1. Local runtime foundation: one package, Compose, PostGIS, migrations, backups, fixture harness, module interfaces.
-2. France Travail vertical: Adapter through canonical storage to trustworthy list/detail.
-3. Geography and search: official reference imports, geocoding, normalization, filtering, radius, ranking.
-4. Atlas split UI: list/map sync, IGN basemap, responsive switch, precision/remote/broad behavior.
-5. La bonne alternance vertical: ingestion, provenance, Source overlap, grouping, Possible Duplicate review.
-6. Lifecycle and local operations: freshness, link validation, local overrides, status, retries, backup/restore/runbook.
-7. Hardening: performance dataset, accessibility, browser/narrow viewport, outage behavior, complete acceptance suite, five owner journeys.
+1. Bundle a small deterministic synthetic France job dataset; label it as sample data, not live openings.
+2. Render an interactive France basemap and synchronized marker/list selection with narrow-width layout.
+3. Verify loopback startup, map outage fallback, keyboard behavior, sample-data tests, build, and owner sample-map journey.
 
-Each slice includes module-interface tests, database integration tests, and one runnable owner journey before next slice. Do not pre-create speculative full backlog; implementation planning creates first executable slice and near-term blockers only.
+Prior Source ingestion, verification, search, grouping, and operations sequence is deferred until a new scope decision. Do not make these prerequisites for sample map.
 
 ## Definition of Done
 
-MVP implementation is done when every acceptance gate passes and owner confirms local journey is useful. Out-of-scope features remain absent even when easy to add.
+Map-first MVP is done when revised sample-map acceptance gates pass and owner confirms local marker/list journey is useful. Existing full-discovery foundation code may remain dormant; do not require or present job verification as complete.

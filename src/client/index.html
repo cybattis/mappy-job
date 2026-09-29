@@ -3,91 +3,67 @@
   <head>
     <meta charset="UTF-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-    <title>France Job Map - System Status</title>
+    <meta name="theme-color" content="#ede9df" />
+    <title>France Job Map | Sample Atlas</title>
     <style>
-      :root {
-        --bg: #f8fafc;
-        --text: #0f172a;
-        --border: #cbd5e1;
-        --card-bg: #ffffff;
-        --ready-bg: #f0fdf4;
-        --ready-border: #16a34a;
-        --ready-text: #14532d;
-        --degraded-bg: #fffbeb;
-        --degraded-border: #d97706;
-        --degraded-text: #78350f;
+      :root { font-family: 'Trebuchet MS', sans-serif; color: #23322b; background: #ede9df; font-synthesis: none; }
+      * { box-sizing: border-box; }
+      body { margin: 0; min-width: 320px; background: radial-gradient(ellipse at 3% 2%, #f9f7ee 0, transparent 48%), #ede9df; }
+      button { font: inherit; cursor: pointer; }
+      a { color: inherit; }
+      :focus-visible { outline: 3px solid #cc6c39; outline-offset: 3px; }
+      .app-shell { max-width: 1600px; margin: auto; padding: clamp(18px, 3vw, 48px); }
+      .masthead { display: flex; align-items: end; justify-content: space-between; gap: 24px; padding: 14px 0 35px; }
+      .eyebrow, .demo-stamp, .map-topline, .job-index, .sample-label, .footnote { text-transform: uppercase; letter-spacing: .13em; font-size: 11px; font-weight: 700; }
+      .eyebrow { color: #a3512d; margin: 0 0 12px; }
+      h1, h2, .job-copy strong { font-family: Georgia, serif; letter-spacing: -.05em; }
+      h1 { font-size: clamp(44px, 6vw, 88px); line-height: .98; margin: 0; font-weight: 600; }
+      .intro { max-width: 580px; font-size: 16px; line-height: 1.55; margin: 18px 0 0; color: #5c655d; }
+      .demo-stamp { border: 1px solid #a3512d; color: #a3512d; padding: 13px 16px; line-height: 1.5; transform: rotate(3deg); white-space: nowrap; text-align: center; }
+      .atlas-layout { display: grid; grid-template-columns: minmax(320px, .9fr) minmax(0, 1.5fr); gap: 14px; align-items: stretch; }
+      .jobs-panel, .map-panel { border: 1px solid #bdc2b3; background: #faf9f4; min-height: 600px; }
+      .jobs-panel { padding: 28px; }
+      .panel-heading { display: flex; justify-content: space-between; align-items: end; gap: 14px; border-bottom: 1px solid #cbd0c1; padding-bottom: 22px; }
+      h2 { font-size: clamp(25px, 2.5vw, 36px); font-weight: 600; margin: 0; }
+      h2 span { font-size: 18px; color: #a3512d; vertical-align: top; }
+      .panel-heading > p { color: #697269; margin: 0; max-width: 130px; font-size: 12px; line-height: 1.4; }
+      .job-list { list-style: none; padding: 0; margin: 0; }
+      .job-list li { border-bottom: 1px solid #d8dcd1; }
+      .job-list button { width: 100%; text-align: left; border: 0; background: transparent; display: flex; align-items: start; gap: 15px; padding: 21px 9px; color: inherit; transition: background .2s ease; }
+      .job-list button:hover, .active-job button { background: #edf1e6; }
+      .active-job button { box-shadow: inset 4px 0 #a3512d; }
+      .job-index { color: #a3512d; padding-top: 3px; }
+      .job-copy { display: grid; gap: 5px; flex: 1; }
+      .sample-label { color: #a3512d; font-size: 10px; }
+      .job-copy strong { font-size: clamp(18px, 1.7vw, 23px); line-height: 1.15; }
+      .job-copy > span:not(.sample-label) { font-size: 13px; font-weight: 700; }
+      .job-copy small { font-size: 12px; line-height: 1.4; color: #697269; }
+      .job-arrow { color: #a3512d; font-size: 21px; }
+      .map-panel { position: relative; overflow: hidden; display: flex; flex-direction: column; background: #dce4d9; }
+      .map-topline { display: flex; justify-content: space-between; gap: 10px; padding: 16px 20px; border-bottom: 1px solid #bdc2b3; background: #faf9f4; }
+      .map-topline span:last-child { color: #697269; }
+      .map-canvas { min-height: 520px; flex: 1; }
+      .map-pin { display: block; width: 25px; height: 25px; border: 4px solid #fffdf7; border-radius: 50%; background: #a3512d; box-shadow: 0 2px 12px #23322b66; padding: 0; }
+      .map-pin.selected { width: 36px; height: 36px; background: #22392d; box-shadow: 0 0 0 5px #a3512d99; }
+      .map-warning { position: absolute; top: 56px; left: 12px; right: 12px; background: #fff8ed; border: 1px solid #a3512d; padding: 12px; margin: 0; font-weight: 700; z-index: 2; }
+      .map-credit { background: #faf9f4; padding: 10px 16px; font-size: 11px; line-height: 1.4; }
+      .footnote { margin: 23px 0 0; color: #697269; line-height: 1.6; }
+      .mobile-switch { display: none; }
+      @media (max-width: 760px) {
+        .masthead { align-items: start; padding-bottom: 25px; }
+        .demo-stamp { font-size: 9px; padding: 8px; }
+        .atlas-layout { display: block; }
+        .mobile-switch { display: flex; gap: 5px; margin-bottom: 12px; }
+        .mobile-switch button { flex: 1; border: 1px solid #698274; padding: 11px; color: #23322b; background: #faf9f4; font-weight: 700; }
+        .mobile-switch button[aria-pressed="true"] { background: #233e31; color: white; }
+        .mobile-hidden { display: none; }
+        .jobs-panel, .map-panel { min-height: 530px; }
+        .jobs-panel { padding: 18px; }
+        .map-canvas { height: 530px; }
       }
-      body {
-        margin: 0;
-        font-family: system-ui, -apple-system, sans-serif;
-        background-color: var(--bg);
-        color: var(--text);
-        line-height: 1.5;
-        padding: 1.5rem;
-      }
-      .container {
-        max-width: 640px;
-        margin: 0 auto;
-      }
-      .card {
-        background: var(--card-bg);
-        border: 1px solid var(--border);
-        border-radius: 8px;
-        padding: 1.5rem;
-        margin-top: 1rem;
-      }
-      .badge {
-        display: inline-block;
-        padding: 0.25rem 0.75rem;
-        font-weight: 700;
-        border-radius: 4px;
-        font-size: 0.875rem;
-      }
-      .badge-ready {
-        background: var(--ready-bg);
-        color: var(--ready-text);
-        border: 1px solid var(--ready-border);
-      }
-      .badge-degraded {
-        background: var(--degraded-bg);
-        color: var(--degraded-text);
-        border: 1px solid var(--degraded-border);
-      }
-      ul {
-        list-style: none;
-        padding: 0;
-        margin: 1rem 0 0 0;
-      }
-      li {
-        padding: 0.75rem 0;
-        border-bottom: 1px solid var(--border);
-      }
-      li:last-child {
-        border-bottom: none;
-      }
-      .check-header {
-        display: flex;
-        justify-content: space-between;
-        align-items: center;
-        margin-bottom: 0.25rem;
-      }
-      .check-name {
-        font-weight: 600;
-        text-transform: capitalize;
-      }
-      .check-message {
-        font-size: 0.875rem;
-        color: #334155;
-      }
+      @media (max-width: 390px) { .masthead { display: block; } .demo-stamp { display: inline-block; margin-top: 20px; } }
+      @media (prefers-reduced-motion: reduce) { *, *::before, *::after { scroll-behavior: auto !important; transition-duration: .01ms !important; animation-duration: .01ms !important; } }
     </style>
   </head>
-  <body>
-    <div id="root">
-      <main class="container">
-        <h1>France Job Map</h1>
-        <p>Loading system status...</p>
-      </main>
-    </div>
-    <script type="module" src="./main.tsx"></script>
-  </body>
+  <body><div id="root"></div><script type="module" src="./main.tsx"></script></body>
 </html>

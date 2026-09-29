@@ -10,24 +10,14 @@ Which measurable coverage, freshness, duplicate quality, geospatial accuracy, ap
 
 ## Comments
 
-## Answer
+## Answer (revised: map-first MVP)
 
-MVP passes only when both Sources complete nationwide reconciliation from clean database, checkpoint replay is idempotent, partial runs withdraw nothing, every quarantine has reason, and stale Source hides its listings.
+MVP passes when one local app launch displays a France map with several clearly labeled sample Job Listings at distinct coordinates. Sample data may be bundled, deterministic, and explicitly marked synthetic; real Source credentials and ingestion are not prerequisites. No sample listing may be presented as a live or verified opening.
 
-Every visible Job Listing remains inside Source freshness deadline and has application destination validated within previous 24 hours. Zero malformed, unsafe, HTTP 404, or HTTP 410 destination remains visible.
+- Map markers and adjacent list show the same sample jobs. Selecting either focuses/highlights the corresponding item. Map pan/zoom and marker selection work on desktop and a 390 px viewport.
+- Each item shows title, location, and a visible `Sample job` label. Location coordinates stay within the chosen France territory; displayed precision does not claim a verified street address.
+- Map controls and list are keyboard usable with visible focus. List remains usable when basemap tiles fail; map shows a clear outage message. Reduced-motion preference and 200% zoom do not block the core journey.
+- App serves locally on `127.0.0.1`; non-local Host/Origin requests fail. No Source credentials or paid services are needed for the sample map. Existing database/runtime checks may remain, but must not block the map demo.
+- Owner opens the local app, sees sample markers, selects a job from map and list, and confirms the behavior at desktop and narrow width. Automated tests cover sample data and selection behavior; production build passes.
 
-Fixed acceptance fixture covers French accents/stemming, filters, ROME descendants, every radius, exact/commune/broad/remote locations, metropolitan and DROM cases, stable-ID grouping, generic URLs, conflicts, Possible Duplicates, and local overrides. Expected inclusion, ordering, grouping, location precision, and lifecycle state pass exactly.
-
-At 500,000 Job Listings and 300,000 Employment Opportunities on normal developer laptop: search/filter/radius p95 under 500 ms, first 50 results under 1 second end-to-end, detail under 300 ms, responsive map interaction, and background reconciliation without blocked reads.
-
-Core journey works by keyboard with visible focus, semantic controls, list alternative for every map result, WCAG AA contrast, 200% zoom usability, reduced-motion support, and no color-only precision/status signal. Validate current stable Chromium and Firefox at desktop width plus 390 px narrow viewport; no separate phone/LAN support.
-
-One-command startup works after secrets; clean install and first sync are documented. Latest verified backup is under 24 hours old. Tested restore preserves overrides/grouping. Projection rebuild succeeds without database restore. Zero mandatory paid services; disk warning appears above 10 GB.
-
-App and database bind only locally. Secrets never enter browser, database, logs, or backups. Raw payloads do not persist. Personal contacts stay outside search, deduplication, and logs. Tokenized URLs are redacted. Non-local Host/Origin is rejected.
-
-IGN attribution remains visible and policy-compliant. Simulated IGN outage leaves list/search/detail usable with clear map warning. OSM fallback activates only manually and switches attribution correctly.
-
-Minimal Source-contract checklist passes: approved credentials; required Source name/logo, update date, and license link; France Travail full-detail and transformation-note duties; La bonne alternance non-commercial restriction; Source freshness/deletion rules; no raw export, resale, or scraper fallback. No public compliance machinery or lawyer gate.
-
-Owner completes five real searches across different occupations/regions, inspects grouped and approximate results, opens valid application destinations, performs one local correction, and restores one backup. MVP is useful only when this journey succeeds and feels usable.
+Not MVP gates: live Source sync, job freshness, HTTP link checks, application-link validity, lifecycle promotion, duplicate grouping, advanced search/filter/radius/ranking, 500k-row performance, backup restore, local corrections, or five real searches. Do not silently add these gates back. Keep basic outbound URL shape safety if links are later shown, but do not probe remote sites or claim that a link works.
