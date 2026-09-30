@@ -3,10 +3,19 @@ import * as fs from "node:fs/promises";
 import * as path from "node:path";
 import * as os from "node:os";
 
-import { createPgDumpBackup, findLatestBackup, pruneBackups } from "./backup.js";
+import { createPgDumpBackup, findLatestBackup, pgDumpInvocation, pruneBackups } from "./backup.js";
 import { migrateDatabase } from "./commands/migrate-service.js";
 
 describe("backup operations", () => {
+  it("keeps database password out of pg_dump arguments", () => {
+    const invocation = pgDumpInvocation("postgres://owner:s%40cret@localhost:5432/jobs?sslmode=require", "/tmp/archive.dump");
+    expect(invocation.args).toEqual(["-Fc", "-d", "postgres://owner@localhost:5432/jobs?sslmode=require", "-f", "/tmp/archive.dump"]);
+    expect(invocation.env.PGPASSWORD).toBe("s@cret");
+    expect(JSON.stringify(invocation.args)).not.toContain("cret");
+    expect(() => pgDumpInvocation("postgres://owner@localhost/jobs?password=secret", "/tmp/archive.dump"))
+      .toThrow("Unsupported backup connection string");
+  });
+
   describe("createPgDumpBackup", () => {
     const seedRecoveryCopies = async (directory: string): Promise<string[]> => {
       const files: string[] = [];

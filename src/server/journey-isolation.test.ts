@@ -14,6 +14,9 @@ it("scopes every journey command and cleanup to a fresh disposable Compose proje
     docker: `#!/bin/bash
 printf '%s\\n' "$*" >> "$JOURNEY_TEST_LOG"
 if [[ "$*" == *"exec -T app sh -c"* ]]; then echo 1; fi
+if [[ "$*" == *"exec -T app node dist/server/commands/ingest-fixture-demo.js"* ]]; then
+  echo 'OFFLINE_FIXTURE_DEMO: ingested; accepted=3'
+fi
 `,
     curl: `#!/bin/bash
 if [[ "$*" == *"evil.com"* || "$*" == *"malicious.org"* ]]; then
@@ -22,6 +25,10 @@ elif [[ "$*" == *"-o /dev/null"* ]]; then
   printf 200
 elif [[ "$*" == *"/api/readiness"* ]]; then
   printf '%s' '{"checks":[{"name":"database","status":"ready"},{"name":"schema","status":"ready"},{"name":"source-registry","status":"ready"}]}'
+elif [[ "$*" == *"/api/opportunities"* ]]; then
+  printf '%s' '{"items":[],"nextCursor":null}'
+elif [[ "$*" == *"/api/fixture-preview"* ]]; then
+  printf '%s' '{"items":[{"source":{"key":"fixture"},"title":"Synthetic one"},{"source":{"key":"fixture"},"title":"Synthetic two"},{"source":{"key":"fixture"},"title":"Synthetic three"}]}'
 else
   printf 'France Job Map'
 fi

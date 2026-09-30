@@ -4,7 +4,7 @@
 
 **Blocked by:** 26/France Travail incremental lifecycle.
 
-**Status:** ready-for-agent
+**Status:** in-progress; `npm run test:journey` verifies disposable clean Compose startup, migration backup/restart, loopback and Origin rejection, static client and empty guarded catalog. Offline Source adapter tests and database-backed catalog tests cover partial trust and freshness behavior. It also explicitly ingests three suppressed synthetic fixture jobs, displays them through the separate offline preview, and confirms the verified catalog stays empty. It does **not** run live France Travail synchronization, destination HTTP checks, source lifecycle recovery, or end-to-end Apply: issue 26 and approved Source rights/full-view evidence still block those claims.
 
 - [ ] One documented command starts a clean local stack after credentials are supplied, applies migrations safely, verifies backup readiness, completes France Travail synchronization, and opens a usable catalog.
 - [ ] Repeatable acceptance fixtures verify exact canonical records, provenance, original and normalized values, application destinations, Location Precision, lifecycle state, and attribution for representative valid and malformed France Travail observations.

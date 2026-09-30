@@ -108,4 +108,49 @@ echo "$HTML_RESPONSE" | grep -q "France Job Map" || {
   exit 1
 }
 
-echo "=== Owner Journey Completed Successfully ==="
+echo "8. Verifying guarded catalog stays empty without trusted Source evidence..."
+CATALOG_JSON=$(curl --fail --silent -H "Host: 127.0.0.1:$APP_PORT" "http://127.0.0.1:$APP_PORT/api/opportunities?limit=20")
+CATALOG_JSON="$CATALOG_JSON" node -e '
+  const catalog = JSON.parse(process.env.CATALOG_JSON);
+  if (!Array.isArray(catalog.items) || catalog.items.length !== 0 || catalog.nextCursor !== null) {
+    console.error("FAIL: clean catalog should contain no trusted listings");
+    process.exit(1);
+  }
+'
+CATALOG_FORBIDDEN=$(curl --silent -o /dev/null -w "%{http_code}" -H "Host: 127.0.0.1:$APP_PORT" -H "Origin: https://malicious.org" "http://127.0.0.1:$APP_PORT/api/opportunities")
+if [ "$CATALOG_FORBIDDEN" != "403" ]; then
+  echo "FAIL: Untrusted catalog origin was not rejected with 403 (got $CATALOG_FORBIDDEN)"
+  exit 1
+fi
+
+echo "9. Ingesting explicit offline fixture and inspecting isolated preview..."
+FIXTURE_RESULT=$(compose exec -T app node dist/server/commands/ingest-fixture-demo.js)
+if [[ "$FIXTURE_RESULT" != *"OFFLINE_FIXTURE_DEMO: ingested; accepted=3"* ]]; then
+  echo "FAIL: offline fixture was not ingested"
+  exit 1
+fi
+FIXTURE_JSON=$(curl --fail --silent -H "Host: 127.0.0.1:$APP_PORT" "http://127.0.0.1:$APP_PORT/api/fixture-preview")
+FIXTURE_JSON="$FIXTURE_JSON" node -e '
+  const preview = JSON.parse(process.env.FIXTURE_JSON);
+  if (!Array.isArray(preview.items) || preview.items.length !== 3 ||
+    preview.items.some((item) => item.source?.key !== "fixture" ||
+      !item.title.startsWith("Synthetic ") || "applicationDestination" in item || "originalUrl" in item)) {
+    console.error("FAIL: offline fixture preview did not expose three safe synthetic listings");
+    process.exit(1);
+  }
+'
+FIXTURE_FORBIDDEN=$(curl --silent -o /dev/null -w "%{http_code}" -H "Host: 127.0.0.1:$APP_PORT" -H "Origin: https://malicious.org" "http://127.0.0.1:$APP_PORT/api/fixture-preview")
+if [ "$FIXTURE_FORBIDDEN" != "403" ]; then
+  echo "FAIL: Untrusted fixture preview origin was not rejected"
+  exit 1
+fi
+CATALOG_AFTER_FIXTURE=$(curl --fail --silent -H "Host: 127.0.0.1:$APP_PORT" "http://127.0.0.1:$APP_PORT/api/opportunities")
+CATALOG_AFTER_FIXTURE="$CATALOG_AFTER_FIXTURE" node -e '
+  const catalog = JSON.parse(process.env.CATALOG_AFTER_FIXTURE);
+  if (!Array.isArray(catalog.items) || catalog.items.length !== 0) {
+    console.error("FAIL: synthetic fixture leaked into verified catalog");
+    process.exit(1);
+  }
+'
+
+ echo "=== Owner Journey Completed Successfully ==="

@@ -49,7 +49,29 @@
       .map-credit { background: #faf9f4; padding: 10px 16px; font-size: 11px; line-height: 1.4; }
       .footnote { margin: 23px 0 0; color: #697269; line-height: 1.6; }
       .mobile-switch { display: none; }
+      .source-nav { max-width: 1600px; margin: 0 auto; padding: 15px clamp(18px, 3vw, 48px) 0; display: flex; gap: 8px; }
+      .source-nav button { border: 1px solid #aebbaa; background: #faf9f4; color: #23322b; padding: 11px 18px; font-weight: 700; }
+      .source-nav button[aria-pressed="true"] { background: #233e31; color: #faf9f4; }
+      .catalog-shell .masthead { padding-top: 18px; }
+      .catalog-layout { display: grid; grid-template-columns: minmax(300px, .8fr) minmax(0, 1.2fr); gap: 14px; }
+      .catalog-layout .jobs-panel { min-height: 460px; }
+      .catalog-detail { background: #faf9f4; border: 1px solid #bdc2b3; padding: clamp(22px, 3vw, 45px); min-height: 460px; line-height: 1.6; }
+      .catalog-detail article + article { margin-top: 40px; border-top: 1px solid #bdc2b3; padding-top: 30px; }
+      .catalog-description { white-space: pre-line; overflow-wrap: anywhere; max-width: 68ch; }
+      .catalog-provenance { color: #697269; font-size: 13px; }
+      .catalog-apply, .catalog-more { display: inline-block; border: 0; background: #233e31; color: #faf9f4; padding: 12px 18px; text-decoration: none; font-weight: 700; }
+      .catalog-more { margin-top: 16px; }
+      .catalog-alert { border-left: 4px solid #a3512d; padding: 12px; background: #fff8ed; }
+      .fixture-panel { background: #faf9f4; border: 1px solid #bdc2b3; padding: clamp(18px, 3vw, 38px); max-width: 980px; min-height: 320px; }
+      .fixture-list { list-style: none; padding: 0; margin: 0; display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 280px), 1fr)); gap: 12px; }
+      .fixture-list li { border-bottom: 2px solid #aebbaa; padding: 22px 10px; overflow-wrap: anywhere; }
+      .fixture-list h3 { font-family: Georgia, serif; font-size: 25px; margin: 8px 0; }
+      .fixture-list p { line-height: 1.5; }
       @media (max-width: 760px) {
+        .catalog-layout { display: block; }
+        .catalog-layout .jobs-panel { min-height: 0; }
+        .catalog-detail { min-height: 220px; }
+        .source-nav button { flex: 1; padding: 11px 7px; }
         .masthead { align-items: start; padding-bottom: 25px; }
         .demo-stamp { font-size: 9px; padding: 8px; }
         .atlas-layout { display: block; }

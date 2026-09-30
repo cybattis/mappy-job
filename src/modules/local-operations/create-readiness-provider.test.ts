@@ -6,7 +6,7 @@ import { buildLiveReadinessDependencies } from "./create-readiness-provider.js";
 
 describe("buildLiveReadinessDependencies", () => {
   for (const [migration, expectedVersion] of [
-    ["002_canonical_catalog", 2], ["001_runtime_foundation", 0], ["999_unknown", 0],
+    ["003_source_staging", 3], ["002_canonical_catalog", 0], ["001_runtime_foundation", 0], ["999_unknown", 0],
   ] as const) {
     it(`recognizes only the supported schema ledger entry (${migration})`, async () => {
       const db = createDatabase("postgres://localhost/unused");

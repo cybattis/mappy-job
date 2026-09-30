@@ -3,14 +3,16 @@ import pg from "pg";
 import { expect, expectTypeOf, it, vi } from "vitest";
 import { createDatabase, type DatabaseSchema } from "../database.js";
 import { up, down } from "./002-canonical-catalog.js";
+import { up as stagingUp } from "./003-source-staging.js";
 import { AppMigrationProvider } from "./provider.js";
 import { currentSchemaMigration, currentSchemaVersion } from "./version.js";
 
-it("registers the canonical migration as the only current supported schema", async () => {
+it("registers ordered forward migrations with staging as current supported schema", async () => {
   const migrations = await new AppMigrationProvider().getMigrations();
-  expect(Object.keys(migrations)).toEqual(["001_runtime_foundation", "002_canonical_catalog"]);
-  expect(migrations[currentSchemaMigration]?.up).toBe(up);
-  expect(currentSchemaVersion).toBe(2);
+  expect(Object.keys(migrations)).toEqual(["001_runtime_foundation", "002_canonical_catalog", "003_source_staging"]);
+  expect(migrations["002_canonical_catalog"]?.up).toBe(up);
+  expect(migrations[currentSchemaMigration]?.up).toBe(stagingUp);
+  expect(currentSchemaVersion).toBe(3);
   await expect(down()).rejects.toThrow("Forward-only migrations cannot be rolled back");
 });
 
@@ -50,6 +52,24 @@ it("emits canonical DDL with Source-scoped identity, minimized rows and spatial 
     expect(ddl).toContain("using gist(point_geography)");
     expect(ddl).toContain("(job_listing_id is not null) <> (opportunity_id is not null)");
     expect(ddl).toContain("(run_id is null and job_listing_id is null) or source_key is not null");
+  } finally { await db.destroy(); }
+});
+
+it("emits bounded staging tables with cascade cleanup and source-bound run identity", async () => {
+  const db = createDatabase("postgres://localhost/unused");
+  try {
+    const execute = vi.spyOn(db.getExecutor(), "executeQuery").mockResolvedValue({ rows: [] });
+    await stagingUp(db as unknown as Kysely<unknown>);
+    const compiled = execute.mock.calls[0]?.[0];
+    if (!compiled) throw new Error("Expected compiled staging migration");
+    const ddl = compiled.sql.replace(/\s+/g, " ");
+    expect(ddl).toContain("create table source_staging_run (");
+    expect(ddl).toContain("foreign key (source_key, run_id) references ingestion_run(source_key, id) on delete cascade");
+    expect(ddl).toContain("create table source_staging_observation (");
+    expect(ddl).toContain("octet_length(prepared::text) <= 524288");
+    expect(ddl).toContain("observation_count between 0 and 250000");
+    expect(ddl).toContain("observation_bytes between 0 and 268435456");
+    expect(ddl).not.toContain("raw_payload");
   } finally { await db.destroy(); }
 });
 

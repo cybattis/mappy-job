@@ -4,7 +4,9 @@
 
 **Blocked by:** 24/Fixture Source through trustworthy catalog.
 
-**Status:** ready-for-agent
+**Contract check (2026-09-30):** Local `docs/catalog/france-travail.json` is OpenAPI schema version `2.01`, not terms acceptance. `/v2/offres/search` supports at most 150 results per range and offsets only through 3149, so an unpartitioned nationwide query cannot prove complete coverage above that cap. Its description says partner listings depend on partner diffusion consent. Require partitioned counts/completeness evidence and separately verified reuse rights before live synchronization; configured credentials alone are insufficient.
+
+**Status:** in-progress; offline bounded collector only. `src/modules/source-ingestion/france-travail-adapter.ts` accepts injected search pages and validates range/total/count/identity evidence. It emits only incremental, incomplete manifests with unchanged checkpoints: no nationwide partition or snapshot proof, live authentication, permission-approved ingestion, or trusted destination checking. Terms acceptance and reuse rights remain unverified. Migration 003 and `stageSourceRun` add permission-gated, bounded, nonpublishing ID/hash evidence staging; it stores no listing fields and cannot finalize without a fresh identical collection, renewed permission/terms/state checks, and an atomic Source-specific merge. It does not make nationwide search complete.
 
 - [ ] Startup and synchronization obtain France Travail credentials only from runtime environment variables or mounted secret files, validate them without disclosure, and refuse synchronization when Source Registry approval or configured terms acceptance is absent.
 - [ ] France Travail Adapter collects a complete nationwide view, handles pagination and quota signals, emits deterministic Source-neutral observations and completeness evidence, and satisfies the shared Adapter contract suite using sanitized fixture replay.

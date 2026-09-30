@@ -19,6 +19,14 @@ export type DatabaseSchema = {
     allowed_operations: string;
     permitted_domains: string;
   };
+  source_staging_run: {
+    run_id: string; source_key: string; permission_status: string;
+    terms_version: string; accepted_terms_version: string;
+    observation_count: number; observation_bytes: number;
+  };
+  source_staging_observation: {
+    run_id: string; ordinal: number; prepared: JsonColumn;
+  };
   source_sync_state: {
     source_key: string; checkpoint: string | null; revision: Generated<number>;
     last_complete_at: NullableTimestamp; source_view_updated_at: NullableTimestamp;

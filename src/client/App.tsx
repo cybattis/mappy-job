@@ -1,10 +1,24 @@
 import React, { useEffect, useRef, useState } from "react";
 import { Map as MapLibre, Marker, NavigationControl } from "maplibre-gl";
 import { sampleJobs, type SampleJob } from "./sample-jobs.js";
+import { CatalogPanel } from "./CatalogPanel.js";
+import { FixturePreview } from "./FixturePreview.js";
 
 const styleUrl = "https://data.geopf.fr/annexes/ressources/vectorTiles/styles/PLAN.IGN/standard.json";
 
 export const App: React.FC = () => {
+  const [view, setView] = useState<"sample" | "catalog" | "fixture">("sample");
+  return <>
+    <nav className="source-nav" aria-label="Explore datasets">
+      <button type="button" aria-pressed={view === "sample"} onClick={() => setView("sample")}>Sample atlas</button>
+      <button type="button" aria-pressed={view === "catalog"} onClick={() => setView("catalog")}>Verified catalog</button>
+      <button type="button" aria-pressed={view === "fixture"} onClick={() => setView("fixture")}>Offline fixture preview</button>
+    </nav>
+    {view === "catalog" ? <CatalogPanel /> : view === "fixture" ? <FixturePreview /> : <SampleAtlas />}
+  </>;
+};
+
+const SampleAtlas: React.FC = () => {
   const [selectedId, setSelectedId] = useState(sampleJobs[0].id);
   const [view, setView] = useState<"list" | "map">("list");
   const [mapWarning, setMapWarning] = useState(false);

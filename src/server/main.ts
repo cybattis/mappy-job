@@ -2,6 +2,8 @@ import * as path from "node:path";
 import { loadConfig } from "./config.js";
 import { createDatabase } from "./database.js";
 import { createServer } from "./http/create-server.js";
+import { createCatalog } from "../modules/catalog/read-catalog.js";
+import { createFixturePreview } from "../modules/catalog/read-fixture-preview.js";
 import { checkReadiness } from "../modules/local-operations/readiness.js";
 import { buildLiveReadinessDependencies } from "../modules/local-operations/create-readiness-provider.js";
 
@@ -19,7 +21,10 @@ export const startApp = async () => {
     `http://[::1]:${config.APP_PORT}`,
   ];
 
-  const app = await createServer({ allowedOrigins, staticRoot }, readinessProvider);
+  const app = await createServer({ allowedOrigins, staticRoot }, readinessProvider, createCatalog(db, {
+    "france-travail": config.FRANCE_TRAVAIL_ACCEPTED_TERMS_VERSION,
+    "la-bonne-alternance": config.LA_BONNE_ALTERNANCE_ACCEPTED_TERMS_VERSION,
+  }), createFixturePreview(db));
 
   const close = async () => {
     await app.close();

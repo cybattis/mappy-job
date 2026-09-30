@@ -67,9 +67,24 @@ export type PgBackupOperations = {
   verify: (filePath: string) => Promise<void>;
 };
 
+// Keep credentials out of process arguments; pg_dump reads its password from libpq's environment.
+export const pgDumpInvocation = (databaseUrl: string, filePath: string) => {
+  const parsed = new URL(databaseUrl);
+  if (!["postgres:", "postgresql:"].includes(parsed.protocol) || parsed.searchParams.has("password")) {
+    throw new Error("Unsupported backup connection string");
+  }
+  const password = decodeURIComponent(parsed.password);
+  parsed.password = "";
+  return {
+    args: ["-Fc", "-d", parsed.toString(), "-f", filePath],
+    env: { ...process.env, PGPASSWORD: password },
+  };
+};
+
 const pgBackupOperations: PgBackupOperations = {
   dump: async (databaseUrl, filePath) => {
-    await execFileAsync("pg_dump", ["-Fc", "-d", databaseUrl, "-f", filePath]);
+    const { args, env } = pgDumpInvocation(databaseUrl, filePath);
+    await execFileAsync("pg_dump", args, { env });
   },
   verify: verifyPgRestore,
 };
