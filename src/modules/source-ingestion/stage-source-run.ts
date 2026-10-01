@@ -32,7 +32,7 @@ export type StageSourceRunOptions = {
   adapter: SourceAdapter;
   request: CollectionRequest;
   policy: PreparationPolicy;
-  acceptedTermsVersion: string;
+  acceptedTermsVersion?: string;
   baseRevision: number;
 };
 export type StagedSourceRun = {
@@ -41,7 +41,7 @@ export type StagedSourceRun = {
   observationCount: number;
   observationBytes: number;
   // Evidence only, not a complete job payload. Finalization needs fresh collection plus
-  // run-scoped identity/hash verification and renewed permission, terms and sync-state checks.
+  // run-scoped identity/hash verification and renewed permission and sync-state checks.
   status: "staged";
 };
 
@@ -56,9 +56,7 @@ export async function stageSourceRun(options: StageSourceRunOptions): Promise<St
     !/^[A-Za-z0-9][A-Za-z0-9._:-]{0,255}$/.test(request.runId) ||
     !["scheduled", "manual", "dry-run", "backfill"].includes(request.mode) ||
     !checkpoint.safeParse(request.checkpoint).success ||
-    !Number.isSafeInteger(baseRevision) || baseRevision < 0 ||
-    typeof options.acceptedTermsVersion !== "string" ||
-    !/^[A-Za-z0-9][A-Za-z0-9._:-]{0,255}$/.test(options.acceptedTermsVersion)) {
+    !Number.isSafeInteger(baseRevision) || baseRevision < 0) {
     throw new Error("Invalid source staging request");
   }
   assertActive(request);
@@ -66,11 +64,8 @@ export async function stageSourceRun(options: StageSourceRunOptions): Promise<St
     const registry = await tx.selectFrom("source_registry").selectAll()
       .where("source_key", "=", sourceKey).forUpdate().executeTakeFirst();
     if (!registry || registry.source_key !== sourceKey) throw new Error("Source ingestion denied: invalid-registry");
-    const permission = evaluateSourcePermission(registry, options.acceptedTermsVersion);
+    const permission = evaluateSourcePermission(registry);
     if (permission !== "permitted") throw new Error(`Source ingestion denied: ${permission}`);
-    if (!/^[A-Za-z0-9][A-Za-z0-9._:-]{0,255}$/.test(registry.terms_version)) {
-      throw new Error("Source ingestion denied: invalid terms identifier");
-    }
     const previous = await tx.selectFrom("ingestion_run").select("id")
       .where("source_key", "=", sourceKey).where("run_key", "=", request.runId).executeTakeFirst();
     if (previous) throw new Error("Source staging run replay conflict");
@@ -87,7 +82,11 @@ export async function stageSourceRun(options: StageSourceRunOptions): Promise<St
     }).returning("id").executeTakeFirstOrThrow();
     await tx.insertInto("source_staging_run").values({
       run_id: run.id, source_key: sourceKey, permission_status: registry.permission_status,
-      terms_version: registry.terms_version, accepted_terms_version: options.acceptedTermsVersion,
+      // Legacy non-null columns retain bounded informational metadata, not authorization.
+      terms_version: registry.terms_version.slice(0, 256),
+      accepted_terms_version: options.acceptedTermsVersion &&
+        /^[A-Za-z0-9][A-Za-z0-9._:-]{0,255}$/.test(options.acceptedTermsVersion)
+        ? options.acceptedTermsVersion : "not-required",
       observation_count: 0, observation_bytes: 0,
     }).execute();
     return run.id;
@@ -179,7 +178,7 @@ export async function stageSourceRun(options: StageSourceRunOptions): Promise<St
       const registry = await tx.selectFrom("source_registry").selectAll()
         .where("source_key", "=", sourceKey).forUpdate().executeTakeFirst();
       if (!registry || registry.source_key !== sourceKey) throw new Error("Source ingestion denied: invalid-registry");
-      const permission = evaluateSourcePermission(registry, options.acceptedTermsVersion);
+      const permission = evaluateSourcePermission(registry);
       if (permission !== "permitted") throw new Error(`Source ingestion denied: ${permission}`);
       const state = await tx.selectFrom("source_sync_state").selectAll()
         .where("source_key", "=", sourceKey).forUpdate().executeTakeFirst();
@@ -196,8 +195,6 @@ export async function stageSourceRun(options: StageSourceRunOptions): Promise<St
       const staged = await tx.selectFrom("source_staging_run").selectAll()
         .where("run_id", "=", runId).forUpdate().executeTakeFirst();
       if (!staged || staged.source_key !== sourceKey || staged.permission_status !== "approved" ||
-        staged.terms_version !== registry.terms_version ||
-        staged.accepted_terms_version !== options.acceptedTermsVersion ||
         staged.observation_count !== 0 || Number(staged.observation_bytes) !== 0) {
         throw new Error("Source staging run identity changed");
       }

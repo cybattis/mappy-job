@@ -68,17 +68,44 @@ beforeEach(async () => {
     .where("source_key", "=", sourceKey).execute();
 });
 
-it("denies unresolved or revoked permission before invoking collect", async () => {
+it("denies revoked or invalid registry before invoking collect", async () => {
   let calls = 0;
   const source = adapter(() => { calls++; return stream(0); });
   await database.updateTable("source_registry").set({ permission_status: "revoked" })
     .where("source_key", "=", sourceKey).execute();
   await expect(run(source)).rejects.toThrow("Source ingestion denied: not-approved");
-  await database.updateTable("source_registry").set({ permission_status: "approved", terms_version: "pending" })
+  await database.updateTable("source_registry").set({ permission_status: "approved", terms_version: " " })
     .where("source_key", "=", sourceKey).execute();
-  await expect(run(source)).rejects.toThrow("Source ingestion denied: unresolved-terms");
+  await expect(run(source)).rejects.toThrow("Source ingestion denied: invalid-registry");
   expect(calls).toBe(0);
   expect(await database.selectFrom("ingestion_run").selectAll().execute()).toEqual([]);
+});
+
+it("stages without acceptance and ignores changed informational terms", async () => {
+  await database.updateTable("source_registry").set({ terms_version: "owner-confirmed-at-runtime" })
+    .where("source_key", "=", sourceKey).execute();
+  const result = await stageSourceRun({ database, policy, baseRevision: 0,
+    request: { runId: "no-acceptance", mode: "manual", checkpoint: null },
+    adapter: adapter(async function* () {
+      await database.updateTable("source_registry").set({ terms_version: "new terms metadata" })
+        .where("source_key", "=", sourceKey).execute();
+      await database.updateTable("source_staging_run").set({ terms_version: "unknown",
+        accepted_terms_version: "old-version" }).where("source_key", "=", sourceKey).execute();
+      yield manifest(0);
+    }),
+  });
+  expect(result.status).toBe("staged");
+});
+
+it("ignores blank and mismatched acceptance metadata with placeholder terms", async () => {
+  await database.updateTable("source_registry").set({ terms_version: "pending" })
+    .where("source_key", "=", sourceKey).execute();
+  for (const [index, acceptedTermsVersion] of [" ", "old terms version"].entries()) {
+    await expect(stageSourceRun({ database, policy, baseRevision: 0, acceptedTermsVersion,
+      request: { runId: `metadata-${index}`, mode: "manual", checkpoint: null },
+      adapter: adapter(() => stream(0)),
+    })).resolves.toMatchObject({ status: "staged" });
+  }
 });
 
 it("persists bounded prepared rows in batches without raw URL or canonical writes", async () => {

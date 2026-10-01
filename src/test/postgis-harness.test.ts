@@ -82,8 +82,6 @@ describe("PostGIS Integration Test Harness", () => {
             FRANCE_TRAVAIL_CLIENT_ID: "ft-client-id",
             FRANCE_TRAVAIL_CLIENT_SECRET: "ft-secret",
             LA_BONNE_ALTERNANCE_API_KEY: "lba-key",
-            FRANCE_TRAVAIL_ACCEPTED_TERMS_VERSION: "fixture-terms-v1",
-            LA_BONNE_ALTERNANCE_ACCEPTED_TERMS_VERSION: "fixture-terms-v1",
           };
 
           const deps = buildLiveReadinessDependencies({
@@ -91,15 +89,19 @@ describe("PostGIS Integration Test Harness", () => {
             db,
             verifyBackup: isolated.verifyBackup,
           });
-          const blockedReadiness = await checkReadiness(deps);
-          expect(blockedReadiness.overall).toBe("degraded");
-          expect(blockedReadiness.checks.find((check) => check.name === "source-permissions")?.status)
-            .toBe("degraded");
-          // Test-only reviewed version; seeded placeholder must never authorize ingestion.
-          await db.updateTable("source_registry").set({ terms_version: "fixture-terms-v1" }).execute();
+          // Placeholder metadata and missing acceptance do not override explicit approval.
           const readinessResult = await checkReadiness(deps);
           expect(readinessResult.overall).toBe("ready");
           expect(readinessResult.checks.every((c) => c.status === "ready")).toBe(true);
+
+          await db.updateTable("source_registry").set({ permission_status: "revoked" })
+            .where("source_key", "=", "france-travail").execute();
+          const revokedReadiness = await checkReadiness(deps);
+          expect(revokedReadiness.overall).toBe("degraded");
+          expect(revokedReadiness.checks.find((check) => check.name === "source-permissions")?.status)
+            .toBe("degraded");
+          await db.updateTable("source_registry").set({ permission_status: "approved" })
+            .where("source_key", "=", "france-travail").execute();
 
           const app = await createServer(
             { allowedOrigins: ["http://127.0.0.1:3082"] },

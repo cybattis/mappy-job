@@ -24,7 +24,7 @@ export type FixtureIngestionOptions = {
   adapter: FixtureAdapter;
   request: CollectionRequest;
   policy: PreparationPolicy;
-  acceptedTermsVersion: string;
+  acceptedTermsVersion?: string;
   baseRevision: number;
   approvedBackfillWithdrawals?: boolean;
 };
@@ -54,10 +54,10 @@ const normalizedDate = (listing: PreparedListing, field: string): string | null 
 
 // Fixture-only permission deliberately does not weaken the fail-closed live Source gate.
 function assertFixturePermission(entry: DatabaseSchema["source_registry"] | undefined,
-  policy: PreparationPolicy, version: string): void {
-  if (!entry || entry.source_key !== "fixture" || entry.terms_version !== "fixture-only-v1" ||
-    entry.permission_status !== "offline-fixture" || version !== "fixture-only-v1" ||
-    [entry.display_name, entry.cadence, entry.retention_policy, entry.attribution].some((value) => value.trim().length === 0) ||
+  policy: PreparationPolicy): void {
+  if (!entry || entry.source_key !== "fixture" ||
+    entry.permission_status !== "offline-fixture" ||
+    [entry.display_name, entry.terms_version, entry.cadence, entry.retention_policy, entry.attribution].some((value) => value.trim().length === 0) ||
     !entry.allowed_operations.split(",").map((value) => value.trim()).includes("offline fixture collection")) {
     throw new FixtureIngestionError("Fixture ingestion denied: offline registration required");
   }
@@ -94,7 +94,7 @@ export async function ingestFixture(options: FixtureIngestionOptions): Promise<F
     if (request.mode !== "dry-run") registryQuery = registryQuery.forUpdate().noWait();
     else await sql`set transaction read only`.execute(tx);
     const registry = await registryQuery.executeTakeFirst();
-    assertFixturePermission(registry, policy, options.acceptedTermsVersion);
+    assertFixturePermission(registry, policy);
     const state = await tx.selectFrom("source_sync_state").selectAll().where("source_key", "=", "fixture").executeTakeFirst();
     const currentCheckpoint = state?.checkpoint ?? null;
     const currentRevision = state?.revision ?? 0;

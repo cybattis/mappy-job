@@ -52,7 +52,7 @@ describe("startup readiness", () => {
     expect(result.checks.find((check) => check.name === "credentials")?.status).toBe("ready");
     expect(result.checks.find((check) => check.name === "source-permissions")).toEqual({
       name: "source-permissions", status: "degraded",
-      message: "Source ingestion blocked pending valid registry and accepted terms: France Travail, La bonne alternance",
+      message: "Source ingestion blocked pending valid approved registry: France Travail, La bonne alternance",
     });
   });
 

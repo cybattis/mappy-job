@@ -136,9 +136,9 @@ it("hides catalog immediately when permission is revoked or complete sync become
   expect((await catalog.list()).items).toEqual([]);
 });
 
-it("requires current acceptance and valid registry for live Source display", async () => {
+it("displays placeholder terms without acceptance but blocks invalid or revoked registry", async () => {
   const now = new Date();
-  await db.updateTable("source_registry").set({ terms_version: "ft-test-v1" })
+  await db.updateTable("source_registry").set({ permission_status: "approved", terms_version: "owner-confirmed-at-runtime" })
     .where("source_key", "=", "france-travail").execute();
   await db.insertInto("source_sync_state").values({ source_key: "france-travail", checkpoint: "one",
     revision: 1, last_complete_at: now, source_view_updated_at: now }).execute();
@@ -154,11 +154,17 @@ it("requires current acceptance and valid registry for live Source display", asy
   await db.insertInto("application_destination").values({ job_listing_id: listing.id,
     url: "https://francetravail.fr/apply/test", domain: "francetravail.fr",
     check_status: "valid", last_checked_at: now }).execute();
-  expect(await createCatalog(db).detail(opportunity.id)).toBeNull();
-  expect(await createCatalog(db, { "france-travail": "ft-test-v2" }).detail(opportunity.id)).toBeNull();
+  expect((await createCatalog(db).detail(opportunity.id))?.listings[0].source.termsVersion)
+    .toBe("owner-confirmed-at-runtime");
+  expect((await createCatalog(db).list()).items).toHaveLength(1);
+  expect(await createCatalog(db, { "france-travail": "ft-test-v2" }).detail(opportunity.id)).not.toBeNull();
   const accepted = createCatalog(db, { "france-travail": "ft-test-v1" });
   expect((await accepted.detail(opportunity.id))?.listings[0].source.key).toBe("france-travail");
-  await db.updateTable("source_registry").set({ allowed_operations: "removed" })
+  await db.updateTable("source_registry").set({ permission_status: "revoked" })
+    .where("source_key", "=", "france-travail").execute();
+  expect(await accepted.detail(opportunity.id)).toBeNull();
+  expect((await accepted.list()).items).toEqual([]);
+  await db.updateTable("source_registry").set({ permission_status: "approved", allowed_operations: "removed" })
     .where("source_key", "=", "france-travail").execute();
   expect(await accepted.detail(opportunity.id)).toBeNull();
   expect((await accepted.list()).items).toEqual([]);

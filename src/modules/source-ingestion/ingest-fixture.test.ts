@@ -341,7 +341,7 @@ it("Source-exclusive NOWAIT lock rejects second connection before collecting", a
   expect(await database.selectFrom("ingestion_run").selectAll().execute()).toHaveLength(1);
 });
 
-it("requires explicit offline fixture registration, accepted version, operation and synthetic positive URL policy before collect", async () => {
+it("requires explicit offline fixture registration, operation and synthetic positive URL policy before collect", async () => {
   const adapter = new FixtureAdapter([batch([listing("one")])]);
   const collect = vi.spyOn(adapter, "collect");
   const entry = await database.selectFrom("source_registry").selectAll().where("source_key", "=", "fixture").executeTakeFirstOrThrow();
@@ -350,7 +350,7 @@ it("requires explicit offline fixture registration, accepted version, operation 
   expect(await database.selectFrom("source_registry").selectAll().where("source_key", "=", "fixture").execute()).toEqual([]);
   await database.insertInto("source_registry").values(entry).execute();
   for (const patch of [
-    { permission_status: "approved" }, { terms_version: "owner-confirmed-at-runtime" },
+    { permission_status: "approved" }, { terms_version: " " },
     { allowed_operations: "authenticated API ingestion" }, { permitted_domains: "api.francetravail.io" },
     { attribution: "" },
   ]) {
@@ -358,8 +358,6 @@ it("requires explicit offline fixture registration, accepted version, operation 
     await expect(ingest(adapter)).rejects.toThrow("Fixture ingestion denied");
     await database.updateTable("source_registry").set(entry).where("source_key", "=", "fixture").execute();
   }
-  await expect(ingestFixture({ database, adapter, policy, baseRevision: 0, acceptedTermsVersion: "wrong",
-    request: { runId: "wrong-version", mode: "dry-run", checkpoint: null } })).rejects.toThrow("offline registration required");
   await expect(ingestFixture({ database, adapter, policy: { ...policy, applicationUrlRules: undefined },
     baseRevision: 0, acceptedTermsVersion: "fixture-only-v1", request: { runId: "wrong-policy", mode: "manual", checkpoint: null } }))
     .rejects.toThrow("explicit positive URL rules required");
@@ -368,6 +366,17 @@ it("requires explicit offline fixture registration, accepted version, operation 
     .rejects.toThrow("FixtureAdapter required");
   expect(collect).not.toHaveBeenCalled();
   expect(await database.selectFrom("ingestion_run").selectAll().execute()).toEqual([]);
+});
+
+it("treats offline terms and optional acceptance as informational", async () => {
+  await database.updateTable("source_registry").set({ terms_version: "pending" })
+    .where("source_key", "=", "fixture").execute();
+  for (const [index, acceptedTermsVersion] of [undefined, "wrong"].entries()) {
+    await expect(ingestFixture({ database, adapter: new FixtureAdapter([batch([listing("one")])]),
+      policy, baseRevision: 0, acceptedTermsVersion,
+      request: { runId: `terms-metadata-${index}`, mode: "dry-run", checkpoint: null },
+    })).resolves.toMatchObject({ status: "dry-run", complete: true });
+  }
 });
 
 it("complete backfill cannot withdraw without explicit approval", async () => {

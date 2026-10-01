@@ -38,7 +38,7 @@ describe("buildLiveReadinessDependencies", () => {
       expect(await deps.database()).toEqual({ extensions: ["postgis"], schemaVersion: 0 });
     } finally { await db.destroy(); }
   });
-  it("does not convert seeded registry placeholders into permission", async () => {
+  it("permits approved placeholder registry without acceptance", async () => {
     const db = createDatabase("postgres://localhost/unused");
     try {
       vi.spyOn(db.getExecutor(), "executeQuery").mockResolvedValue({ rows: deterministicSourcesFixture });
@@ -47,17 +47,16 @@ describe("buildLiveReadinessDependencies", () => {
         config: {
           APP_HOST: "127.0.0.1", APP_PORT: 3080,
           DATABASE_URL: "postgres://localhost/unused", BACKUP_DIR: "./backups",
-          FRANCE_TRAVAIL_ACCEPTED_TERMS_VERSION: "owner-confirmed-at-runtime",
-          LA_BONNE_ALTERNANCE_ACCEPTED_TERMS_VERSION: "owner-confirmed-at-runtime",
         },
       });
       expect(await deps.sourceRegistry()).toEqual({
-        approvedSources: ["france-travail", "la-bonne-alternance"], permittedSources: [],
+        approvedSources: ["france-travail", "la-bonne-alternance"],
+        permittedSources: ["france-travail", "la-bonne-alternance"],
       });
     } finally { await db.destroy(); }
   });
 
-  it("reports only valid registry entries and explicitly matched terms", async () => {
+  it("reports only valid registry entries regardless of mismatched terms", async () => {
     const db = createDatabase("postgres://localhost/unused");
     try {
       vi.spyOn(db.getExecutor(), "executeQuery").mockResolvedValue({ rows: deterministicSourcesFixture
@@ -68,7 +67,7 @@ describe("buildLiveReadinessDependencies", () => {
         config: {
           APP_HOST: "127.0.0.1", APP_PORT: 3080,
           DATABASE_URL: "postgres://localhost/unused", BACKUP_DIR: "./backups",
-          FRANCE_TRAVAIL_ACCEPTED_TERMS_VERSION: "fixture-terms-v1",
+          FRANCE_TRAVAIL_ACCEPTED_TERMS_VERSION: "old-version",
           LA_BONNE_ALTERNANCE_ACCEPTED_TERMS_VERSION: "fixture-terms-v1",
         },
       });
@@ -77,6 +76,18 @@ describe("buildLiveReadinessDependencies", () => {
       });
     } finally { await db.destroy(); }
   });
+  it("keeps revoked registry blocked despite optional acceptance", async () => {
+    const db = createDatabase("postgres://localhost/unused");
+    try {
+      vi.spyOn(db.getExecutor(), "executeQuery").mockResolvedValue({ rows:
+        deterministicSourcesFixture.map((entry) => ({ ...entry, permission_status: "revoked" })) });
+      const deps = buildLiveReadinessDependencies({ db,
+        config: loadConfig({ DATABASE_URL: "postgres://localhost/unused" }),
+      });
+      expect(await deps.sourceRegistry()).toEqual({ approvedSources: [], permittedSources: [] });
+    } finally { await db.destroy(); }
+  });
+
   it("treats whitespace-only credentials as missing", async () => {
     const db = createDatabase("postgres://localhost/unused");
     try {

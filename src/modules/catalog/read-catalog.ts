@@ -7,16 +7,14 @@ const MAX_PAGE = 50;
 const MAX_SCANNED_PER_PAGE = 250;
 const FRESH_HOURS = 24;
 const uuid = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
-const eligible = (includeFixture: boolean, acceptedTermsVersions: Readonly<Record<string, string | undefined>>) => sql<boolean>`exists (
+const eligible = (includeFixture: boolean) => sql<boolean>`exists (
   select 1 from opportunity_membership m
   join job_listing j on j.id = m.job_listing_id
   join source_registry s on s.source_key = j.source_key
   join source_sync_state sync on sync.source_key = j.source_key
   where m.opportunity_id = employment_opportunity.id
     and ((j.source_key = 'fixture' and ${includeFixture} and s.permission_status = 'offline-fixture')
-      or (s.permission_status = 'approved' and (
-        (j.source_key = 'france-travail' and s.terms_version = ${acceptedTermsVersions['france-travail']?.trim() ?? ''})
-        or (j.source_key = 'la-bonne-alternance' and s.terms_version = ${acceptedTermsVersions['la-bonne-alternance']?.trim() ?? ''}))))
+      or (s.permission_status = 'approved' and j.source_key in ('france-travail', 'la-bonne-alternance')))
     and sync.last_complete_at between now() - case when j.source_key = 'la-bonne-alternance'
       then interval '36 hours' else interval '24 hours' end and now()
     and (j.source_key <> 'la-bonne-alternance' or
@@ -79,7 +77,7 @@ export type CatalogListing = {
 };
 export type CatalogDetail = { id: string; listings: CatalogListing[] };
 
-export const createCatalog = (db: Database, acceptedTermsVersions: Readonly<Record<string, string | undefined>> = {},
+export const createCatalog = (db: Database, _acceptedTermsVersions: Readonly<Record<string, string | undefined>> = {},
   options: { includeFixture?: boolean } = {}) => {
   const includeFixture = options.includeFixture === true;
   return {
@@ -94,7 +92,7 @@ export const createCatalog = (db: Database, acceptedTermsVersions: Readonly<Reco
     while (items.length < limit && scanned < MAX_SCANNED_PER_PAGE && hasMore) {
       const batchSize = Math.min(MAX_PAGE, MAX_SCANNED_PER_PAGE - scanned);
       let query = db.selectFrom("employment_opportunity").select("id")
-        .where("suppressed", "=", false).where(eligible(includeFixture, acceptedTermsVersions));
+        .where("suppressed", "=", false).where(eligible(includeFixture));
       if (cursor) query = query.where("id", ">", cursor);
       const rows = await query.orderBy("id", "asc").limit(batchSize + 1).execute();
       const candidates = rows.slice(0, batchSize);
@@ -116,7 +114,7 @@ export const createCatalog = (db: Database, acceptedTermsVersions: Readonly<Reco
     if (!uuid.test(id)) return null;
     const opportunity = await db.selectFrom("employment_opportunity").select("id")
       .where("id", "=", id).where("suppressed", "=", false)
-      .where(eligible(includeFixture, acceptedTermsVersions)).executeTakeFirst();
+      .where(eligible(includeFixture)).executeTakeFirst();
     if (!opportunity) return null;
     const rows = await db.selectFrom("opportunity_membership as m")
       .innerJoin("job_listing as j", "j.id", "m.job_listing_id")
@@ -136,7 +134,7 @@ export const createCatalog = (db: Database, acceptedTermsVersions: Readonly<Reco
         terms_version: row.terms_version, cadence: row.cadence, retention_policy: row.retention_policy,
         attribution: row.attribution, allowed_operations: row.allowed_operations,
         permitted_domains: row.permitted_domains,
-      }, acceptedTermsVersions[row.source_key]) !== "permitted") continue;
+      }) !== "permitted") continue;
       const destinations = await db.selectFrom("application_destination")
         .select(["url", "domain", "last_checked_at"]).where("job_listing_id", "=", row.id)
         .where("check_status", "=", "valid")

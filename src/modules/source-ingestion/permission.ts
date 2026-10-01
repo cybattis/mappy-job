@@ -1,6 +1,7 @@
 import type { DatabaseSchema } from "../../server/database.js";
 
 export type SourceRegistryEntry = DatabaseSchema["source_registry"];
+// Legacy terms outcomes remain type-compatible but are no longer returned.
 export type SourcePermission =
   | "permitted"
   | "invalid-registry"
@@ -34,24 +35,18 @@ export const isValidSourceRegistryEntry = (entry: SourceRegistryEntry): boolean 
 
 export const evaluateSourcePermission = (
   entry: SourceRegistryEntry,
-  acceptedTermsVersion: string | undefined
+  _acceptedTermsVersion?: string
 ): SourcePermission => {
   if (!isValidSourceRegistryEntry(entry)) return "invalid-registry";
   if (entry.permission_status !== "approved") return "not-approved";
-  const version = entry.terms_version.trim();
-  if (/^(owner-confirmed-at-runtime|pending|unknown|unversioned)$/i.test(version)) {
-    return "unresolved-terms";
-  }
-  if (!acceptedTermsVersion?.trim()) return "missing-acceptance";
-  if (acceptedTermsVersion.trim() !== version) return "terms-mismatch";
   return "permitted";
 };
 
 // Live collection must call this gate before authentication or network retrieval.
 export const assertSourcePermission = (
   entry: SourceRegistryEntry,
-  acceptedTermsVersion: string | undefined
+  _acceptedTermsVersion?: string
 ): void => {
-  const permission = evaluateSourcePermission(entry, acceptedTermsVersion);
+  const permission = evaluateSourcePermission(entry, _acceptedTermsVersion);
   if (permission !== "permitted") throw new Error(`Source ingestion denied: ${permission}`);
 };

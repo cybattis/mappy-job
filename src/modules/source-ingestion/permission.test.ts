@@ -10,19 +10,19 @@ const entry = (): SourceRegistryEntry => {
 };
 
 describe("Source permission", () => {
-  it("requires owner acceptance of exactly the configured version", () => {
-    expect(evaluateSourcePermission(entry(), undefined)).toBe("missing-acceptance");
-    expect(evaluateSourcePermission(entry(), " ")).toBe("missing-acceptance");
-    expect(evaluateSourcePermission(entry(), "fixture-terms-v0")).toBe("terms-mismatch");
-    expect(evaluateSourcePermission(entry(), "fixture-terms-v1")).toBe("permitted");
-    expect(() => assertSourcePermission(entry(), "fixture-terms-v1")).not.toThrow();
+  it("ignores missing, blank and mismatched optional acceptance", () => {
+    for (const accepted of [undefined, " ", "fixture-terms-v0", "fixture-terms-v1"]) {
+      expect(evaluateSourcePermission(entry(), accepted)).toBe("permitted");
+      expect(() => assertSourcePermission(entry(), accepted)).not.toThrow();
+    }
+    expect(evaluateSourcePermission(entry())).toBe("permitted");
   });
 
-  it("cannot accept seeded placeholder terms, even when environment matches", () => {
+  it("treats placeholder terms as informational on approved registry entries", () => {
     for (const fixture of deterministicSourcesFixture) {
-      expect(isValidSourceRegistryEntry(fixture)).toBe(true);
-      expect(evaluateSourcePermission(fixture, fixture.terms_version)).toBe("unresolved-terms");
-      expect(() => assertSourcePermission(fixture, fixture.terms_version)).toThrow("unresolved-terms");
+      for (const terms_version of [fixture.terms_version, "pending", "unknown", "unversioned"]) {
+        expect(evaluateSourcePermission({ ...fixture, terms_version })).toBe("permitted");
+      }
     }
   });
 

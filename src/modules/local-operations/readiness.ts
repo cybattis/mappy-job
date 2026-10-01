@@ -58,8 +58,8 @@ export const checkReadiness = async (dependencies: ReadinessDependencies): Promi
       : degraded("source-registry", `Missing or invalid approved Sources: ${missing.map(sourceName).join(", ")}`);
     const blocked = requiredSources.filter((source) => !registry.permittedSources.includes(source));
     sourcePermissionCheck = blocked.length === 0
-      ? ready("source-permissions", "Owner accepted configured Source terms")
-      : degraded("source-permissions", `Source ingestion blocked pending valid registry and accepted terms: ${blocked.map(sourceName).join(", ")}`);
+      ? ready("source-permissions", "Source registry permits ingestion")
+      : degraded("source-permissions", `Source ingestion blocked pending valid approved registry: ${blocked.map(sourceName).join(", ")}`);
   } catch {
     sourceRegistryCheck = degraded("source-registry", "Source Registry unavailable");
     sourcePermissionCheck = degraded("source-permissions", "Source permission unavailable; ingestion blocked");

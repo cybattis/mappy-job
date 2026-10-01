@@ -42,16 +42,12 @@ export const buildLiveReadinessDependencies = (
 
     sourceRegistry: async () => {
       const result = await db.selectFrom("source_registry").selectAll().execute();
-      const acceptedVersions: Record<string, string | undefined> = {
-        "france-travail": config.FRANCE_TRAVAIL_ACCEPTED_TERMS_VERSION,
-        "la-bonne-alternance": config.LA_BONNE_ALTERNANCE_ACCEPTED_TERMS_VERSION,
-      };
       return {
         approvedSources: result.filter((entry) =>
           isValidSourceRegistryEntry(entry) && entry.permission_status === "approved")
           .map((entry) => entry.source_key),
         permittedSources: result.filter((entry) =>
-          evaluateSourcePermission(entry, acceptedVersions[entry.source_key]) === "permitted")
+          evaluateSourcePermission(entry) === "permitted")
           .map((entry) => entry.source_key),
       };
     },
