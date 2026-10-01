@@ -137,6 +137,68 @@ no nationwide completeness proof. Reported total is not coverage evidence.
 Verification: live command and `git diff --check` pass; doc-only update, automated
 suites not rerun.
 
+## Bounded source-neutral canonical ingestion
+
+Baseline: `617698d`. Backend API `ingestSource({ database, adapter, request,
+policy, baseRevision })` accepts an injected `SourceAdapter` and
+`PreparationPolicy`; no accepted-terms option or runtime environment lookup.
+Current database Source Registry approval, structural operation/domain policy,
+and approved preparation hostnames gate collection. Only current approved
+metadata is fingerprinted before retrieval and rechecked under the final registry
+row lock; informational terms changes do not invalidate an otherwise approved run.
+Adapter receives only the collection request, never registry metadata/credentials.
+
+This is explicitly a **small-source in-memory slice**, capped at **5,000
+observations and 32 MiB of serialized prepared observation bytes per collection**.
+Retry diagnostics cap at 1,024; partition evidence caps at 128 partitions. Bounds
+are not a total-process heap limit: adapters own bounded raw retrieval and runtime
+cancellation/timeouts; preparation temporarily handles one raw observation.
+There is no DB transaction, registry lock, or persisted payload during retrieval.
+Do not route a 250k-row export through this API or claim large-export support.
+
+Exactly one terminal manifest is required, with matching count, valid partition
+coverage, unique safe identities, and validated dates/checkpoints. Current adapter
+checkpoints are UTC timestamps or null, not arbitrary/query-bearing cursor IDs.
+Malformed evidence, duplicate/conflicting identities, bound violations, and unsafe
+diagnostics fail without persisted receipts or canonical writes. Provider/parser/
+driver errors and cancellation reasons are replaced with fixed safe errors.
+Diagnostics persisted in committed receipts contain allowlisted codes/counts only.
+
+`complete=false`, any prepared rejection (including unknown identity), or
+retrieval-failed evidence persists a code/count-only incomplete run receipt. No
+partial listings, listing observations, destinations, locations, withdrawals, or
+checkpoint/revision changes; existing canonical rows remain byte-for-byte intact.
+Complete valid snapshots atomically create/update Source listings, stable
+opportunity membership, pending destinations, PostGIS locations, Source change
+log, and sync checkpoint/revision. New/changed listings remain suppressed; this
+API never promotes canonical visibility. Full-scope absence withdrawal applies
+only to complete eligible evidence; incremental scope uses explicit deletion only.
+Backfill cannot withdraw absent/explicitly deleted listings without a separate
+approval path. Withdrawal purges canonical body/destination/location evidence;
+reinstatement preserves listing/opportunity IDs as in fixture ingestion.
+
+Canonical mutations alone are shared with fixture ingestion; fixture-specific
+collection, authorization, evidence eligibility, replay, and reports remain
+unchanged. Final transactions use Source Registry and existing sync-state
+`FOR UPDATE NOWAIT` locks plus sync revision/checkpoint fencing. Stable committed
+run keys replay receipts without Adapter calls; conflicting reuse, stale bases,
+and concurrent commits fail. Dry-run returns proposals without any persisted run
+or canonical/checkpoint changes. No migrations, dependencies, registry approvals,
+scheduler, HTTP/UI widening, or live command wiring added; owner docs/catalog
+unchanged. Existing bounded France Travail adapter still always reports
+`complete=false`; no fabricated full France Travail snapshot.
+
+Verification: 434 focused tests across 12 suites (78 new source-ingestion tests)
+and all 549 tests across 30 suites pass; typecheck, production build, and
+`git diff --check` pass. Vite retains its nonblocking large-chunk warning.
+Manual extraction comparison confirms canonical mutation logic matches baseline
+fixture logic after only Source/run/cancellation substitutions. Independent review
+was attempted but unavailable due to the harness subagent depth limit. All new
+PostGIS tests use injected fake adapters and explicitly seeded approved registries;
+no `.env`, real credentials, or live upstream calls. Bounds cover prepared evidence,
+not total heap or transaction duration; final per-row canonical writes can still
+cause contention near the cap, and upstream adapters own retrieval timeouts.
+
 ## Remaining implementation blockers
 
 - Live transport: LBA authenticated retrieval and live ingestion/staging/finalization
@@ -144,11 +206,14 @@ suites not rerun.
   one-row live smoke probe; live end-to-end ingestion remains unverified.
 - Full France Travail coverage: bounded single-partition adapter cannot prove
   exhaustive nationwide/snapshot coverage and must not claim full reconciliation.
-- Canonical merge: live staging stores evidence only; verified finalization into
-  canonical listings/opportunities, checkpoint advancement, and Source-wide merge
-  remain to be wired. Offline fixture ingestion is not live completion.
-- Lifecycle: live complete/incremental evidence, freshness, withdrawal/deletion,
-  reinstatement, removal controls, and safe publication need end-to-end validation.
+- Large-export canonical merge: live staging remains evidence-only. Its resumable
+  250k-row path still needs bounded/paged canonical finalization, cleanup/recovery,
+  and checkpoint/Source-wide merge wiring. The new 5,000-observation/32 MiB atomic
+  API is not large-export completion or verified live ingestion.
+- Lifecycle: injected complete/incremental snapshots now cover atomic withdrawal,
+  purge and stable reinstatement. Real live evidence, freshness/expiry, failed-run
+  recovery, removal controls, retention cleanup, and active destination checks
+  still need end-to-end validation before safe publication.
 
 Runtime readiness reports prerequisites, not completion of these live features.
 Legal metadata review is deferred work, not the custom acceptance runtime gate.
