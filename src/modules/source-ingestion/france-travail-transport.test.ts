@@ -1,0 +1,273 @@
+import { setTimeout as delay } from "node:timers/promises";
+import { afterEach, describe, expect, it, vi } from "vitest";
+import { createFranceTravailTransport, franceTravailCredentialsFromEnv,
+  FRANCE_TRAVAIL_SEARCH_URL, FRANCE_TRAVAIL_TOKEN_URL } from "./france-travail-transport.js";
+
+vi.mock("node:timers/promises", () => ({ setTimeout: vi.fn(async () => undefined) }));
+const CLIENT_ID = "fake-client-id";
+const SECRET = "fake-client-secret";
+const TOKEN = "fake-access-token";
+const credentials = () => ({ clientId: CLIENT_ID, clientSecret: SECRET });
+const tokenResponse = (token = TOKEN, expires = 3600): Response => Response.json({
+  access_token: token, token_type: "Bearer", expires_in: expires,
+});
+const searchResponse = (): Response => Response.json({ resultats: [{ id: "123", intitule: "Test" }] }, {
+  headers: { "content-range": "offres 0-0/1" },
+});
+function setup(responses: Response[]) {
+  const authorize = vi.fn(async () => {});
+  const fetch = vi.fn<typeof globalThis.fetch>(async () => {
+    const response = responses.shift();
+    if (!response) throw new Error(`unexpected network ${SECRET}`);
+    return response;
+  });
+  const transport = createFranceTravailTransport({ authorize, credentials, fetch });
+  return { authorize, fetch, transport };
+}
+
+afterEach(() => { vi.useRealTimers(); vi.clearAllMocks(); });
+
+describe("France Travail backend transport", () => {
+  it("uses fixed endpoints/form scope, manual redirects, cached memory-only token and per-request approval", async () => {
+    const { transport, fetch, authorize } = setup([tokenResponse(), searchResponse(), searchResponse()]);
+    const page = await transport("0-149");
+    await transport("3000-3149");
+    expect(page).toEqual({ status: 200, contentRange: "offres 0-0/1", body: { resultats: [{ id: "123", intitule: "Test" }] } });
+    expect(authorize).toHaveBeenCalledTimes(3);
+    const [tokenUrl, tokenInit] = fetch.mock.calls[0]!;
+    expect(tokenUrl).toBe(FRANCE_TRAVAIL_TOKEN_URL);
+    expect(tokenInit).toMatchObject({ method: "POST", redirect: "manual",
+      headers: { "content-type": "application/x-www-form-urlencoded" } });
+    expect(new URLSearchParams(String(tokenInit?.body))).toEqual(new URLSearchParams({
+      grant_type: "client_credentials", client_id: CLIENT_ID, client_secret: SECRET,
+      scope: "api_offresdemploiv2 o2dsoffre",
+    }));
+    expect(fetch.mock.calls[1]).toEqual([`${FRANCE_TRAVAIL_SEARCH_URL}?range=0-149`, expect.objectContaining({
+      method: "GET", redirect: "manual", headers: { authorization: `Bearer ${TOKEN}`, accept: "application/json" },
+      signal: expect.any(AbortSignal),
+    })]);
+    expect(fetch.mock.calls[2]![0]).toBe(`${FRANCE_TRAVAIL_SEARCH_URL}?range=3000-3149`);
+    expect(authorize.mock.invocationCallOrder[0]).toBeLessThan(fetch.mock.invocationCallOrder[0]!);
+    expect(authorize.mock.invocationCallOrder[1]).toBeLessThan(fetch.mock.invocationCallOrder[1]!);
+  });
+
+  it.each(["0-150", "3001-3149", "3000-3150", "1-0", "-1-0", "01-2", "0-1&secret=x", "0-999999999999999999999"]) (
+    "rejects invalid range %s before auth or credentials", async (range) => {
+      const authorize = vi.fn(async () => {});
+      const creds = vi.fn(credentials);
+      const fetch = vi.fn<typeof globalThis.fetch>();
+      await expect(createFranceTravailTransport({ authorize, credentials: creds, fetch })(range))
+        .rejects.toThrow("FRANCE_TRAVAIL_TRANSPORT_RANGE");
+      expect(authorize).not.toHaveBeenCalled();
+      expect(creds).not.toHaveBeenCalled();
+      expect(fetch).not.toHaveBeenCalled();
+    });
+
+  it("denies auth before reading credentials or network; sanitizes gate exceptions", async () => {
+    const authorize = vi.fn(async () => { throw new Error(SECRET); });
+    const creds = vi.fn(credentials);
+    const fetch = vi.fn<typeof globalThis.fetch>();
+    await expect(createFranceTravailTransport({ authorize, credentials: creds, fetch })("0-149"))
+      .rejects.toThrow("FRANCE_TRAVAIL_TRANSPORT_AUTHORIZATION");
+    expect(creds).not.toHaveBeenCalled();
+    expect(fetch).not.toHaveBeenCalled();
+  });
+
+  it("blocks revocation between token and search", async () => {
+    const { transport, fetch, authorize } = setup([tokenResponse(), searchResponse()]);
+    authorize.mockResolvedValueOnce().mockRejectedValueOnce(new Error(SECRET));
+    await expect(transport("0-149")).rejects.toThrow("FRANCE_TRAVAIL_TRANSPORT_AUTHORIZATION");
+    expect(fetch).toHaveBeenCalledTimes(1);
+  });
+
+  it("blocks cached-token next page after revocation", async () => {
+    const { transport, fetch, authorize } = setup([tokenResponse(), searchResponse()]);
+    await transport("0-149");
+    authorize.mockRejectedValueOnce(new Error(SECRET));
+    await expect(transport("150-299")).rejects.toThrow("FRANCE_TRAVAIL_TRANSPORT_AUTHORIZATION");
+    expect(fetch).toHaveBeenCalledTimes(2);
+  });
+
+  it.each(["", "bad\nsecret"])("rejects missing/invalid runtime credentials without request", async (clientSecret) => {
+    const fetch = vi.fn<typeof globalThis.fetch>();
+    await expect(createFranceTravailTransport({ authorize: async () => {},
+      credentials: () => ({ clientId: CLIENT_ID, clientSecret }), fetch })("0-149"))
+      .rejects.toThrow("FRANCE_TRAVAIL_TRANSPORT_CREDENTIALS");
+    expect(fetch).not.toHaveBeenCalled();
+  });
+
+  it("reads environment credentials only through runtime provider", () => {
+    const env = { FRANCE_TRAVAIL_CLIENT_ID: CLIENT_ID, FRANCE_TRAVAIL_CLIENT_SECRET: SECRET };
+    expect(franceTravailCredentialsFromEnv(env)).toEqual(credentials());
+    expect(franceTravailCredentialsFromEnv({})).toEqual({ clientId: "", clientSecret: "" });
+  });
+
+  it("sanitizes token auth failure without exposing body, token, secret, or cause", async () => {
+    const { transport } = setup([new Response(`${SECRET} ${TOKEN}`, { status: 400 })]);
+    const error = await transport("0-149").catch((caught: unknown) => caught);
+    expect(error).toBeInstanceOf(Error);
+    expect(String(error)).toBe("Error: FRANCE_TRAVAIL_TRANSPORT_AUTHENTICATION");
+    expect(JSON.stringify(error)).not.toContain(SECRET);
+    expect(error).not.toHaveProperty("cause");
+  });
+
+  it.each([tokenResponse("bad\nheader"), tokenResponse(TOKEN, 0), tokenResponse(TOKEN, 86401),
+    Response.json({ access_token: TOKEN, token_type: "Basic", expires_in: 3600 })])(
+    "rejects malformed token contract", async (response) => {
+      const { transport, fetch } = setup([response]);
+      await expect(transport("0-149")).rejects.toThrow("FRANCE_TRAVAIL_TRANSPORT_AUTHENTICATION");
+      expect(fetch).toHaveBeenCalledTimes(1);
+    });
+
+  it("refreshes expired token before another search", async () => {
+    vi.useFakeTimers();
+    const { transport, fetch } = setup([tokenResponse(TOKEN, 1), searchResponse(), tokenResponse("new-token"), searchResponse()]);
+    await transport("0-149");
+    vi.setSystemTime(Date.now() + 1001);
+    await transport("0-149");
+    expect(fetch).toHaveBeenCalledTimes(4);
+    expect(fetch.mock.calls[3]![1]?.headers).toMatchObject({ authorization: "Bearer new-token" });
+  });
+
+  it("refreshes once on 401 and reruns approved idempotent GET", async () => {
+    const { transport, fetch, authorize } = setup([tokenResponse(), new Response(SECRET, { status: 401 }),
+      tokenResponse("new-token"), searchResponse()]);
+    await transport("0-149");
+    expect(fetch).toHaveBeenCalledTimes(4);
+    expect(authorize).toHaveBeenCalledTimes(4);
+    expect(fetch.mock.calls[2]![0]).toBe(FRANCE_TRAVAIL_TOKEN_URL);
+    expect(fetch.mock.calls[3]![1]?.headers).toMatchObject({ authorization: "Bearer new-token" });
+  });
+
+  it("never loops on repeated 401", async () => {
+    const { transport, fetch } = setup([tokenResponse(), new Response(SECRET, { status: 401 }),
+      tokenResponse(), new Response(SECRET, { status: 401 })]);
+    await expect(transport("0-149")).rejects.toThrow("FRANCE_TRAVAIL_TRANSPORT_AUTHENTICATION");
+    expect(fetch).toHaveBeenCalledTimes(4);
+  });
+
+  it("does not refresh after revocation on 401", async () => {
+    const { transport, fetch, authorize } = setup([tokenResponse(), new Response(SECRET, { status: 401 })]);
+    authorize.mockResolvedValueOnce().mockResolvedValueOnce().mockRejectedValueOnce(new Error(SECRET));
+    await expect(transport("0-149")).rejects.toThrow("FRANCE_TRAVAIL_TRANSPORT_AUTHORIZATION");
+    expect(fetch).toHaveBeenCalledTimes(2);
+  });
+
+  it.each([429, 500, 503])("bounds retries for status %s and caps Retry-After", async (status) => {
+    const responses = Array.from({ length: 3 }, () => new Response(SECRET, { status, headers: { "retry-after": "999999" } }));
+    const { transport, fetch, authorize } = setup([tokenResponse(), ...responses]);
+    await expect(transport("0-149")).rejects.toThrow("FRANCE_TRAVAIL_TRANSPORT_HTTP");
+    expect(fetch).toHaveBeenCalledTimes(4);
+    expect(authorize).toHaveBeenCalledTimes(4);
+    expect(delay).toHaveBeenCalledTimes(2);
+    expect(delay).toHaveBeenNthCalledWith(1, 2000, undefined, { signal: undefined });
+  });
+
+  it("caps HTTP-date Retry-After and retries token endpoint with approval", async () => {
+    const { transport, fetch, authorize } = setup([new Response(SECRET, { status: 503,
+      headers: { "retry-after": "Thu, 01 Oct 2099 12:00:00 GMT" } }), tokenResponse(), searchResponse()]);
+    await transport("0-149");
+    expect(fetch).toHaveBeenCalledTimes(3);
+    expect(authorize).toHaveBeenCalledTimes(3);
+    expect(delay).toHaveBeenCalledWith(2000, undefined, { signal: undefined });
+  });
+
+  it("uses bounded backoff for malformed Retry-After", async () => {
+    const { transport } = setup([tokenResponse(), new Response(SECRET, { status: 429,
+      headers: { "retry-after": SECRET } }), searchResponse()]);
+    await transport("0-149");
+    expect(delay).toHaveBeenCalledWith(250, undefined, { signal: undefined });
+  });
+
+  it("checks revocation again before retry", async () => {
+    const { transport, fetch, authorize } = setup([tokenResponse(), new Response(SECRET, { status: 429 })]);
+    authorize.mockResolvedValueOnce().mockResolvedValueOnce().mockRejectedValueOnce(new Error(SECRET));
+    await expect(transport("0-149")).rejects.toThrow("FRANCE_TRAVAIL_TRANSPORT_AUTHORIZATION");
+    expect(fetch).toHaveBeenCalledTimes(2);
+  });
+
+  it.each(["token", "search"])("rejects redirects from %s without following", async (endpoint) => {
+    const redirected = new Response(SECRET, { status: 302, headers: { location: `https://evil.example/${SECRET}` } });
+    const { transport, fetch } = setup(endpoint === "token" ? [redirected] : [tokenResponse(), redirected]);
+    await expect(transport("0-149")).rejects.toThrow("FRANCE_TRAVAIL_TRANSPORT_REDIRECT");
+    expect(fetch).toHaveBeenCalledTimes(endpoint === "token" ? 1 : 2);
+    for (const [, init] of fetch.mock.calls) expect(init?.redirect).toBe("manual");
+  });
+
+  it("rejects unexpectedly followed response", async () => {
+    const response = tokenResponse();
+    Object.defineProperty(response, "redirected", { value: true });
+    const { transport } = setup([response]);
+    await expect(transport("0-149")).rejects.toThrow("FRANCE_TRAVAIL_TRANSPORT_REDIRECT");
+  });
+
+  it("sanitizes network exception without retry", async () => {
+    const fetch = vi.fn<typeof globalThis.fetch>(async () => { throw new Error(`${CLIENT_ID} ${SECRET} ${TOKEN}`); });
+    await expect(createFranceTravailTransport({ authorize: async () => {}, credentials, fetch })("0-149"))
+      .rejects.toThrow("FRANCE_TRAVAIL_TRANSPORT_NETWORK");
+    expect(fetch).toHaveBeenCalledTimes(1);
+  });
+
+  it.each(["token", "search"])("bounds declared body bytes for %s", async (endpoint) => {
+    const response = new Response(SECRET, { headers: { "content-length": "999999999" } });
+    const { transport } = setup(endpoint === "token" ? [response] : [tokenResponse(), response]);
+    await expect(transport("0-149")).rejects.toThrow("FRANCE_TRAVAIL_TRANSPORT_BODY");
+  });
+
+  it.each(["token", "search"])("bounds streamed body bytes without content-length for %s", async (endpoint) => {
+    const size = endpoint === "token" ? 16385 : 8 * 1024 * 1024 + 1;
+    const response = new Response(new ReadableStream({ start(controller) {
+      controller.enqueue(new Uint8Array(size)); controller.close();
+    } }));
+    const { transport } = setup(endpoint === "token" ? [response] : [tokenResponse(), response]);
+    await expect(transport("0-149")).rejects.toThrow("FRANCE_TRAVAIL_TRANSPORT_BODY");
+  });
+
+  it("sanitizes malformed JSON", async () => {
+    const { transport } = setup([tokenResponse(), new Response(SECRET)]);
+    await expect(transport("0-149")).rejects.toThrow("FRANCE_TRAVAIL_TRANSPORT_BODY");
+  });
+
+  it("preserves bounded 204 response for adapter validation", async () => {
+    const { transport } = setup([tokenResponse(), new Response(null, { status: 204, headers: { "content-range": "*/0" } })]);
+    await expect(transport("0-149")).resolves.toEqual({ status: 204, contentRange: "*/0" });
+  });
+
+  it.each(["fetch", "body", "authorize"])("times out stalled %s and aborts transport", async (phase) => {
+    vi.useFakeTimers();
+    const authorize = vi.fn(async () => {});
+    if (phase === "authorize") authorize.mockImplementation(() => new Promise<void>(() => {}));
+    const response = new Response(new ReadableStream<Uint8Array>({ start() {} }));
+    const fetch = vi.fn<typeof globalThis.fetch>(() => phase === "fetch"
+      ? new Promise<Response>(() => {}) : Promise.resolve(response));
+    const transport = createFranceTravailTransport({ authorize, credentials, fetch, timeoutMs: 20 });
+    const assertion = expect(transport("0-149")).rejects.toThrow("FRANCE_TRAVAIL_TRANSPORT_TIMEOUT");
+    await vi.advanceTimersByTimeAsync(21);
+    await assertion;
+    if (phase !== "authorize") expect(fetch.mock.calls[0]![1]?.signal?.aborted).toBe(true);
+    else expect(fetch).not.toHaveBeenCalled();
+  });
+
+  it("does not start late HTTP after authorization times out", async () => {
+    vi.useFakeTimers();
+    let release: () => void = () => {};
+    const authorize = () => new Promise<void>((resolve) => { release = resolve; });
+    const fetch = vi.fn<typeof globalThis.fetch>();
+    const assertion = expect(createFranceTravailTransport({ authorize, credentials, fetch, timeoutMs: 10 })("0-149"))
+      .rejects.toThrow("FRANCE_TRAVAIL_TRANSPORT_TIMEOUT");
+    await vi.advanceTimersByTimeAsync(11);
+    await assertion;
+    release();
+    await Promise.resolve();
+    expect(fetch).not.toHaveBeenCalled();
+  });
+
+  it("cancels before credentials/auth and sanitizes abort reason", async () => {
+    const controller = new AbortController();
+    controller.abort(new Error(SECRET));
+    const { transport, fetch, authorize } = setup([]);
+    await expect(transport("0-149", controller.signal)).rejects.toThrow("FRANCE_TRAVAIL_TRANSPORT_CANCELLED");
+    expect(fetch).not.toHaveBeenCalled();
+    expect(authorize).not.toHaveBeenCalled();
+  });
+});

@@ -1,0 +1,199 @@
+import { setTimeout as delay } from "node:timers/promises";
+import type { FranceTravailPage, FranceTravailTransport } from "./france-travail-adapter.js";
+
+export const FRANCE_TRAVAIL_TOKEN_URL = "https://entreprise.francetravail.fr/connexion/oauth2/access_token?realm=/partenaire";
+export const FRANCE_TRAVAIL_SEARCH_URL = "https://api.francetravail.io/partenaire/offresdemploi/v2/offres/search";
+const SCOPE = "api_offresdemploiv2 o2dsoffre";
+const MAX_RETRIES = 2;
+const MAX_RETRY_DELAY_MS = 2_000;
+const TOKEN_BODY_LIMIT = 16_384;
+const SEARCH_BODY_LIMIT = 8 * 1024 * 1024;
+
+export type FranceTravailTransportOptions = {
+  // Must read current approval/operation/domain policy, not a captured registry snapshot.
+  authorize: () => Promise<void>;
+  credentials: () => { clientId: string; clientSecret: string };
+  fetch?: typeof globalThis.fetch;
+  timeoutMs?: number;
+};
+
+type FailureCode = "authorization" | "credentials" | "range" | "timeout" | "cancelled" |
+  "network" | "redirect" | "body" | "response" | "authentication" | "http" | "configuration";
+class TransportFailure extends Error {
+  constructor(code: FailureCode) { super(`FRANCE_TRAVAIL_TRANSPORT_${code.toUpperCase()}`); }
+}
+const failure = (code: FailureCode): Error => new TransportFailure(code);
+const object = (value: unknown): value is Record<string, unknown> =>
+  value !== null && typeof value === "object" && !Array.isArray(value);
+const cancelBody = (response: Response): void => { void response.body?.cancel().catch(() => {}); };
+
+function retryDelay(value: string | null, attempt: number): number {
+  if (value && value.length <= 128) {
+    const milliseconds = /^\d+(?:\.\d+)?$/.test(value)
+      ? Number(value) * 1_000 : Date.parse(value) - Date.now();
+    if (Number.isFinite(milliseconds)) return Math.min(MAX_RETRY_DELAY_MS, Math.max(0, milliseconds));
+  }
+  return Math.min(MAX_RETRY_DELAY_MS, 250 * 2 ** attempt);
+}
+
+async function readJson(response: Response, limit: number, signal: AbortSignal): Promise<unknown> {
+  const length = response.headers.get("content-length");
+  if (length !== null && (!/^\d+$/.test(length) || Number(length) > limit)) {
+    cancelBody(response);
+    throw failure("body");
+  }
+  if (!response.body) throw failure("body");
+  const reader = response.body.getReader();
+  const chunks: Uint8Array[] = [];
+  let size = 0;
+  const cancel = (): void => { void reader.cancel().catch(() => {}); };
+  signal.addEventListener("abort", cancel, { once: true });
+  try {
+    while (true) {
+      signal.throwIfAborted();
+      const { done, value } = await reader.read();
+      if (done) break;
+      size += value.byteLength;
+      if (size > limit) throw failure("body");
+      chunks.push(value);
+    }
+    signal.throwIfAborted();
+    const bytes = new Uint8Array(size);
+    let offset = 0;
+    for (const chunk of chunks) { bytes.set(chunk, offset); offset += chunk.byteLength; }
+    return JSON.parse(new TextDecoder("utf-8", { fatal: true }).decode(bytes));
+  } catch {
+    cancel();
+    throw failure("body");
+  } finally {
+    signal.removeEventListener("abort", cancel);
+    reader.releaseLock();
+  }
+}
+
+export function createFranceTravailTransport(options: FranceTravailTransportOptions): FranceTravailTransport {
+  const fetcher = options.fetch ?? globalThis.fetch;
+  const timeoutMs = options.timeoutMs ?? 10_000;
+  if (!Number.isInteger(timeoutMs) || timeoutMs < 1 || timeoutMs > 10_000) throw failure("configuration");
+  let token: { value: string; expiresAt: number } | null = null;
+
+  async function request<T>(url: string, init: () => RequestInit, limit: number,
+    decode: (response: Response, signal: AbortSignal, limit: number) => Promise<T>,
+    outerSignal?: AbortSignal): Promise<T> {
+    for (let attempt = 0; attempt <= MAX_RETRIES; attempt++) {
+      const controller = new AbortController();
+      let timedOut = false;
+      const abort = (): void => controller.abort();
+      outerSignal?.addEventListener("abort", abort, { once: true });
+      if (outerSignal?.aborted) abort();
+      const timer = setTimeout(() => { timedOut = true; controller.abort(); }, timeoutMs);
+      let response: Response | undefined;
+      let retryMs: number | undefined;
+      let rejectAbort: () => void = () => {};
+      const aborted = new Promise<never>((_, reject) => {
+        rejectAbort = () => reject(failure(timedOut ? "timeout" : "cancelled"));
+        controller.signal.addEventListener("abort", rejectAbort, { once: true });
+        if (controller.signal.aborted) rejectAbort();
+      });
+      try {
+        const work = async (): Promise<T | undefined> => {
+          controller.signal.throwIfAborted();
+          try { await options.authorize(); } catch { throw failure("authorization"); }
+          controller.signal.throwIfAborted();
+          const config = init();
+          try {
+            response = await fetcher(url, { ...config, redirect: "manual", signal: controller.signal });
+          } catch { throw failure("network"); }
+          if (controller.signal.aborted) { cancelBody(response); controller.signal.throwIfAborted(); }
+          if (response.redirected || (response.url !== "" && response.url !== url) ||
+            (response.status >= 300 && response.status < 400)) {
+            cancelBody(response);
+            throw failure("redirect");
+          }
+          if (response.status === 429 || (response.status >= 500 && response.status <= 599)) {
+            retryMs = retryDelay(response.headers.get("retry-after"), attempt);
+            cancelBody(response);
+            if (attempt === MAX_RETRIES) throw failure("http");
+            return undefined;
+          }
+          return decode(response, controller.signal, limit);
+        };
+        const result = await Promise.race([work(), aborted]);
+        if (retryMs === undefined) return result as T;
+      } catch (error) {
+        if (timedOut) throw failure("timeout");
+        if (outerSignal?.aborted) throw failure("cancelled");
+        // Only our allowlisted codes escape, never upstream messages, headers or causes.
+        if (error instanceof TransportFailure) throw error;
+        throw failure("response");
+      } finally {
+        clearTimeout(timer);
+        controller.signal.removeEventListener("abort", rejectAbort);
+        outerSignal?.removeEventListener("abort", abort);
+      }
+      try { await delay(retryMs, undefined, { signal: outerSignal }); }
+      catch { throw failure("cancelled"); }
+    }
+    throw failure("http");
+  }
+
+  async function authenticate(signal?: AbortSignal): Promise<void> {
+    token = null;
+    token = await request(FRANCE_TRAVAIL_TOKEN_URL, () => {
+      let credentials: ReturnType<FranceTravailTransportOptions["credentials"]>;
+      try { credentials = options.credentials(); } catch { throw failure("credentials"); }
+      if (![credentials.clientId, credentials.clientSecret].every((value) =>
+        typeof value === "string" && value.trim().length > 0 && value.length <= 4_096 &&
+        !/[\u0000-\u001f\u007f]/.test(value))) throw failure("credentials");
+      return { method: "POST", headers: { "content-type": "application/x-www-form-urlencoded", accept: "application/json" },
+        body: new URLSearchParams({ grant_type: "client_credentials", client_id: credentials.clientId,
+          client_secret: credentials.clientSecret, scope: SCOPE }).toString() };
+    }, TOKEN_BODY_LIMIT, async (response, requestSignal, limit) => {
+      if (response.status !== 200) { cancelBody(response); throw failure("authentication"); }
+      const body = await readJson(response, limit, requestSignal);
+      if (!object(body) || typeof body.access_token !== "string" ||
+        !/^[A-Za-z0-9._~+\/-]+=*$/.test(body.access_token) || body.access_token.length > 8_192 ||
+        typeof body.token_type !== "string" || body.token_type.toLowerCase() !== "bearer" ||
+        typeof body.expires_in !== "number" || !Number.isFinite(body.expires_in) ||
+        body.expires_in <= 0 || body.expires_in > 86_400) throw failure("authentication");
+      return { value: body.access_token, expiresAt: Date.now() + body.expires_in * 1_000 };
+    }, signal);
+  }
+
+  return async (range, signal): Promise<FranceTravailPage> => {
+    const match = /^(0|[1-9]\d*)-(0|[1-9]\d*)$/.exec(range);
+    const start = Number(match?.[1]);
+    const end = Number(match?.[2]);
+    if (!match || !Number.isSafeInteger(start) || !Number.isSafeInteger(end) ||
+      start > 3000 || end > 3149 || end < start || end - start + 1 > 150) throw failure("range");
+    try {
+      if (!token || token.expiresAt <= Date.now()) await authenticate(signal);
+      const url = `${FRANCE_TRAVAIL_SEARCH_URL}?range=${range}`;
+      for (let refresh = 0; refresh <= 1; refresh++) {
+        const page = await request(url, () => {
+          if (!token) throw failure("authentication");
+          return { method: "GET", headers: { authorization: `Bearer ${token.value}`, accept: "application/json" } };
+        }, SEARCH_BODY_LIMIT, async (response, requestSignal, limit): Promise<FranceTravailPage> => {
+          if (response.status === 401) { cancelBody(response); return { status: 401, contentRange: null }; }
+          if (![200, 206, 204].includes(response.status)) { cancelBody(response); throw failure("http"); }
+          const contentRange = response.headers.get("content-range");
+          if (contentRange !== null && contentRange.length > 100) { cancelBody(response); throw failure("response"); }
+          if (response.status === 204) { cancelBody(response); return { status: 204, contentRange }; }
+          return { status: response.status, contentRange, body: await readJson(response, limit, requestSignal) };
+        }, signal);
+        if (page.status !== 401) return page;
+        token = null;
+        if (refresh === 1) throw failure("authentication");
+        await authenticate(signal);
+      }
+      throw failure("authentication");
+    } catch (error) {
+      token = null;
+      throw error;
+    }
+  };
+}
+
+export function franceTravailCredentialsFromEnv(env: NodeJS.ProcessEnv = process.env): { clientId: string; clientSecret: string } {
+  return { clientId: env.FRANCE_TRAVAIL_CLIENT_ID ?? "", clientSecret: env.FRANCE_TRAVAIL_CLIENT_SECRET ?? "" };
+}

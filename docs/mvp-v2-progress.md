@@ -34,10 +34,48 @@ typecheck, build, and `git diff --check` must pass before each implementation
 commit. Record verification results with each progress update; Git history is the
 canonical commit ledger.
 
+## France Travail backend transport slice
+
+Baseline: `36435ed`. Backend-only OAuth2 client-credentials and search transport
+now feed the existing France Travail adapter. Fixed official endpoints and scope;
+range validation permits at most 150 results, start <= 3000, end <= 3149. Current
+Source Registry approval/domain/operation checks run before every token or search
+request, including retries, cached-token pages, and the single 401 refresh. Tokens
+stay in process memory; credentials come from runtime environment only. No client
+exposure, DB/staging/checkpoint/canonical writes, or scheduler added.
+
+Each attempt has a 10-second timeout covering approval, fetch and body reading.
+Token bodies cap at 16 KiB; search bodies at 8 MiB, including streamed responses.
+Redirects are rejected. Only 429/5xx retry, at most twice per HTTP operation, with
+backoff/Retry-After capped at 2 seconds. A search 401 permits one approved token
+refresh and GET replay. Network/provider errors and command output use fixed codes
+or counts/flags, never raw listing values, tokens or credential values.
+
+Explicit manual invocation, after separate owner authorization for a live run:
+
+```sh
+# Supply credentials securely in process environment, never as command arguments.
+# Required: DATABASE_URL, FRANCE_TRAVAIL_CLIENT_ID, FRANCE_TRAVAIL_CLIENT_SECRET.
+pnpm exec tsx src/server/commands/collect-france-travail.ts --manual
+# Or, after pnpm build:
+node dist/server/commands/collect-france-travail.js --manual
+```
+
+Command reads the registry only and prints a sanitized adapter-result summary.
+`status=incomplete` and `complete=false` remain unconditional. A covered bounded
+partition is not nationwide coverage or full synchronization. No live API call or
+credentialed smoke probe performed. Owner catalog JSON remains unchanged/untracked.
+
+Verification: 61 focused tests across 2 suites and all 467 tests across 29 suites
+pass; typecheck, production build, and `git diff --check` pass. Vite retains its
+nonblocking large-chunk warning. Tests use fake fetch/responses and no real API
+credentials or France Travail network calls. No dependencies changed.
+
 ## Remaining implementation blockers
 
-- Live transport: real authenticated France Travail and LBA retrieval, credential
-  handling, quotas/retries/cancellation, and live collection wiring are not shipped.
+- Live transport: LBA authenticated retrieval and live ingestion/staging/finalization
+  wiring remain unshipped. France Travail transport is implemented but has not had
+  an owner-authorized live smoke probe.
 - Full France Travail coverage: bounded single-partition adapter cannot prove
   exhaustive nationwide/snapshot coverage and must not claim full reconciliation.
 - Canonical merge: live staging stores evidence only; verified finalization into
