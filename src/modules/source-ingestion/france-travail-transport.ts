@@ -1,6 +1,8 @@
 import { setTimeout as delay } from "node:timers/promises";
 import type { FranceTravailPage, FranceTravailTransport } from "./france-travail-adapter.js";
 
+// Fixed credential authority, trusted separately from registry-approved data API hosts.
+// Neither endpoint is caller-configurable; approval still gates every HTTP attempt.
 export const FRANCE_TRAVAIL_TOKEN_URL = "https://entreprise.francetravail.fr/connexion/oauth2/access_token?realm=/partenaire";
 export const FRANCE_TRAVAIL_SEARCH_URL = "https://api.francetravail.io/partenaire/offresdemploi/v2/offres/search";
 const SCOPE = "api_offresdemploiv2 o2dsoffre";

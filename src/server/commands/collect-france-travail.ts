@@ -52,6 +52,8 @@ export async function collectFranceTravail(dependencies: FranceTravailCollection
         summary.boundedPartitionCovered = event.manifest.completedPartitions.length === 1;
       }
     }
+    // Adapter diagnostics are not successful CLI collection, even after some observations.
+    if (summary.retrievalFailures > 0) throw new Error("FRANCE_TRAVAIL_COLLECTION_FAILED");
     return summary;
   } catch {
     throw new Error("FRANCE_TRAVAIL_COLLECTION_FAILED");

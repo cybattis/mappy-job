@@ -45,9 +45,8 @@ describe("explicit manual France Travail collection", () => {
     { ...approved, source_key: "la-bonne-alternance" }, { ...approved, permitted_domains: "evil.example" },
     { ...approved, allowed_operations: "scrape" }])("blocks missing/revoked/invalid registry without token auth", async (entry) => {
     const fetch = fakeFetch([]);
-    const result = await collectFranceTravail({ readRegistry: async () => entry, env, fetch });
-    expect(result).toMatchObject({ status: "incomplete", complete: false, observed: 0, retrievalFailures: 1,
-      boundedPartitionCovered: false, canonicalMutation: false });
+    await expect(runCollectFranceTravailCommand(["--manual"], { readRegistry: async () => entry, env, fetch }))
+      .rejects.toThrow("FRANCE_TRAVAIL_COLLECTION_FAILED");
     expect(fetch).not.toHaveBeenCalled();
   });
 
@@ -57,9 +56,9 @@ describe("explicit manual France Travail collection", () => {
       entry = { ...approved, permission_status: "revoked" };
       return token();
     });
-    const result = await collectFranceTravail({ readRegistry: async () => entry, env, fetch });
+    await expect(collectFranceTravail({ readRegistry: async () => entry, env, fetch }))
+      .rejects.toThrow("FRANCE_TRAVAIL_COLLECTION_FAILED");
     expect(fetch).toHaveBeenCalledTimes(1);
-    expect(result).toMatchObject({ observed: 0, retrievalFailures: 1, complete: false });
   });
 
   it("reports adapter rejection only as safe counts", async () => {
@@ -71,19 +70,34 @@ describe("explicit manual France Travail collection", () => {
     expect(JSON.stringify(result)).not.toContain("RAW_ID");
   });
 
-  it("no runtime credentials means no network; sanitized incomplete result", async () => {
+  it("no runtime credentials means no network; sanitized command failure", async () => {
     const fetch = fakeFetch([]);
-    const result = await collectFranceTravail({ readRegistry: async () => approved, env: {}, fetch });
-    expect(result.retrievalFailures).toBe(1);
+    await expect(runCollectFranceTravailCommand(["--manual"], { readRegistry: async () => approved, env: {}, fetch }))
+      .rejects.toThrow("FRANCE_TRAVAIL_COLLECTION_FAILED");
     expect(fetch).not.toHaveBeenCalled();
   });
 
-  it("sanitizes registry and upstream exceptions through adapter diagnostic count", async () => {
+  it("sanitizes registry exceptions as command failure", async () => {
     const fetch = fakeFetch([]);
-    const result = await collectFranceTravail({ readRegistry: async () => { throw new Error("fake-client-secret"); }, env, fetch });
-    expect(result.retrievalFailures).toBe(1);
-    expect(JSON.stringify(result)).not.toContain("fake-client-secret");
+    const error = await runCollectFranceTravailCommand(["--manual"], {
+      readRegistry: async () => { throw new Error("fake-client-secret"); }, env, fetch,
+    }).catch((caught: unknown) => caught);
+    expect(String(error)).toBe("Error: FRANCE_TRAVAIL_COLLECTION_FAILED");
+    expect(error).not.toHaveProperty("cause");
     expect(fetch).not.toHaveBeenCalled();
+  });
+
+  it("fails rather than reporting success after a later page retrieval failure", async () => {
+    const rows = Array.from({ length: 150 }, (_, id) => ({ id: String(id), intitule: "RAW_TITLE" }));
+    const fetch = fakeFetch([token(), Response.json({ resultats: rows }, {
+      status: 206, headers: { "content-range": "offres 0-149/151" },
+    })]);
+    const error = await runCollectFranceTravailCommand(["--manual"], {
+      readRegistry: async () => approved, env, fetch,
+    }).catch((caught: unknown) => caught);
+    expect(String(error)).toBe("Error: FRANCE_TRAVAIL_COLLECTION_FAILED");
+    expect(error).not.toHaveProperty("cause");
+    expect(fetch).toHaveBeenCalledTimes(3);
   });
 
   it("sanitizes cancellation exception reason", async () => {

@@ -51,6 +51,18 @@ describe("France Travail backend transport", () => {
     expect(authorize.mock.invocationCallOrder[1]).toBeLessThan(fetch.mock.invocationCallOrder[1]!);
   });
 
+  it("ignores runtime endpoint overrides; credential authority stays fixed", async () => {
+    const { fetch } = setup([tokenResponse(), searchResponse()]);
+    // Extra runtime properties must not become credential-routing configuration.
+    const options = { authorize: async () => {}, credentials, fetch,
+      tokenUrl: "https://evil.example/token", searchUrl: "https://evil.example/search" };
+    await createFranceTravailTransport(options)("0-149");
+    expect(fetch.mock.calls.map(([url]) => url)).toEqual([
+      "https://entreprise.francetravail.fr/connexion/oauth2/access_token?realm=/partenaire",
+      "https://api.francetravail.io/partenaire/offresdemploi/v2/offres/search?range=0-149",
+    ]);
+  });
+
   it.each(["0-150", "3001-3149", "3000-3150", "1-0", "-1-0", "01-2", "0-1&secret=x", "0-999999999999999999999"]) (
     "rejects invalid range %s before auth or credentials", async (range) => {
       const authorize = vi.fn(async () => {});
@@ -260,6 +272,34 @@ describe("France Travail backend transport", () => {
     release();
     await Promise.resolve();
     expect(fetch).not.toHaveBeenCalled();
+  });
+
+  it.each(["fetch", "body"])("cancels stalled %s without waiting for timeout or leaking reason", async (phase) => {
+    vi.useFakeTimers();
+    const controller = new AbortController();
+    const cancel = vi.fn();
+    let started: () => void = () => {};
+    const ready = new Promise<void>((resolve) => { started = resolve; });
+    const response = new Response(new ReadableStream<Uint8Array>({
+      start() {}, cancel,
+    }));
+    const fetch = vi.fn<typeof globalThis.fetch>(() => {
+      started();
+      if (phase === "fetch") return new Promise<Response>(() => {});
+      return Promise.resolve(response);
+    });
+    const transport = createFranceTravailTransport({ authorize: async () => {}, credentials, fetch });
+    const assertion = expect(transport("0-149", controller.signal))
+      .rejects.toThrow("FRANCE_TRAVAIL_TRANSPORT_CANCELLED");
+    await ready;
+    await vi.advanceTimersByTimeAsync(0);
+    if (phase === "body") expect(response.body?.locked).toBe(true);
+    controller.abort(new Error(SECRET));
+    await assertion;
+    expect(fetch).toHaveBeenCalledTimes(1);
+    expect(fetch.mock.calls[0]![1]?.signal?.aborted).toBe(true);
+    if (phase === "body") expect(cancel).toHaveBeenCalledTimes(1);
+    expect(vi.getTimerCount()).toBe(0);
   });
 
   it("cancels before credentials/auth and sanitizes abort reason", async () => {

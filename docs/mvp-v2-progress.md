@@ -61,15 +61,44 @@ pnpm exec tsx src/server/commands/collect-france-travail.ts --manual
 node dist/server/commands/collect-france-travail.js --manual
 ```
 
-Command reads the registry only and prints a sanitized adapter-result summary.
-`status=incomplete` and `complete=false` remain unconditional. A covered bounded
-partition is not nationwide coverage or full synchronization. No live API call or
-credentialed smoke probe performed. Owner catalog JSON remains unchanged/untracked.
+Command reads the registry only and prints a count-only sanitized summary on
+successful bounded collection. `status=incomplete` and `complete=false` remain
+unconditional. Any `retrievalFailures > 0`, including denied authorization or
+missing credentials, rejects collection with `FRANCE_TRAVAIL_COLLECTION_FAILED`;
+the CLI prints that fixed failure code and exits nonzero, never a success summary.
+A covered bounded partition is not nationwide coverage or full synchronization.
+No live API call or credentialed smoke probe performed. Owner catalog JSON remains
+unchanged/untracked.
 
 Verification: 61 focused tests across 2 suites and all 467 tests across 29 suites
 pass; typecheck, production build, and `git diff --check` pass. Vite retains its
 nonblocking large-chunk warning. Tests use fake fetch/responses and no real API
 credentials or France Travail network calls. No dependencies changed.
+
+## Transport policy and manual-command follow-up
+
+OAuth credential authority and Source data domains are distinct trust boundaries.
+The fixed HTTPS credential endpoint is
+`https://entreprise.francetravail.fr/connexion/oauth2/access_token?realm=/partenaire`.
+`entreprise.francetravail.fr` is separately trusted by backend transport policy for
+OAuth client credentials only; it need not be added to Source Registry
+`permitted_domains`. Caller options, environment, and registry entries cannot
+replace the OAuth URL. Redirects remain blocked. The data endpoint remains fixed
+at `https://api.francetravail.io/partenaire/offresdemploi/v2/offres/search`;
+Source Registry must still explicitly approve France Travail, permit authenticated
+API ingestion, and include `api.francetravail.io` for data calls. Current Source
+approval/operation/data-domain policy still gates every token and search attempt.
+No registry change or artificial token-host approval blocker is introduced.
+
+Regressions cover runtime endpoint-override attempts, authorization denial,
+missing credentials, revocation, registry exceptions, retrieval failure after
+observations, and cancellation during stalled fetch/body reads. Successful bounded
+collection retains count-only incomplete output; no canonical mutation is added.
+
+Verification: 65 focused tests across 2 suites and all 471 tests across 29 suites
+pass; typecheck, production build, and `git diff --check` pass. Vite retains its
+nonblocking large-chunk warning. No live requests, credentials, new dependencies,
+or owner catalog changes.
 
 ## Remaining implementation blockers
 
