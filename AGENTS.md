@@ -21,3 +21,11 @@ Canonical triage roles use default label names. See `docs/agents/triage-labels.m
 ### Domain docs
 
 Single-context layout: root `CONTEXT.md` and `docs/adr/`. See `docs/agents/domain.md`.
+
+## Agent roles
+
+For agent assignments, skill selection, MCP usage, and handoffs, read `docs/agents/dev-team.md`. Each role lists its preferred task-specific skills and tools; load only those needed for the assignment.
+
+Project agent definitions live in `.codex/agents/`; select roles according to their descriptions. The main agent's model and effort defaults live in `.codex/config.toml`.
+
+The main agent owns direct work, coordination, integration, and final decisions. Return a verified integrated result.
