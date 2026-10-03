@@ -9,6 +9,8 @@ import { startIsolatedPostgis, type IsolatedDatabase } from "../../test/postgis-
 import type { CollectionEvent, CollectionManifest, CollectionRequest, ListingValues, Observation, SourceAdapter } from "./adapter.js";
 import type { PreparationPolicy } from "./prepare-observation.js";
 import { ingestSource } from "./ingest-source.js";
+import { LbaExportAdapter } from "./lba-export-adapter.js";
+import { attestedLbaExport, lbaJobRecord } from "../../test/lba-export-fixture.js";
 
 let isolated: IsolatedDatabase;
 let database: Kysely<DatabaseSchema>;
@@ -164,6 +166,44 @@ it.each(["incomplete", "unidentified", "identified", "failed-retrieval"] as cons
     expect(replay.collect).not.toHaveBeenCalled();
   });
 
+it.each([
+  { base: two, proposed: one },
+  { base: "2026-01-02T00:00:00.0002Z", proposed: "2026-01-02T00:00:00.0001Z" },
+])("rejects backward complete UTC checkpoint $proposed from $base without any mutation", async ({ base, proposed }) => {
+  await ingest(adapter(events([listing("one"), listing("two")], { proposedCheckpoint: base })));
+  const before = await canonical();
+  const receipts = await database.selectFrom("ingestion_run").selectAll().execute();
+  for (const mode of ["manual", "scheduled", "backfill", "dry-run"] as const) {
+    await expect(ingest(adapter(events([listing("three")], { proposedCheckpoint: proposed })),
+      { runId: `backward-${mode}`, checkpoint: base, baseRevision: 1, mode }))
+      .rejects.toThrow("Backward source checkpoint");
+    expect(await canonical()).toEqual(before);
+    expect(await database.selectFrom("ingestion_run").selectAll().execute()).toEqual(receipts);
+  }
+});
+
+it.each([
+  { base: one, proposed: "2026-01-02T00:00:00.000Z" },
+  { base: "2026-01-02T00:00Z", proposed: "2026-01-02T00:00:00Z" },
+  { base: one, proposed: two },
+  { base: one, proposed: null },
+  { base: null, proposed: one },
+])("accepts non-backward complete UTC checkpoint $proposed from $base", async ({ base, proposed }) => {
+  const seed = await ingest(adapter(events([listing("one")], { proposedCheckpoint: base })));
+  expect(await ingest(adapter(events([listing("one")], { proposedCheckpoint: proposed })),
+    { runId: "non-backward", checkpoint: seed.checkpoint, baseRevision: 1 }))
+    .toMatchObject({ complete: true, revision: 2, checkpoint: proposed ?? base, counts: { updated: 0 } });
+});
+
+it("ignores backward proposed checkpoint on incomplete evidence without canonical changes", async () => {
+  await ingest(adapter(events([listing("one")], { proposedCheckpoint: two })));
+  const before = await canonical();
+  expect(await ingest(adapter(events([listing("two")], { complete: false, proposedCheckpoint: one })),
+    { runId: "incomplete-backward", checkpoint: two, baseRevision: 1 }))
+    .toMatchObject({ status: "incomplete", complete: false, checkpoint: two, revision: 1 });
+  expect(await canonical()).toEqual(before);
+});
+
 it("complete incremental snapshot deletes explicit IDs only; full scope absence purges bodies and children; reinstatement keeps IDs", async () => {
   await ingest(adapter(events([listing("one"), listing("two"), listing("three")])));
   const initial = await canonical();
@@ -237,14 +277,33 @@ it("denies missing registry and domains outside approval before retrieval", asyn
   expect(source.collect).not.toHaveBeenCalled();
 });
 
-it("ingests another approved Source with no accepted terms or fixture source restriction", async () => {
+it("ingests one attested LBA export row with stable composite identity and pending destinations", async () => {
   await database.updateTable("source_registry").set({ permission_status: "approved", terms_version: "pending",
     allowed_operations: "jobs API ingestion, application linking", attribution: "Synthetic test",
     permitted_domains: "labonnealternance.apprentissage.beta.gouv.fr, jobs.example.org" })
     .where("source_key", "=", "la-bonne-alternance").execute();
-  const result = await ingest(adapter(events([listing("one")]), "la-bonne-alternance"));
-  expect(result).toMatchObject({ complete: true, revision: 1 });
-  expect((await canonical()).listings[0]?.source_key).toBe("la-bonne-alternance");
+  const source = new LbaExportAdapter(async (signal) => attestedLbaExport([lbaJobRecord()], one, signal),
+    () => new Date("2026-01-02T12:00:00Z"));
+  const result = await ingest(source);
+  expect(result).toMatchObject({ status: "completed", complete: true, checkpoint: "2026-01-02T00:00:00.000Z", revision: 1,
+    counts: { fetched: 1, accepted: 1, quarantined: 0, updated: 1, withdrawn: 0 } });
+  const before = await canonical();
+  expect(before.listings).toHaveLength(1);
+  expect(before.listings[0]).toMatchObject({ source_key: "la-bonne-alternance", source_listing_id: '["Partner X","posted"]',
+    lifecycle: "suppressed", suppression_reason: "destination-unchecked",
+    original_values: { upstreamPublisher: { name: "Partner X", listingId: "posted" } } });
+  expect(before.destinations[0]).toMatchObject({ check_status: "pending", last_checked_at: null });
+  expect(before.locations[0]).toMatchObject({ precision: "point", longitude: 2.3, latitude: 48.8 });
+  expect(before.locations[0]?.point_geography).not.toBeNull();
+  expect(JSON.stringify(before)).not.toContain("private-contact");
+  expect(JSON.stringify(before)).not.toContain("private-secret");
+  const equal = await ingest(source, { runId: "lba-equal", checkpoint: result.checkpoint, baseRevision: 1 });
+  expect(equal).toMatchObject({ complete: true, revision: 2, counts: { updated: 0 } });
+  const after = await canonical();
+  expect(after.listings[0]?.id).toBe(before.listings[0]?.id);
+  expect(after.memberships).toEqual(before.memberships);
+  expect(after.destinations).toEqual(before.destinations);
+  expect(after.locations).toEqual(before.locations);
 });
 
 it.each([

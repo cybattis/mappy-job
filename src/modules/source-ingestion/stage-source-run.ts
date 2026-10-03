@@ -4,6 +4,7 @@ import type { DatabaseSchema } from "../../server/database.js";
 import type { CollectionManifest, CollectionRequest, SourceAdapter } from "./adapter.js";
 import { evaluateSourcePermission } from "./permission.js";
 import { prepareObservation, type PreparationPolicy } from "./prepare-observation.js";
+import { isSafeSourceListingIdentity } from "./source-listing-identity.js";
 
 const MAX_OBSERVATIONS = 250_000;
 const MAX_BYTES = 256 * 1024 * 1024;
@@ -125,8 +126,8 @@ export async function stageSourceRun(options: StageSourceRunOptions): Promise<St
           throw new Error("Invalid source observation identity");
         }
         // IDs are persisted even for rejected observations; URL-like IDs can carry secrets.
-        if (prepared.sourceListingId !== null && (/[?@#\\\s]/.test(prepared.sourceListingId) ||
-          /(?:https?:\/\/|\/\/)/i.test(prepared.sourceListingId))) {
+        const rawId = event.observation?.sourceListingId;
+        if (rawId !== null && rawId !== undefined && !isSafeSourceListingIdentity(sourceKey, rawId)) {
           throw new Error("Unsafe source observation identity");
         }
         if (prepared.kind === "rejected" && prepared.sourceListingId === null) unidentifiedRejections++;

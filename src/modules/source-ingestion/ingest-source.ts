@@ -7,6 +7,7 @@ import { assessCollection } from "./assess-collection.js";
 import { writeCanonicalObservations } from "./canonical-ingestion.js";
 import { evaluateSourcePermission, type SourceRegistryEntry } from "./permission.js";
 import { prepareObservation, type PreparationPolicy, type PreparedObservation } from "./prepare-observation.js";
+import { isSafeSourceListingIdentity } from "./source-listing-identity.js";
 
 // Small-source atomic slice, not the 250k-row evidence-only staging/export path.
 const MAX_OBSERVATIONS = 5_000;
@@ -18,7 +19,11 @@ const instant = z.iso.datetime({ offset: true }).max(128).refine((value) => {
 });
 // Current adapters propose UTC timestamps or null. No opaque URLs/query-bearing tokens.
 const checkpoint = z.iso.datetime({ offset: false }).max(64).refine((value) => instant.safeParse(value).success).nullable();
-const identity = z.string().regex(/^[A-Za-z0-9][A-Za-z0-9._:-]{0,511}$/);
+// Compare validated UTC timestamps without losing accepted sub-millisecond precision.
+const checkpointOrder = (value: string): string => {
+  const [seconds, fraction = ""] = value.slice(0, -1).split(".");
+  return `${seconds.length === 16 ? `${seconds}:00` : seconds}.${fraction.padEnd(64, "0")}`;
+};
 const partition = z.string().regex(/^[A-Za-z0-9][A-Za-z0-9._:-]{0,127}$/);
 const manifestSchema = z.object({
   scope: z.enum(["complete", "incremental"]), complete: z.boolean(),
@@ -127,7 +132,7 @@ export async function ingestSource(options: SourceIngestionOptions): Promise<Sou
         if (observations.length >= MAX_OBSERVATIONS) throw new SourceIngestionError("Source ingestion observation limit exceeded");
         // Never persist URL-like or query-bearing IDs, including on rejected records.
         const rawId = event.observation?.sourceListingId;
-        if (rawId !== null && rawId !== undefined && !identity.safeParse(rawId).success) throw new SourceIngestionError("Invalid source observation identity");
+        if (rawId !== null && rawId !== undefined && !isSafeSourceListingIdentity(sourceKey, rawId)) throw new SourceIngestionError("Invalid source observation identity");
         const prepared = prepareObservation(event.observation, policy);
         if (prepared.sourceListingId !== null) {
           if (identities.has(prepared.sourceListingId)) throw new SourceIngestionError("Duplicate source observation identity");
@@ -159,6 +164,10 @@ export async function ingestSource(options: SourceIngestionOptions): Promise<Sou
     const counts = { fetched: observations.length, accepted: observations.filter((row) => row.kind === "listing").length,
       quarantined: observations.filter((row) => row.kind === "rejected").length, updated: 0, withdrawn: 0 };
     const complete = assessment.complete && counts.quarantined === 0 && !diagnosticCounts.has("retrieval-failed");
+    if (complete && currentCheckpoint !== null && manifest.proposedCheckpoint !== null &&
+      checkpointOrder(manifest.proposedCheckpoint) < checkpointOrder(currentCheckpoint)) {
+      throw new SourceIngestionError("Backward source checkpoint");
+    }
 
     return await database.transaction().execute(async (tx): Promise<SourceIngestionResult> => {
       const currentRegistry = assertPermission(await tx.selectFrom("source_registry").selectAll()

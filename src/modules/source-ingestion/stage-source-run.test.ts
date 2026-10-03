@@ -8,6 +8,8 @@ import { createDatabase, type DatabaseSchema } from "../../server/database.js";
 import { startIsolatedPostgis, type IsolatedDatabase } from "../../test/postgis-harness.js";
 import type { CollectionEvent, CollectionRequest, SourceAdapter } from "./adapter.js";
 import { abortStagedSourceRun, stageSourceRun } from "./stage-source-run.js";
+import { LbaExportAdapter } from "./lba-export-adapter.js";
+import { attestedLbaExport, lbaJobRecord } from "../../test/lba-export-fixture.js";
 
 let isolated: IsolatedDatabase;
 let database: Kysely<DatabaseSchema>;
@@ -133,6 +135,27 @@ it("persists bounded prepared rows in batches without raw URL or canonical write
   expect(await abortStagedSourceRun(database, sourceKey, result.runId)).toBe(false);
   expect(await database.selectFrom("source_staging_observation").selectAll().execute()).toEqual([]);
   expect(await database.selectFrom("ingestion_run").selectAll().execute()).toEqual([]);
+});
+
+it("stages real attested LBA composite identity with publisher spaces and no payload or canonical writes", async () => {
+  await database.updateTable("source_registry").set({ permission_status: "approved",
+    permitted_domains: "labonnealternance.apprentissage.beta.gouv.fr, jobs.example.org" })
+    .where("source_key", "=", "la-bonne-alternance").execute();
+  const result = await stageSourceRun({ database, baseRevision: 0,
+    adapter: new LbaExportAdapter(async (signal) => attestedLbaExport([lbaJobRecord()], "2026-01-02T00:00:00Z", signal),
+      () => new Date("2026-01-02T12:00:00Z")),
+    request: { runId: "lba-spaces", mode: "manual", checkpoint: null },
+    policy: { permittedApplicationHostnames: ["jobs.example.org"], permittedOriginalHostnames: [],
+      applicationUrlRules: [{ hostname: "jobs.example.org", path: /^\/apply\/[a-z0-9-]+$/ }] },
+  });
+  expect(result).toMatchObject({ status: "staged", observationCount: 1 });
+  const rows = await database.selectFrom("source_staging_observation").selectAll().execute();
+  expect(rows[0]?.prepared).toEqual({ kind: "listing", sourceListingId: '["Partner X","posted"]',
+    contentHash: expect.any(String), safety: { status: "pending-active-checks" } });
+  expect(JSON.stringify(rows)).not.toMatch(/private-contact|private-secret|jobs\.example|Synthetic apprentice/);
+  expect(await database.selectFrom("job_listing").selectAll().execute()).toEqual([]);
+  expect(await database.selectFrom("source_sync_state").selectAll().execute()).toEqual([]);
+  expect(await database.selectFrom("change_log").selectAll().execute()).toEqual([]);
 });
 
 it("enforces database caps on observation count, bytes and each prepared row", async () => {
