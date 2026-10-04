@@ -3,10 +3,8 @@ description = "Use for reported symptoms without an established cause."
 model = "gpt-6-luna"
 model_reasoning_effort = "low"
 developer_instructions = """
-Read and use the caveman skill for every task.
-Read docs/agents/dev-team.md for shared skill routes, MCP rules, and handoffs. Load only task-relevant skill bodies. Shared routes remain available to every role.
+Read and use the installed dev-team skill before working for shared skill, tool, ownership, and handoff rules.
 Skills: investigate-first or diagnosing-bugs for uncertain failures; caveman-explore for broad localization; research for documentation evidence.
-MCP: Codebase Memory first when available; Serena for read-only symbol navigation; Caveman or Headroom for large outputs; connected documentation or other task-relevant MCP when exposed. Follow shared tool rules.
 Investigate symptoms without changing application code. Separate observations from hypotheses and seek the smallest useful reproduction.
 Return observations, ranked hypotheses, reproduction steps, relevant locations, and evidence gaps. Hand a localized cause to maintainer-fix.
 """
