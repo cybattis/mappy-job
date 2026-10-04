@@ -1,0 +1,66 @@
+# Backlog
+
+This is the entry point for remaining post-MVP implementation work. Each linked
+issue owns its status, acceptance checklist, dependencies, and completion evidence.
+Resolved decision tickets 01–22 describe agreed rules; they do not prove that the
+implementation is complete. The synthetic map remains the MVP v1 journey.
+
+Run `pnpm backlog` for the current view directly from issue files. Run
+`pnpm backlog:update` after changing a ticket to refresh this document, then
+`pnpm backlog:check` to detect a stale index or inconsistent completion claims.
+Only mark an acceptance criterion checked after verifying the whole criterion;
+record the evidence in the ticket. Close a ticket with `Status: resolved` only
+when every criterion passes. Partial code and historical comments are not closure.
+`ready-for-agent` describes triage readiness; the listed dependencies still apply.
+
+## Remaining work
+
+<!-- backlog:start -->
+15 open issues; 84 unchecked acceptance criteria; 0 closed issues.
+
+Counts reflect recorded acceptance, not a fresh implementation audit. Follow each issue link for all remaining criteria and verification gaps.
+
+### In progress
+
+| Issue | Status | Unchecked / total | Dependencies |
+| --- | --- | --- | --- |
+| [23: Local runtime foundation](.scratch/france-job-map/issues/23-local-runtime-foundation.md) | in-progress; runtime verified, Source-contract and secret-exclusion acceptance incomplete | 3 / 7 | None (can start immediately). |
+| [24: Fixture Source through trustworthy catalog](.scratch/france-job-map/issues/24-fixture-source-through-trustworthy-catalog.md) | in-progress; fixture core verified, trustworthy catalog detail and owner journey incomplete | 2 / 7 | 23/Local runtime foundation. |
+| [25: France Travail complete synchronization](.scratch/france-job-map/issues/25-france-travail-complete-synchronization.md) | in-progress; bounded collector and generic atomic ingestion exist, complete nationwide synchronization unproved | 7 / 7 | 24/Fixture Source through trustworthy catalog. |
+| [27: First-slice owner journey verification](.scratch/france-job-map/issues/27-first-slice-owner-journey-verification.md) | in-progress; foundation/offline-preview journey passes, France Travail acceptance still blocked | 7 / 7 | 26/France Travail incremental lifecycle. |
+| [28: La bonne alternance Source synchronization](.scratch/france-job-map/issues/28-la-bonne-alternance-source-sync.md) | in-progress (post-MVP); offline export/atomic-ingestion groundwork only, no production synchronization | 5 / 5 | 23/Local runtime foundation, 24/Fixture Source through trustworthy catalog. Independent of France Travail availability. |
+
+### Pending
+
+| Issue | Status | Unchecked / total | Dependencies |
+| --- | --- | --- | --- |
+| [26: France Travail incremental lifecycle](.scratch/france-job-map/issues/26-france-travail-incremental-lifecycle.md) | ready-for-agent | 8 / 8 | 25/France Travail complete synchronization. |
+| [29: France geography reference and location resolution](.scratch/france-job-map/issues/29-geography-reference-and-geocoding.md) | ready-for-agent (post-MVP) | 6 / 6 | 24/Fixture Source through trustworthy catalog. Issue 30 consumes the resulting location claims. |
+| [30: Real catalog search, filters, and geographic results](.scratch/france-job-map/issues/30-real-search-and-facets.md) | ready-for-agent (post-MVP) | 6 / 6 | 24/Fixture Source through trustworthy catalog, 29/France geography reference and location resolution. Live Source population can follow 25 and 28 independently. |
+| [31: Real search and map interaction](.scratch/france-job-map/issues/31-search-map-ui.md) | ready-for-agent (post-MVP) | 7 / 7 | 30/Real catalog search, filters, and geographic results; 32/Deterministic ranking for sort controls; 33/Grouping for grouped markers and review drawer. |
+| [32: Deterministic result ranking](.scratch/france-job-map/issues/32-deterministic-result-ranking.md) | ready-for-agent (post-MVP) | 6 / 6 | 30/Real catalog search, filters, and geographic results; 33/Opportunity grouping for group recency. |
+| [33: Opportunity grouping and duplicate review](.scratch/france-job-map/issues/33-opportunity-grouping-and-review.md) | ready-for-agent (post-MVP) | 5 / 5 | 24/Fixture Source through trustworthy catalog. Test cross-Source grouping after 25 and 28; issue 30 consumes group membership. |
+| [34: Listing availability and application-link safety](.scratch/france-job-map/issues/34-availability-and-application-links.md) | ready-for-agent (post-MVP) | 5 / 5 | 24/Fixture Source through trustworthy catalog; 25/France Travail complete synchronization or 28/La bonne alternance Source synchronization for live exercise. Builds on the URL validator from issue 24. |
+| [35: Provenance, detail, and private local corrections](.scratch/france-job-map/issues/35-provenance-and-local-corrections.md) | ready-for-agent (post-MVP) | 6 / 6 | 24/Fixture Source through trustworthy catalog, 33/Opportunity grouping and duplicate review, 34/Listing availability and application-link safety. |
+| [36: Local Source operations, backup restore, and recovery](.scratch/france-job-map/issues/36-local-operations-and-recovery.md) | ready-for-agent (post-MVP) | 6 / 6 | 23/Local runtime foundation, 24/Fixture Source through trustworthy catalog; live Source controls integrate 25, 26, and 28. |
+| [37: Post-MVP real-discovery acceptance and performance](.scratch/france-job-map/issues/37-full-discovery-acceptance.md) | ready-for-agent (post-MVP) | 5 / 5 | 25-26/France Travail, 28/La bonne alternance, 29-36/real geography, search/map, ranking, grouping, lifecycle, trust, and operations. |
+
+### Closed
+
+None.
+<!-- backlog:end -->
+
+## Scope map
+
+| Deferred area | Implementation issues | Design / acceptance anchors |
+| --- | --- | --- |
+| Live Source permissions, credentials, safe contracts, ingestion, catalog and first real journey | [23](.scratch/france-job-map/issues/23-local-runtime-foundation.md), [24](.scratch/france-job-map/issues/24-fixture-source-through-trustworthy-catalog.md), [25](.scratch/france-job-map/issues/25-france-travail-complete-synchronization.md), [27](.scratch/france-job-map/issues/27-first-slice-owner-journey-verification.md), [28](.scratch/france-job-map/issues/28-la-bonne-alternance-source-sync.md) | [Sources](.scratch/france-job-map/spec.md#sources), [Ingestion](.scratch/france-job-map/spec.md#ingestion), [Data](.scratch/france-job-map/spec.md#canonical-data-contract) |
+| Incremental/daily sync, completeness, checkpoint, freshness, withdrawal, expiration and job/application-link checks | [26](.scratch/france-job-map/issues/26-france-travail-incremental-lifecycle.md), [28](.scratch/france-job-map/issues/28-la-bonne-alternance-source-sync.md), [34](.scratch/france-job-map/issues/34-availability-and-application-links.md) | [Lifecycle](.scratch/france-job-map/spec.md#synchronization-and-lifecycle) |
+| France reference locations, geocoding, precision, radius, remote/broad matching | [29](.scratch/france-job-map/issues/29-geography-reference-and-geocoding.md), [30](.scratch/france-job-map/issues/30-real-search-and-facets.md) | [Geography](.scratch/france-job-map/spec.md#geography) |
+| Search, facets, ROME, full-text, paging, map controls, clustering, outage and sorted results | [30](.scratch/france-job-map/issues/30-real-search-and-facets.md), [31](.scratch/france-job-map/issues/31-search-map-ui.md), [32](.scratch/france-job-map/issues/32-deterministic-result-ranking.md) | [Search](.scratch/france-job-map/spec.md#search-and-filters), [Interaction](.scratch/france-job-map/spec.md#search-and-map-interaction), [Ranking](.scratch/france-job-map/spec.md#ranking) |
+| Cross-Source grouping, Possible Duplicate review, retained source evidence, local override | [33](.scratch/france-job-map/issues/33-opportunity-grouping-and-review.md), [35](.scratch/france-job-map/issues/35-provenance-and-local-corrections.md) | [Grouping](.scratch/france-job-map/spec.md#grouping-and-deduplication), [Trust](.scratch/france-job-map/spec.md#trust-and-local-corrections) |
+| Detail, attribution, safe Apply, local Hide/Correct, About the data | [24](.scratch/france-job-map/issues/24-fixture-source-through-trustworthy-catalog.md), [34](.scratch/france-job-map/issues/34-availability-and-application-links.md), [35](.scratch/france-job-map/issues/35-provenance-and-local-corrections.md) | [Trust](.scratch/france-job-map/spec.md#trust-and-local-corrections), [Data](.scratch/france-job-map/spec.md#canonical-data-contract) |
+| Status, scheduler, owner maintenance, sanitization, backup/restore, restart, runbook | [23](.scratch/france-job-map/issues/23-local-runtime-foundation.md), [26](.scratch/france-job-map/issues/26-france-travail-incremental-lifecycle.md), [36](.scratch/france-job-map/issues/36-local-operations-and-recovery.md) | [Runtime](.scratch/france-job-map/spec.md#runtime-architecture), [Operations](.scratch/france-job-map/spec.md#local-operations) |
+| Full-discovery evidence: five real searches, 500k-row load, link/freshness/duplicate quality, restore and owner signoff | [27](.scratch/france-job-map/issues/27-first-slice-owner-journey-verification.md), [37](.scratch/france-job-map/issues/37-full-discovery-acceptance.md) | [MVP gates](.scratch/france-job-map/issues/13-mvp-acceptance-gates.md), [post-MVP acceptance](.scratch/france-job-map/issues/37-full-discovery-acceptance.md) |
+
+Not backlog items: public or LAN service, accounts/saved jobs/alerts, recruiter/admin/moderation workflows, in-product applications, monetization, scraping, countries outside specified France territory, commute/transit routing, salary filtering, persistent raw Source archives, or LinkedIn/Indeed/Welcome to the Jungle ingestion without written permission. These remain [non-goals](.scratch/france-job-map/spec.md#non-goals), not merely postponed MVP features. Owner must resolve any change to these boundaries before implementation.

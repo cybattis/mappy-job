@@ -2,7 +2,7 @@
 
 ## Issue tracker
 
-Issues live as markdown files under `.scratch/<feature>/`. See `docs/agents/issue-tracker.md`.
+For remaining implementation work, start with [BACKLOG.md](BACKLOG.md) or run `pnpm backlog`. Issues live under `.scratch/<feature>/`; see `docs/agents/issue-tracker.md` for ticket updates and closure.
 
 ## Triage labels
 

@@ -1,16 +1,5 @@
-# Features deferred from map-first MVP v1
+# Post-MVP backlog
 
-The revised [specification](../spec.md#acceptance-gates) and [MVP gates](13-mvp-acceptance-gates.md) leave the synthetic map as the only MVP journey. Tickets below track later in-scope work; none is a prerequisite for displaying sample jobs. Existing decision tickets 01-22 document rules, not completed implementation. Existing executable tickets 23-27 remain open according to their own acceptance checklists; do not mistake partial code or historical comments for completion.
-
-| Deferred area | Implementation issues | Design / acceptance anchors |
-| --- | --- | --- |
-| Live Source permissions, credentials, safe contracts, ingestion, catalog and first real journey | [23](23-local-runtime-foundation.md), [24](24-fixture-source-through-trustworthy-catalog.md), [25](25-france-travail-complete-synchronization.md), [27](27-first-slice-owner-journey-verification.md), [28](28-la-bonne-alternance-source-sync.md) | [Sources](../spec.md#sources), [Ingestion](../spec.md#ingestion), [Data](../spec.md#canonical-data-contract) |
-| Incremental/daily sync, completeness, checkpoint, freshness, withdrawal, expiration and job/application-link checks | [26](26-france-travail-incremental-lifecycle.md), [28](28-la-bonne-alternance-source-sync.md), [34](34-availability-and-application-links.md) | [Lifecycle](../spec.md#synchronization-and-lifecycle) |
-| France reference locations, geocoding, precision, radius, remote/broad matching | [29](29-geography-reference-and-geocoding.md), [30](30-real-search-and-facets.md) | [Geography](../spec.md#geography) |
-| Search, facets, ROME, full-text, paging, map controls, clustering, outage and sorted results | [30](30-real-search-and-facets.md), [31](31-search-map-ui.md), [32](32-deterministic-result-ranking.md) | [Search](../spec.md#search-and-filters), [Interaction](../spec.md#search-and-map-interaction), [Ranking](../spec.md#ranking) |
-| Cross-Source grouping, Possible Duplicate review, retained source evidence, local override | [33](33-opportunity-grouping-and-review.md), [35](35-provenance-and-local-corrections.md) | [Grouping](../spec.md#grouping-and-deduplication), [Trust](../spec.md#trust-and-local-corrections) |
-| Detail, attribution, safe Apply, local Hide/Correct, About the data | [24](24-fixture-source-through-trustworthy-catalog.md), [34](34-availability-and-application-links.md), [35](35-provenance-and-local-corrections.md) | [Trust](../spec.md#trust-and-local-corrections), [Data](../spec.md#canonical-data-contract) |
-| Status, scheduler, owner maintenance, sanitization, backup/restore, restart, runbook | [23](23-local-runtime-foundation.md), [26](26-france-travail-incremental-lifecycle.md), [36](36-local-operations-and-recovery.md) | [Runtime](../spec.md#runtime-architecture), [Operations](../spec.md#local-operations) |
-| Full-discovery evidence: five real searches, 500k-row load, link/freshness/duplicate quality, restore and owner signoff | [27](27-first-slice-owner-journey-verification.md), [37](37-full-discovery-acceptance.md) | [MVP gates](13-mvp-acceptance-gates.md), [post-MVP acceptance](37-full-discovery-acceptance.md) |
-
-Not backlog items: public or LAN service, accounts/saved jobs/alerts, recruiter/admin/moderation workflows, in-product applications, monetization, scraping, countries outside specified France territory, commute/transit routing, salary filtering, persistent raw Source archives, or LinkedIn/Indeed/Welcome to the Jungle ingestion without written permission. These remain [non-goals](../spec.md#non-goals), not merely postponed MVP features. Owner must resolve any change to these boundaries before implementation.
+The maintained tracker is now [BACKLOG.md](../../../BACKLOG.md) at the project root.
+Run `pnpm backlog` for the current remaining work. Issue files in this directory
+remain the source of truth for status, dependencies, acceptance, and evidence.
