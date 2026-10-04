@@ -4,17 +4,28 @@
 
 **Blocked by:** 23/Local runtime foundation.
 
-**Status:** in-progress; fixture core verified, trustworthy catalog detail and owner journey incomplete
+**Status:** resolved
 
 - [x] One deep Adapter interface accepts a previous committed checkpoint and streams Source-neutral observations, manifest, completeness evidence, diagnostics, and proposed checkpoint while hiding retrieval and checkpoint mechanics.
 - [x] The in-memory Adapter passes shared contract tests for deterministic output, checkpoint replay, complete and incomplete runs, malformed records with and without reliable Source identity, deletion evidence, duplicate observations, and retry/rate-limit diagnostics.
 - [x] Core ingestion stages observations and atomically persists minimal Source, Ingestion Run, Job Listing, Employment Opportunity, Opportunity Membership, Application Destination, Location Claim, normalization metadata, and Change Log records.
 - [x] A complete run advances its checkpoint and reconciles withdrawals only after successful commit; partial, failed, or invalid-identity runs preserve the prior checkpoint and withdraw nothing.
-- [ ] A Job Seeker can browse basic Employment Opportunity cards and detail showing approved original values, per-Source Job Listings, lifecycle, Source and Upstream Publisher provenance, publication and last-checked dates, Location Precision, transformation version, attribution, license, and permitted application destination.
+- [x] A Job Seeker can browse basic Employment Opportunity cards and detail showing approved original values, per-Source Job Listings, lifecycle, Source and Upstream Publisher provenance, publication and last-checked dates, Location Precision, transformation version, attribution, license, and permitted application destination.
 - [x] Raw fixture payloads remain transient; persisted and logged diagnostics exclude credentials, full descriptions, personal contacts, and tokenized application URLs.
-- [ ] Module-interface tests, database integration tests, and a runnable owner journey prove fixture ingestion, list/detail visibility, idempotent replay, atomic failure behavior, and provenance display.
+- [x] Module-interface tests, database integration tests, and a runnable owner journey prove fixture ingestion, list/detail visibility, idempotent replay, atomic failure behavior, and provenance display.
 
-## Current evidence (2026-10-01)
+## Completion evidence (2026-10-04)
+
+- The catalog detail now renders approved original title, description and employer; each Source listing's lifecycle, Source and publisher identity, publisher listing ID, publication/observation/destination-check dates, Location Precision and location codes, contract/occupation/Work-Location Mode, transformation version and disclosures, attribution, terms metadata, license status and permitted destination. Source license links are maintained constants rather than ingested URLs. Synthetic fixtures explicitly have no upstream license and simulated checks are never described as live verification.
+- `npm run test:fixture-journey` runs the [rendered owner journey](../../../src/test/fixture-catalog-journey.test.tsx) against real isolated PostGIS and loopback HTTP using production ingestion, catalog, HTTP and React boundaries. It proves that pending destinations are hidden, then checks synthetic destinations using injected deterministic DNS/HEAD dependencies and exercises card selection and provenance detail. Only the disposable test database receives simulated check/availability state. The production catalog still excludes fixtures by default; the ordinary demo remains suppressed and its preview has no application links. See [journey instructions and limits](../../../docs/fixture-catalog-journey.md).
+- The same journey compares full canonical/run/history/checkpoint snapshots for idempotent replay and a forced history-write transaction failure. Incomplete and unknown-identity runs cannot advance checkpoints or withdraw prior listings. Complete absence reconciliation withdraws the listing; HTTP detail becomes 404 and the rendered destination disappears. No live Source or destination request is made.
+- Existing fixture Adapter contract and ingestion database tests remain passing. They cover deterministic/replayed/complete/incomplete streams, malformed identities, deletion and duplicate evidence, retry/rate-limit diagnostics, transient bounded staging, canonical children, checkpoint/withdrawal gating, privacy, dry-run, cancellation, rollback and Source serialization. Catalog tests assert original and normalized values, all projected provenance dates, fixed license links, freshness, permission and unsafe-destination exclusion. Component tests verify separate multi-Source detail, text escaping, unknown values, loading/errors and synthetic labeling.
+- Focused catalog/UI/rendered-journey checks: **25 tests passed across four files**. Typecheck, production build, `npm run test:fixture-journey` and `APP_PORT=3097 npm run test:journey` pass. The latter proves actual Compose/static serving, persistent restart, default verified-catalog exclusion and the ordinary offline preview. The rendered journey uses a DOM environment rather than a physical browser.
+- Full suite: **567 passed, 1 failed across 34 files**. The unchanged issue-25 failure is `accepts non-backward complete UTC checkpoint '2026-01-02T00:00:00Z' from '2026-01-02T00:00Z'`, with `Error: Invalid source manifest`. No full-suite success or live synchronization is claimed. Independent review found no actionable issue-24 findings.
+
+All seven criteria are verified without changing their scope. Live Source synchronization and automatic production destination checks remain later issues.
+
+## Historical audit evidence (2026-10-01)
 
 Current files, not historical worktree/main claims, determine this checklist. Earlier repeated comments are condensed here.
 
@@ -24,8 +35,8 @@ Current files, not historical worktree/main claims, determine this checklist. Ea
 - [Catalog reader](../../../src/modules/catalog/read-catalog.ts), HTTP routes and [catalog panel](../../../src/client/CatalogPanel.tsx) provide guarded list/detail with source/publisher and safe Apply-domain data. Missing visible lifecycle, publication/last-checked dates, Location Precision, transformation version and license link prevent full detail acceptance. Current permission gate ignores accepted terms; historical claims of terms-mismatch filtering are obsolete.
 - Fixture listings stay suppressed and excluded from verified catalog by default. Explicit [demo command](../../../src/server/commands/ingest-fixture-demo.ts) creates/replays three synthetic jobs; separate offline preview exposes no Apply links or verified badges. [Owner journey](../../../scripts/owner-journey.sh) verifies preview and empty verified catalog, not fixture-to-trusted list/detail/provenance. No automatic persisted destination checking or Available promotion; synthetic `example.org` must not be represented as live-validated.
 
-## Verification / next gaps
+## Historical verification / gaps
 
 Fixture contract, ingestion and catalog database tests pass in full-suite run; overall `npm test` has 557 passing and one generic checkpoint failure (see [issue 25](25-france-travail-complete-synchronization.md#verification)). Typecheck, production build and real Compose owner journey pass.
 
-Next: complete provenance-rich detail and honest trusted-destination/list-detail owner acceptance. Basic preview does not close this ticket.
+These historical gaps are superseded by the completion evidence above; preview alone was not used to close this ticket.

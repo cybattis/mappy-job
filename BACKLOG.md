@@ -16,7 +16,7 @@ when every criterion passes. Partial code and historical comments are not closur
 ## Remaining work
 
 <!-- backlog:start -->
-14 open issues; 81 unchecked acceptance criteria; 1 closed issues.
+13 open issues; 79 unchecked acceptance criteria; 2 closed issues.
 
 Counts reflect recorded acceptance, not a fresh implementation audit. Follow each issue link for all remaining criteria and verification gaps.
 
@@ -24,7 +24,6 @@ Counts reflect recorded acceptance, not a fresh implementation audit. Follow eac
 
 | Issue | Status | Unchecked / total | Dependencies |
 | --- | --- | --- | --- |
-| [24: Fixture Source through trustworthy catalog](.scratch/france-job-map/issues/24-fixture-source-through-trustworthy-catalog.md) | in-progress; fixture core verified, trustworthy catalog detail and owner journey incomplete | 2 / 7 | 23/Local runtime foundation. |
 | [25: France Travail complete synchronization](.scratch/france-job-map/issues/25-france-travail-complete-synchronization.md) | in-progress; bounded collector and generic atomic ingestion exist, complete nationwide synchronization unproved | 7 / 7 | 24/Fixture Source through trustworthy catalog. |
 | [27: First-slice owner journey verification](.scratch/france-job-map/issues/27-first-slice-owner-journey-verification.md) | in-progress; foundation/offline-preview journey passes, France Travail acceptance still blocked | 7 / 7 | 26/France Travail incremental lifecycle. |
 | [28: La bonne alternance Source synchronization](.scratch/france-job-map/issues/28-la-bonne-alternance-source-sync.md) | in-progress (post-MVP); offline export/atomic-ingestion groundwork only, no production synchronization | 5 / 5 | 23/Local runtime foundation, 24/Fixture Source through trustworthy catalog. Independent of France Travail availability. |
@@ -49,6 +48,7 @@ Counts reflect recorded acceptance, not a fresh implementation audit. Follow eac
 | Issue | Status | Unchecked / total | Dependencies |
 | --- | --- | --- | --- |
 | [23: Local runtime foundation](.scratch/france-job-map/issues/23-local-runtime-foundation.md) | resolved | 0 / 7 | None (can start immediately). |
+| [24: Fixture Source through trustworthy catalog](.scratch/france-job-map/issues/24-fixture-source-through-trustworthy-catalog.md) | resolved | 0 / 7 | 23/Local runtime foundation. |
 <!-- backlog:end -->
 
 ## Scope map

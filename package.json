@@ -17,6 +17,7 @@
     "test": "vitest run",
     "test:journey": "./scripts/owner-journey.sh",
     "test:secrets": "bash ./scripts/secret-exclusion-journey.sh",
+    "test:fixture-journey": "vitest run src/test/fixture-catalog-journey.test.tsx",
     "test:watch": "vitest",
     "typecheck": "tsc -p tsconfig.json --noEmit && tsc -p tsconfig.server.json --noEmit",
     "backlog": "node scripts/backlog.mjs",

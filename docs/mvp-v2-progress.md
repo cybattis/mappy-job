@@ -40,6 +40,27 @@ exclusion journey pass. Full tests report 561 passed and one unchanged issue-25
 checkpoint manifest failure across 32 files; no full-suite success is claimed.
 No live Source requests or new approval decisions are part of this completion.
 
+## Fixture catalog completion (2026-10-04)
+
+Issue [24](../.scratch/france-job-map/issues/24-fixture-source-through-trustworthy-catalog.md)
+is resolved. Basic catalog detail displays per-Source originals, lifecycle,
+publisher identity, dates, location evidence, transformation disclosures,
+attribution, terms metadata, maintained license links and permitted destinations.
+Fixture licensing and destination checks remain explicitly synthetic.
+
+`npm run test:fixture-journey` proves production ingestion/catalog/HTTP/React
+boundaries with real isolated PostGIS and HTTP, rendering and selecting detail in
+a DOM environment. Destination DNS/HEAD is simulated only in this test database;
+production default fixture exclusion and the suppressed offline demo remain.
+Full snapshots prove replay and transaction failure isolation. Incomplete and
+unknown-identity runs preserve checkpoint/availability; complete withdrawal
+removes the rendered destination. See [journey documentation](fixture-catalog-journey.md).
+
+Focused checks pass 25 tests; typecheck, build and both rendered/Compose journeys
+pass. Full tests report 567 passed and one unchanged issue-25 manifest failure
+across 34 files. Live synchronization and physical-browser testing are not
+claimed. Existing owner worktree changes remain untouched.
+
 ## Verified slice
 
 Baseline: `c5b4d9e`. This slice removes terms gates and adds regressions for missing,
