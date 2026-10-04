@@ -169,6 +169,7 @@ it.each(["incomplete", "unidentified", "identified", "failed-retrieval"] as cons
 it.each([
   { base: two, proposed: one },
   { base: "2026-01-02T00:00:00.0002Z", proposed: "2026-01-02T00:00:00.0001Z" },
+  { base: "2026-01-02T00:01Z", proposed: "2026-01-02T00:00:59Z" },
 ])("rejects backward complete UTC checkpoint $proposed from $base without any mutation", async ({ base, proposed }) => {
   await ingest(adapter(events([listing("one"), listing("two")], { proposedCheckpoint: base })));
   const before = await canonical();
@@ -185,6 +186,7 @@ it.each([
 it.each([
   { base: one, proposed: "2026-01-02T00:00:00.000Z" },
   { base: "2026-01-02T00:00Z", proposed: "2026-01-02T00:00:00Z" },
+  { base: one, proposed: "2026-01-02T00:00Z" },
   { base: one, proposed: two },
   { base: one, proposed: null },
   { base: null, proposed: one },
@@ -413,7 +415,8 @@ it.each(["id?token=secret", "https://secret.example.org?token=secret", " ", "x".
     expect(source.collect).not.toHaveBeenCalled();
   });
 
-it.each(["id?token=secret", "https://secret.example.org?token=secret", "0000-01-01T00:00:00Z", "2026-01-01T00:00:00+01:00"])(
+it.each(["id?token=secret", "https://secret.example.org?token=secret", "0000-01-01T00:00:00Z", "2026-01-01T00:00:00+01:00",
+  "0000-01-01T00:00Z", "2026-02-30T00:00Z", "2026-01-01T00:00", "2026-01-01T00:00+01:00", "2026-01-01T00:00Z\n"])(
   "rejects unsafe or unsupported checkpoint %s without Adapter call", async (checkpoint) => {
     const source = adapter(events([]));
     await expect(ingest(source, { checkpoint })).rejects.toThrow("Invalid source ingestion request");

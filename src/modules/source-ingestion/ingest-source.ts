@@ -18,7 +18,9 @@ const instant = z.iso.datetime({ offset: true }).max(128).refine((value) => {
   return Number(value.slice(0, 4)) > 0 && year >= 1 && year <= 9_999;
 });
 // Current adapters propose UTC timestamps or null. No opaque URLs/query-bearing tokens.
-const checkpoint = z.iso.datetime({ offset: false }).max(64).refine((value) => instant.safeParse(value).success).nullable();
+const checkpoint = z.union([z.iso.datetime({ offset: false }), z.iso.datetime({ offset: false, precision: -1 })])
+  .refine((value) => value.length <= 64 && instant.safeParse(value.length === 17 ? `${value.slice(0, -1)}:00Z` : value).success)
+  .nullable();
 // Compare validated UTC timestamps without losing accepted sub-millisecond precision.
 const checkpointOrder = (value: string): string => {
   const [seconds, fraction = ""] = value.slice(0, -1).split(".");

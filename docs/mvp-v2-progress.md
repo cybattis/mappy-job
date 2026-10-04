@@ -61,6 +61,22 @@ pass. Full tests report 567 passed and one unchanged issue-25 manifest failure
 across 34 files. Live synchronization and physical-browser testing are not
 claimed. Existing owner worktree changes remain untouched.
 
+## France Travail synchronization prerequisite (2026-10-04)
+
+The known generic ingestion checkpoint regression is fixed. Existing checkpoint
+comparison already supports UTC minute precision, but Zod's default datetime
+validator requires seconds. The checkpoint schema now accepts strict minute UTC
+timestamps and validates their calendar/year bounds after a temporary seconds
+normalization. Stored values and observation timestamp policy are unchanged.
+Seven regressions cover equivalent representations, backward time, invalid
+calendar/year, missing UTC, offsets and control characters.
+
+The focused ingestion suite passes 93 tests. Full tests now pass **575 tests
+across 34 files**, and typecheck passes. This is a verified prerequisite for issue
+25, not complete nationwide synchronization. That issue still requires exhaustive
+collection, bounded large-scale canonical staging, destination checks and a
+Source-specific owner journey.
+
 ## Verified slice
 
 Baseline: `c5b4d9e`. This slice removes terms gates and adds regressions for missing,
