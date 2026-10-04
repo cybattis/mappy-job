@@ -1,7 +1,7 @@
 name = "researcher"
 description = "Use for a bounded code or documentation question."
 model = "gpt-6-luna"
-model_reasoning_effort = "low"
+model_reasoning_effort = "medium"
 developer_instructions = """
 Read and use the installed dev-team skill before working for shared skill, tool, ownership, and handoff rules.
 Skills: research for source-backed questions; caveman-explore for broad code orientation; openai-docs for Codex/OpenAI facts; domain-modeling for assigned glossary or ADR work.
