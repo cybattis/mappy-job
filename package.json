@@ -16,6 +16,7 @@
     "start": "node dist/server/main.js",
     "test": "vitest run",
     "test:journey": "./scripts/owner-journey.sh",
+    "test:secrets": "bash ./scripts/secret-exclusion-journey.sh",
     "test:watch": "vitest",
     "typecheck": "tsc -p tsconfig.json --noEmit && tsc -p tsconfig.server.json --noEmit",
     "backlog": "node scripts/backlog.mjs",

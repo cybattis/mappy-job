@@ -18,6 +18,28 @@ variables/types remain compatible but do not authorize anything. Legacy staging
 terms columns retain informational metadata; `not-required` means no accepted
 version captured, not approval. No registry approvals or migrations changed.
 
+## Local runtime foundation completion (2026-10-04)
+
+Issue [23](../.scratch/france-job-map/issues/23-local-runtime-foundation.md) is
+resolved under the owner policy above. Its Source-contract criterion now calls
+for a versioned local informational scope rather than an unverified upstream
+terms revision. [Snapshot v1](source-registry-contracts-v1.md) records the seeded
+fields and primary references without claiming legal acceptance. Approval,
+required Source domains and ingestion operations remain enforced for both Sources.
+
+The new canonical recovery integration test proves real PostGIS backup-failure
+isolation, transactional migration failure, unchanged canonical state, archive
+restoration, HTTP 503 diagnostics and successful repair to HTTP 200. Existing
+owner migration-lock work and its integration test remain separate worktree
+changes. The new `npm run test:secrets` journey proves runtime credential exclusion
+from actual browser assets, HTTP, database records, logs and decoded custom
+backups, and verifies that the builder excludes an ignored secret file.
+
+Typecheck, production build, the disposable Compose owner journey and credential
+exclusion journey pass. Full tests report 561 passed and one unchanged issue-25
+checkpoint manifest failure across 32 files; no full-suite success is claimed.
+No live Source requests or new approval decisions are part of this completion.
+
 ## Verified slice
 
 Baseline: `c5b4d9e`. This slice removes terms gates and adds regressions for missing,

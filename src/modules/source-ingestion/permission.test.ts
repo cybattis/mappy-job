@@ -33,6 +33,20 @@ describe("Source permission", () => {
     }
   });
 
+  it("keeps each approved Source data domain and ingestion operation mandatory", () => {
+    for (const fixture of deterministicSourcesFixture) {
+      expect(evaluateSourcePermission(fixture)).toBe("permitted");
+      expect(evaluateSourcePermission({ ...fixture, permitted_domains: "other.example.org" }))
+        .toBe("invalid-registry");
+      expect(evaluateSourcePermission({ ...fixture, allowed_operations: "local display, application linking" }))
+        .toBe("invalid-registry");
+      for (const permission_status of ["paused", "revoked"]) {
+        expect(evaluateSourcePermission({ ...fixture, permission_status }))
+          .toBe("not-approved");
+      }
+    }
+  });
+
   it("requires minimum registry fields and the allowed Source operation", () => {
     for (const field of ["display_name", "permission_status", "terms_version", "cadence",
       "retention_policy", "attribution", "allowed_operations", "permitted_domains"] as const) {
