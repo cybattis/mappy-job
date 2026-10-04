@@ -80,14 +80,48 @@ it("hides pending fixture destinations, then exposes only explicitly trusted cur
   expect(cards.nextCursor).toBeNull();
   const detail = await catalog.detail(cards.items[0].id);
   expect(detail?.listings).toMatchObject([{ id: firstId, source: { key: "fixture", attribution: "Synthetic fixture",
-    termsVersion: "fixture-only-v1" }, upstreamPublisher: { name: "Upstream publisher" },
+    termsVersion: "fixture-only-v1", license: null },
+    upstreamPublisher: { name: "Upstream publisher", listingId: "up-one" },
+    lifecycle: "available", title: "Engineer one", description: "Approved description", employerName: "Employer",
+    publishedAt: "2026-01-01T00:00:00.000Z", transformationVersion: "prepare-v2",
+    normalized: { contractCode: "CDI", occupationCodes: ["M1805"], workLocationMode: "on-site" },
     applicationDestination: { url: "https://jobs.example.org/apply/one" },
-    location: { precision: "commune" } }]);
+    location: { label: "Paris", communeCode: "75056", postalCode: "75001", latitude: 48.8566,
+      longitude: 2.3522, precision: "commune" } }]);
+  const stored = await db.selectFrom("job_listing").select("last_observed_at")
+    .where("id", "=", firstId).executeTakeFirstOrThrow();
+  const checked = await db.selectFrom("application_destination").select("last_checked_at")
+    .where("job_listing_id", "=", firstId).executeTakeFirstOrThrow();
+  expect(detail?.listings[0].lastObservedAt).toBe(stored.last_observed_at.toISOString());
+  expect(detail?.listings[0].destinationCheckedAt).toBe(checked.last_checked_at?.toISOString());
   expect(detail?.listings[0]).not.toHaveProperty("originalUrl");
   expect(detail?.listings[0]).not.toHaveProperty("applicationUrls");
   expect(detail?.listings[0].normalizationMetadata.originalUrl).toEqual({ version: "prepare-v2", status: "known" });
 });
 
+it("links La bonne alternance service terms without trusting ingested license URLs", async () => {
+  await ingest();
+  const listingId = await trust("one");
+  const now = new Date();
+  await db.updateTable("source_registry").set({ permission_status: "approved",
+    allowed_operations: "jobs API ingestion, normalization, local display, application linking" })
+    .where("source_key", "=", "la-bonne-alternance").execute();
+  await db.insertInto("source_sync_state").values({ source_key: "la-bonne-alternance", checkpoint: "one",
+    revision: 1, last_complete_at: now, source_view_updated_at: now }).execute();
+  const { id: _fixtureId, ...fixtureValues } = await db.selectFrom("job_listing").selectAll()
+    .where("id", "=", listingId).executeTakeFirstOrThrow();
+  const listing = await db.insertInto("job_listing").values({ ...fixtureValues, source_key: "la-bonne-alternance",
+    last_run_id: null, original_values: JSON.stringify({ ...observation("one").values, licenseUrl: "https://evil.example/license" }),
+    normalized_values: JSON.stringify(fixtureValues.normalized_values), normalization_metadata: JSON.stringify(fixtureValues.normalization_metadata),
+  }).returning("id").executeTakeFirstOrThrow();
+  const opportunity = await db.insertInto("employment_opportunity").values({ created_at: now }).returning("id").executeTakeFirstOrThrow();
+  await db.insertInto("opportunity_membership").values({ job_listing_id: listing.id, opportunity_id: opportunity.id, joined_at: now }).execute();
+  await db.insertInto("application_destination").values({ job_listing_id: listing.id, url: "https://jobs.example.org/apply/one",
+    domain: "jobs.example.org", check_status: "valid", last_checked_at: now }).execute();
+  expect((await createCatalog(db).detail(opportunity.id))?.listings[0].source.license).toEqual({
+    label: "La bonne alternance CGU / Licence Ouverte 2.0", url: "https://api.apprentissage.beta.gouv.fr/fr/cgu",
+  });
+});
 it("pages eligible opportunities and excludes expired, stale, hidden, and unchecked ones", async () => {
   await ingest();
   const catalog = fixtureCatalog();
@@ -156,6 +190,10 @@ it("displays placeholder terms without acceptance but blocks invalid or revoked 
     check_status: "valid", last_checked_at: now }).execute();
   expect((await createCatalog(db).detail(opportunity.id))?.listings[0].source.termsVersion)
     .toBe("owner-confirmed-at-runtime");
+  expect((await createCatalog(db).detail(opportunity.id))?.listings[0].source.license).toEqual({
+    label: "France Travail listing-database license",
+    url: "https://francetravail.io/api-peio/v2/pages/page?slug=produits-partages/documentation/conditions-dutilisation-api/licence-offres-emploi",
+  });
   expect((await createCatalog(db).list()).items).toHaveLength(1);
   expect(await createCatalog(db, { "france-travail": "ft-test-v2" }).detail(opportunity.id)).not.toBeNull();
   const accepted = createCatalog(db, { "france-travail": "ft-test-v1" });

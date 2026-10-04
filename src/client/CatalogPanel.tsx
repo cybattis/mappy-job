@@ -1,21 +1,14 @@
 import React, { useEffect, useRef, useState } from "react";
 
-type CatalogItem = { id: string; title: string; employerName: string | null; publishedAt: string | null };
-type CatalogPage = { items: CatalogItem[]; nextCursor: string | null };
-type CatalogListing = {
-  id: string;
-  source: { key: string; name: string; attribution: string; termsVersion: string };
-  upstreamPublisher: { name: string; listingId: string | null } | null;
-  title: string;
-  description: string | null;
-  employerName: string | null;
-  publishedAt: string | null;
-  lastObservedAt: string;
-  destinationCheckedAt: string;
-  location: { label: string | null; precision: string } | null;
-  applicationDestination: { url: string; domain: string };
+import type { CatalogCard, CatalogDetail } from "../modules/catalog/read-catalog.js";
+
+type CatalogPage = { items: CatalogCard[]; nextCursor: string | null };
+
+const catalogDate = (value: string | null | undefined): React.ReactNode => {
+  if (!value) return "Unknown";
+  const date = new Date(value);
+  return Number.isNaN(date.getTime()) ? "Unknown" : <time dateTime={date.toISOString()}>{date.toISOString()} (UTC)</time>;
 };
-type CatalogDetail = { id: string; listings: CatalogListing[] };
 
 const readJson = async <T,>(url: string, signal: AbortSignal): Promise<T> => {
   const response = await fetch(url, { signal, credentials: "same-origin" });
@@ -24,7 +17,7 @@ const readJson = async <T,>(url: string, signal: AbortSignal): Promise<T> => {
 };
 
 export const CatalogPanel: React.FC = () => {
-  const [items, setItems] = useState<CatalogItem[]>([]);
+  const [items, setItems] = useState<CatalogCard[]>([]);
   const [nextCursor, setNextCursor] = useState<string | null>(null);
   const [selectedId, setSelectedId] = useState<string | null>(null);
   const [detailRequest, setDetailRequest] = useState(0);
@@ -91,8 +84,8 @@ export const CatalogPanel: React.FC = () => {
 
   const visibleDetail = detail?.id === selectedId && !error ? detail : null;
   return <main className="app-shell catalog-shell">
-    <header className="masthead"><div><p className="eyebrow">Private catalog / verified destinations only</p>
-      <h1>Employment opportunities.</h1><p className="intro">Only current Source listings with checked application destinations appear here. Offline fixtures are synthetic. Empty does not mean no opportunities exist.</p></div></header>
+    <header className="masthead"><div><p className="eyebrow">Private catalog / Source listings</p>
+      <h1>Employment opportunities.</h1><p className="intro">Current Source listings appear with destination check dates. Offline fixtures and their destination checks are synthetic. Empty does not mean no opportunities exist.</p></div></header>
     <div className="catalog-layout">
       <section className="jobs-panel" aria-labelledby="catalog-heading">
         <div className="panel-heading"><div><p className="eyebrow">01 / Explore</p><h2 id="catalog-heading">Catalog <span>({items.length})</span></h2></div></div>
@@ -111,14 +104,44 @@ export const CatalogPanel: React.FC = () => {
       <section className="catalog-detail" aria-label="Selected opportunity">
         {!selectedId && <p>Select position to review Source and application destination.</p>}
         {selectedId && !visibleDetail && !error && <p role="status">Loading position...</p>}
-        {visibleDetail?.listings.map((listing) => <article key={listing.id}>
-          <p className="eyebrow">{listing.source.name}</p><h2>{listing.title}</h2>
-          <p>{listing.employerName ?? "Employer not specified"}{listing.location?.label ? ` · ${listing.location.label}` : ""}</p>
-          {listing.description && <p className="catalog-description">{listing.description}</p>}
-          <p className="catalog-provenance">{listing.source.attribution} · Source terms version: {listing.source.termsVersion}
-            {listing.upstreamPublisher && <> · Published by {listing.upstreamPublisher.name}</>}</p>
-          <a className="catalog-apply" href={listing.applicationDestination.url} target="_blank" rel="noopener noreferrer">Apply at {listing.applicationDestination.domain} ↗</a>
-        </article>)}
+        {visibleDetail?.listings.map((listing) => {
+          const fixture = listing.source.key === "fixture";
+          return <article key={listing.id}>
+            <p className="eyebrow">Source: {listing.source.name}{fixture && " · Synthetic fixture"}</p><h2>{listing.title}</h2>
+            <p>{listing.employerName ?? "Employer not specified"}{listing.location?.label ? ` · ${listing.location.label}` : ""}</p>
+            {listing.description ? <p className="catalog-description">{listing.description}</p> : <p>Description not provided.</p>}
+            {fixture && <p>Synthetic fixture. Simulated destination check. This is not a verified live job.</p>}
+            <dl className="catalog-provenance">
+              <dt>Lifecycle</dt><dd>{listing.lifecycle ?? "Unknown"}</dd>
+              <dt>Source</dt><dd>{listing.source.name} ({listing.source.key})</dd>
+              <dt>Publisher</dt><dd>{listing.upstreamPublisher ? `Published by ${listing.upstreamPublisher.name}` : "Not specified"}</dd>
+              <dt>Publisher listing ID</dt><dd>{listing.upstreamPublisher?.listingId ?? "Not specified"}</dd>
+              <dt>Publication date</dt><dd>{catalogDate(listing.publishedAt)}</dd>
+              <dt>Last observed</dt><dd>{catalogDate(listing.lastObservedAt)}</dd>
+              <dt>{fixture ? "Simulated destination check" : "Destination checked"}</dt><dd>{catalogDate(listing.destinationCheckedAt)}</dd>
+              <dt>Location Precision</dt><dd>{listing.location?.precision ?? "Unknown"}</dd>
+              <dt>Commune code</dt><dd>{listing.location?.communeCode ?? "Not specified"}</dd>
+              <dt>Postal code</dt><dd>{listing.location?.postalCode ?? "Not specified"}</dd>
+              <dt>Contract code</dt><dd>{listing.normalized?.contractCode ?? "Not specified"}</dd>
+              <dt>Occupation codes</dt><dd>{listing.normalized?.occupationCodes?.join(", ") || "Not specified"}</dd>
+              <dt>Work-Location Mode</dt><dd>{listing.normalized?.workLocationMode ?? "Not specified"}</dd>
+              <dt>Transformation version</dt><dd>{listing.transformationVersion ?? "Unknown"}</dd>
+              <dt>Transformation disclosures</dt><dd>{Object.keys(listing.normalizationMetadata ?? {}).length
+                ? <ul>{Object.entries(listing.normalizationMetadata).map(([field, disclosure]) => <li key={field}>
+                  {field}: {typeof disclosure === "object" && disclosure !== null
+                    ? Object.entries(disclosure).filter(([, value]) => typeof value === "string").map(([key, value]) => `${key}: ${value}`).join("; ")
+                    : "No disclosure provided"}
+                </li>)}</ul> : "No transformations disclosed"}</dd>
+              <dt>Attribution</dt><dd>{listing.source.attribution}</dd>
+              <dt>Source terms</dt><dd>Source terms version: {listing.source.termsVersion}</dd>
+              <dt>License</dt><dd>{listing.source.license
+                ? <a href={listing.source.license.url} target="_blank" rel="noopener noreferrer">{listing.source.license.label}</a>
+                : fixture ? "Synthetic fixture; no upstream license" : "No separate license specified"}</dd>
+            </dl>
+            <a className="catalog-apply" href={listing.applicationDestination.url} target="_blank" rel="noopener noreferrer">
+              {fixture ? "Open synthetic fixture destination at" : "Apply at"} {listing.applicationDestination.domain} ↗</a>
+          </article>;
+        })}
       </section>
     </div>
   </main>;

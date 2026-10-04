@@ -6,6 +6,16 @@ type Database = Kysely<DatabaseSchema>;
 const MAX_PAGE = 50;
 const MAX_SCANNED_PER_PAGE = 250;
 const FRESH_HOURS = 24;
+// Links are maintained source contracts, never URLs supplied by ingested listings.
+const sourceLicense = (sourceKey: string): CatalogListing["source"]["license"] => {
+  switch (sourceKey) {
+    case "france-travail": return { label: "France Travail listing-database license",
+      url: "https://francetravail.io/api-peio/v2/pages/page?slug=produits-partages/documentation/conditions-dutilisation-api/licence-offres-emploi" };
+    case "la-bonne-alternance": return { label: "La bonne alternance CGU / Licence Ouverte 2.0",
+      url: "https://api.apprentissage.beta.gouv.fr/fr/cgu" };
+    default: return null;
+  }
+};
 const uuid = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 const eligible = (includeFixture: boolean) => sql<boolean>`exists (
   select 1 from opportunity_membership m
@@ -65,7 +75,8 @@ const publicDestination = (raw: string, domain: string): string | null => {
 
 export type CatalogCard = { id: string; title: string; employerName: string | null; publishedAt: string | null };
 export type CatalogListing = {
-  id: string; source: { key: string; name: string; attribution: string; termsVersion: string };
+  id: string; source: { key: string; name: string; attribution: string; termsVersion: string;
+    license: { label: string; url: string } | null };
   upstreamPublisher: { name: string; listingId: string | null } | null;
   lifecycle: "available"; title: string; description: string | null; employerName: string | null;
   publishedAt: string | null; lastObservedAt: string; destinationCheckedAt: string;
@@ -161,7 +172,7 @@ export const createCatalog = (db: Database, _acceptedTermsVersions: Readonly<Rec
             .filter((field) => typeof fields[field] === "string").map((field) => [field, fields[field]]))];
         }));
       listings.push({ id: row.id, source: { key: row.source_key, name: row.display_name,
-        attribution: row.attribution, termsVersion: row.terms_version },
+        attribution: row.attribution, termsVersion: row.terms_version, license: sourceLicense(row.source_key) },
       upstreamPublisher: row.upstream_publisher_name ? { name: row.upstream_publisher_name,
         listingId: row.upstream_listing_id } : null,
       lifecycle: "available", title: text(original.title) ?? "", description: text(original.description),
