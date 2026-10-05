@@ -13,6 +13,23 @@ record the evidence in the ticket. Close a ticket with `Status: resolved` only
 when every criterion passes. Partial code and historical comments are not closure.
 `ready-for-agent` describes triage readiness; the listed dependencies still apply.
 
+## Current implementation
+
+The first post-MVP slice, issues 23–27, is complete: local runtime, trustworthy
+catalog, France Travail complete and incremental synchronization, lifecycle
+recovery, Source status, and the repeatable owner journey. Verification uses
+authored Source responses; no live nationwide synchronization is claimed.
+
+The latest `pnpm test:owner-journey` passes typecheck, build, 754 tests across 48
+files, disposable startup/restart, and credential-exclusion proofs. See the
+[owner journey guide](docs/first-slice-owner-journey.md) for verification and live
+startup commands.
+
+Remaining implementation is tracked in issues 28–37. Issue 28 is in progress
+with offline La bonne alternance groundwork; production synchronization remains
+open. Geography, real search/map interaction, ranking, grouping, extended trust
+controls, operations, and full-discovery acceptance also remain open.
+
 ## Remaining work
 
 <!-- backlog:start -->
@@ -53,7 +70,7 @@ Counts reflect recorded acceptance, not a fresh implementation audit. Follow eac
 
 ## Scope map
 
-| Deferred area | Implementation issues | Design / acceptance anchors |
+| Area | Implementation issues | Design / acceptance anchors |
 | --- | --- | --- |
 | Live Source permissions, credentials, safe contracts, ingestion, catalog and first real journey | [23](.scratch/france-job-map/issues/23-local-runtime-foundation.md), [24](.scratch/france-job-map/issues/24-fixture-source-through-trustworthy-catalog.md), [25](.scratch/france-job-map/issues/25-france-travail-complete-synchronization.md), [27](.scratch/france-job-map/issues/27-first-slice-owner-journey-verification.md), [28](.scratch/france-job-map/issues/28-la-bonne-alternance-source-sync.md) | [Sources](.scratch/france-job-map/spec.md#sources), [Ingestion](.scratch/france-job-map/spec.md#ingestion), [Data](.scratch/france-job-map/spec.md#canonical-data-contract) |
 | Incremental/daily sync, completeness, checkpoint, freshness, withdrawal, expiration and job/application-link checks | [26](.scratch/france-job-map/issues/26-france-travail-incremental-lifecycle.md), [28](.scratch/france-job-map/issues/28-la-bonne-alternance-source-sync.md), [34](.scratch/france-job-map/issues/34-availability-and-application-links.md) | [Lifecycle](.scratch/france-job-map/spec.md#synchronization-and-lifecycle) |
