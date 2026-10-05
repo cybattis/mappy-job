@@ -1,2 +1,2 @@
-export const currentSchemaVersion = 3;
-export const currentSchemaMigration = "003_source_staging";
+export const currentSchemaVersion = 4;
+export const currentSchemaMigration = "004_france_travail_destinations";
