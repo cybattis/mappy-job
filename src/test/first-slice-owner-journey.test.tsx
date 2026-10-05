@@ -1,13 +1,12 @@
 // @vitest-environment jsdom
-import React, { act, useCallback, useState } from "react";
+import React, { act } from "react";
 import { createRoot } from "react-dom/client";
 import { mkdtemp, readdir, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { request as httpRequest } from "node:http";
 import { join, resolve } from "node:path";
 import { expect, it, vi } from "vitest";
-import { CatalogPanel } from "../client/CatalogPanel.js";
-import { SourceStatusPanel } from "../client/SourceStatusPanel.js";
+import { App } from "../client/App.js";
 import { createCatalog } from "../modules/catalog/read-catalog.js";
 import { createFranceTravailOperations } from "../modules/local-operations/france-travail-operations.js";
 import { buildLiveReadinessDependencies } from "../modules/local-operations/create-readiness-provider.js";
@@ -20,17 +19,13 @@ import { startIsolatedPostgis } from "./postgis-harness.js";
 import { createFranceTravailReplay } from "./france-travail-replay.js";
 
 (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
-const OwnerCatalog = () => {
-  const [revision, setRevision] = useState(0);
-  const refresh = useCallback(() => setRevision(value => value + 1), []);
-  return <><SourceStatusPanel onChange={refresh} /><CatalogPanel key={revision} /></>;
-};
 
 it("proves first-slice owner synchronization, safe inspection, lifecycle recovery and durable restart", { timeout: 180_000 }, async () => {
   const isolated = await startIsolatedPostgis();
   const directory = await mkdtemp(join(tmpdir(), "first-slice-owner-"));
   const replay = createFranceTravailReplay(4);
   const nativeFetch = globalThis.fetch;
+  const originalUrl = window.location.href;
   let database = createDatabase(isolated.connectionString);
   let sourceException = false;
   const providerFetch: typeof fetch = async (...args) => {
@@ -77,8 +72,10 @@ it("proves first-slice owner synchronization, safe inspection, lifecycle recover
   }, { timeout: 5000 });
   const remount = async () => {
     await act(async () => root.render(null));
-    await act(async () => root.render(<OwnerCatalog />));
-    await wait(() => expect(container.textContent).not.toContain("Checking France Travail"));
+    window.history.replaceState(null, "", "#france-travail");
+    await act(async () => root.render(<App />));
+    await wait(() => expect(container.querySelector(".source-status dl")).not.toBeNull());
+    await act(async () => container.querySelectorAll<HTMLButtonElement>(".source-nav button")[1].click());
   };
   try {
     await runMigrations(isolated.connectionString, directory, { create: isolated.createBackup, verify: isolated.verifyBackup });
@@ -145,7 +142,8 @@ it("proves first-slice owner synchronization, safe inspection, lifecycle recover
     expect(apply.href).toMatch(/^https:\/\/candidat\.francetravail\.fr\/offres\/recherche\/detail\/J0000[0-3]$/);
     expect(apply.target).toBe("_blank"); expect(apply.rel).toBe("noopener noreferrer");
     expect(detail.querySelectorAll("time")).toHaveLength(4);
-    expect(container.textContent).toContain("Last complete reconciliation");
+    expect(container.textContent).not.toContain("Last complete reconciliation");
+    expect(container.textContent).not.toContain("Run now");
 
     replay.records[0].intitule = "Updated replay engineer";
     replay.records[0].dateActualisation = new Date().toISOString();
@@ -202,16 +200,20 @@ it("proves first-slice owner synchronization, safe inspection, lifecycle recover
     // One supplied gateway disappears: full recovery must not publish that listing or an owner-hidden listing.
     replay.records[2].contact.courriel = "";
     await remount();
+    await act(async () => container.querySelectorAll<HTMLButtonElement>(".source-nav button")[3].click());
+    expect(window.location.hash).toBe("#france-travail");
+    expect(container.querySelector(".catalog-apply")).toBeNull();
     const runButton = container.querySelector<HTMLButtonElement>(".source-status button")!;
     await act(async () => runButton.click());
     await wait(() => expect(container.querySelector('[role="alert"]')).toBeNull());
+    expect(container.textContent).toContain("Next freshness deadline"); expect(container.textContent).toContain("Last synchronization run");
+    await act(async () => container.querySelectorAll<HTMLButtonElement>(".source-nav button")[1].click());
     await wait(() => expect(container.querySelectorAll(".job-list button")).toHaveLength(1));
     const recovered = await json("/api/sources/france-travail/status");
     expect(recovered).toMatchObject({ health: "healthy", counts: { available: 1, stale: 0, suppressed: 2, withdrawn: 1 },
       lastError: null, lastRun: { mode: "manual", scope: "complete", complete: true, committed: true } });
     expect(await database.selectFrom("job_listing").select(["lifecycle", "suppression_reason"]).where("source_listing_id", "=", "J00001").executeTakeFirstOrThrow())
       .toEqual({ lifecycle: "suppressed", suppression_reason: "owner-hide" });
-    expect(container.textContent).toContain("Next freshness deadline"); expect(container.textContent).toContain("Last synchronization run");
     const durable = await snapshot();
     const operationState = await database.selectFrom("source_operation_state").selectAll().execute();
     const backup = await isolated.createBackup(isolated.connectionString, directory); await isolated.verifyBackup(backup);
@@ -234,6 +236,7 @@ it("proves first-slice owner synchronization, safe inspection, lifecycle recover
     expect((await nativeFetch(address)).status).toBe(200);
   } finally {
     await act(async () => root.unmount()); container.remove(); vi.unstubAllGlobals(); vi.useRealTimers();
+    window.history.replaceState(null, "", originalUrl);
     await operations.stop(); await app.close(); await database.destroy(); await isolated.stop(); await rm(directory, { recursive: true, force: true });
   }
 });

@@ -158,6 +158,23 @@ locking work remains uncommitted and separate; its test expectations were update
 for migration 005. Existing sample atlas and offline La bonne alternance groundwork
 are preserved without later production feature expansion.
 
+## Dedicated France Travail synchronization page (2026-10-05)
+
+The owner requested that all France Travail status and synchronization controls
+move to their own page. Navigation now opens `#france-travail`, including direct
+loading and browser history navigation. Health, counts, deadlines, detailed run
+reports and Run now appear only there. The verified catalog retains a compact
+degradation warning linking to that page; sample and offline views omit status UI.
+One mounted poll continues across pages, preserving stale-detail invalidation and
+running synchronization state without duplicate status requests.
+
+The owner journey now renders the actual application, visits the synchronization
+page for recovery, and returns to the catalog. Focused UI and real PostGIS/HTTP
+journey checks pass (23 tests). Full tests pass 757 tests across 48 files;
+typecheck, production build, backlog validation and diff checks pass. Existing
+owner migration work remains separate. This UI change adds no live Source calls
+or runtime synchronization behavior.
+
 ## Verified slice
 
 Baseline: `c5b4d9e`. This slice removes terms gates and adds regressions for missing,

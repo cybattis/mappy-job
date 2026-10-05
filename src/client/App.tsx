@@ -7,18 +7,39 @@ import { FixturePreview } from "./FixturePreview.js";
 
 const styleUrl = "https://data.geopf.fr/annexes/ressources/vectorTiles/styles/PLAN.IGN/standard.json";
 
+type Page = "sample" | "catalog" | "fixture" | "france-travail";
+const currentPage = (): Page => {
+  const page = window.location.hash.slice(1);
+  return page === "catalog" || page === "fixture" || page === "france-travail" ? page : "sample";
+};
+
 export const App: React.FC = () => {
-  const [view, setView] = useState<"sample" | "catalog" | "fixture">("sample");
+  const [view, setView] = useState<Page>(currentPage);
   const [catalogRevision, setCatalogRevision] = useState(0);
   const refreshCatalog = useCallback(() => setCatalogRevision((value) => value + 1), []);
+  useEffect(() => {
+    const restorePage = () => setView(currentPage());
+    window.addEventListener("popstate", restorePage);
+    window.addEventListener("hashchange", restorePage);
+    return () => {
+      window.removeEventListener("popstate", restorePage);
+      window.removeEventListener("hashchange", restorePage);
+    };
+  }, []);
+  const navigate = (page: Page) => {
+    if (page === view) return;
+    window.history.pushState(null, "", `${window.location.pathname}${window.location.search}${page === "sample" ? "" : `#${page}`}`);
+    setView(page);
+  };
   return <>
-    <SourceStatusPanel onChange={refreshCatalog} />
-    <nav className="source-nav" aria-label="Explore datasets">
-      <button type="button" aria-pressed={view === "sample"} onClick={() => setView("sample")}>Sample atlas</button>
-      <button type="button" aria-pressed={view === "catalog"} onClick={() => setView("catalog")}>Verified catalog</button>
-      <button type="button" aria-pressed={view === "fixture"} onClick={() => setView("fixture")}>Offline fixture preview</button>
+    <nav className="source-nav" aria-label="Application pages">
+      <button type="button" aria-pressed={view === "sample"} onClick={() => navigate("sample")}>Sample atlas</button>
+      <button type="button" aria-pressed={view === "catalog"} onClick={() => navigate("catalog")}>Verified catalog</button>
+      <button type="button" aria-pressed={view === "fixture"} onClick={() => navigate("fixture")}>Offline fixture preview</button>
+      <button type="button" aria-pressed={view === "france-travail"} onClick={() => navigate("france-travail")}>France Travail synchronization</button>
     </nav>
-    {view === "catalog" ? <CatalogPanel key={catalogRevision} /> : view === "fixture" ? <FixturePreview /> : <SampleAtlas />}
+    <SourceStatusPanel mode={view === "france-travail" ? "page" : view === "catalog" ? "banner" : "hidden"} onChange={refreshCatalog} />
+    {view === "catalog" ? <CatalogPanel key={catalogRevision} /> : view === "fixture" ? <FixturePreview /> : view === "sample" ? <SampleAtlas /> : null}
   </>;
 };
 

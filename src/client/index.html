@@ -49,9 +49,14 @@
       .map-credit { background: #faf9f4; padding: 10px 16px; font-size: 11px; line-height: 1.4; }
       .footnote { margin: 23px 0 0; color: #697269; line-height: 1.6; }
       .mobile-switch { display: none; }
-      .source-nav { max-width: 1600px; margin: 0 auto; padding: 15px clamp(18px, 3vw, 48px) 0; display: flex; gap: 8px; }
+      .source-nav { max-width: 1600px; margin: 0 auto; padding: 15px clamp(18px, 3vw, 48px) 0; display: flex; flex-wrap: wrap; gap: 8px; }
       .source-nav button { border: 1px solid #aebbaa; background: #faf9f4; color: #23322b; padding: 11px 18px; font-weight: 700; }
       .source-nav button[aria-pressed="true"] { background: #233e31; color: #faf9f4; }
+      .source-status h1 { font-size: clamp(32px, 4vw, 56px); margin-bottom: 24px; }
+      .source-status dl { display: grid; grid-template-columns: minmax(10rem, 1fr) minmax(0, 2fr); gap: 10px 18px; max-width: 980px; }
+      .source-status dt { font-weight: 700; }
+      .source-status dd { margin: 0; overflow-wrap: anywhere; }
+      .source-status button:disabled { opacity: .55; cursor: default; }
       .catalog-shell .masthead { padding-top: 18px; }
       .catalog-layout { display: grid; grid-template-columns: minmax(300px, .8fr) minmax(0, 1.2fr); gap: 14px; }
       .catalog-layout .jobs-panel { min-height: 460px; }
@@ -71,7 +76,9 @@
         .catalog-layout { display: block; }
         .catalog-layout .jobs-panel { min-height: 0; }
         .catalog-detail { min-height: 220px; }
-        .source-nav button { flex: 1; padding: 11px 7px; }
+        .source-nav button { flex: 1 1 calc(50% - 8px); padding: 11px 7px; }
+        .source-status dl { grid-template-columns: 1fr; gap: 6px; }
+        .source-status dd { margin-bottom: 12px; }
         .masthead { align-items: start; padding-bottom: 25px; }
         .demo-stamp { font-size: 9px; padding: 8px; }
         .atlas-layout { display: block; }

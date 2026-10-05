@@ -10,7 +10,9 @@ const mapState = vi.hoisted(() => ({
   failInit: false,
 }));
 
-vi.mock("./SourceStatusPanel.js", () => ({ SourceStatusPanel: () => <aside aria-label="France Travail Source status">Source status</aside> }));
+vi.mock("./SourceStatusPanel.js", () => ({ SourceStatusPanel: ({ mode }: { mode: string }) => mode === "page"
+  ? <main aria-label="France Travail Source status"><h1>France Travail Source status</h1><button type="button">Run now</button></main>
+  : mode === "banner" ? <aside aria-label="France Travail Source warning">Source warning</aside> : null }));
 
 vi.mock("maplibre-gl", () => ({
   Map: class {
@@ -42,6 +44,7 @@ describe("sample map MVP", () => {
   let root: Root;
 
   beforeEach(() => {
+    window.history.replaceState(null, "", "/");
     mapState.elements = [];
     mapState.handlers = {};
     mapState.centers = [];
@@ -56,6 +59,7 @@ describe("sample map MVP", () => {
     container.remove();
     vi.restoreAllMocks();
     vi.unstubAllGlobals();
+    window.history.replaceState(null, "", "/");
   });
 
   it("shows labeled fictional jobs without fetching live listings or checking validity", async () => {
@@ -64,9 +68,43 @@ describe("sample map MVP", () => {
     expect(container.querySelectorAll(".job-list li")).toHaveLength(5);
     expect(container.textContent).toContain("SYNTHETIC DATA");
     expect(container.textContent).toContain("NOT LIVE JOBS");
-    expect(container.querySelector('[aria-label="France Travail Source status"]')).not.toBeNull();
+    expect(container.querySelector('[aria-label="France Travail Source status"]')).toBeNull();
+    expect(container.textContent).not.toContain("Run now");
     expect(container.querySelectorAll(".sample-label")).toHaveLength(5);
     expect(fetchSpy).not.toHaveBeenCalled();
+  });
+
+  it("opens synchronization on its own page and restores navigation from the URL", async () => {
+    await act(async () => root.render(<App />));
+    const source = container.querySelectorAll<HTMLButtonElement>(".source-nav button")[3];
+    await act(async () => source.click());
+    expect(window.location.hash).toBe("#france-travail");
+    expect(source.getAttribute("aria-pressed")).toBe("true");
+    expect(container.querySelector('[aria-label="France Travail Source status"]')).not.toBeNull();
+    expect(container.textContent).toContain("Run now");
+    expect(container.querySelector(".job-list")).toBeNull();
+    await act(async () => container.querySelectorAll<HTMLButtonElement>(".source-nav button")[0].click());
+    expect(window.location.hash).toBe("");
+    expect(container.textContent).not.toContain("Run now");
+    await act(async () => {
+      window.history.replaceState(null, "", "#france-travail");
+      window.dispatchEvent(new PopStateEvent("popstate"));
+    });
+    expect(container.querySelector('[aria-label="France Travail Source status"]')).not.toBeNull();
+    await act(async () => {
+      window.history.replaceState(null, "", "#sample");
+      window.dispatchEvent(new HashChangeEvent("hashchange"));
+    });
+    expect(container.querySelector('[aria-label="France Travail Source status"]')).toBeNull();
+    expect(container.querySelector(".job-list")).not.toBeNull();
+  });
+
+  it("loads the dedicated synchronization page directly", async () => {
+    window.history.replaceState(null, "", "#france-travail");
+    await act(async () => root.render(<App />));
+    expect(container.querySelector("h1")?.textContent).toBe("France Travail Source status");
+    expect(container.querySelectorAll("main")).toHaveLength(1);
+    expect(container.querySelector(".map-canvas")).toBeNull();
   });
 
   it("synchronizes list selection and marker selection", async () => {
@@ -123,9 +161,9 @@ describe("sample map MVP", () => {
     vi.stubGlobal("fetch", fetchMock);
     await act(async () => root.render(<App />));
     expect(fetchMock).not.toHaveBeenCalled();
-    const persistentStatus = container.querySelector('[aria-label="France Travail Source status"]');
     await act(async () => container.querySelectorAll<HTMLButtonElement>(".source-nav button")[1].click());
-    expect(container.querySelector('[aria-label="France Travail Source status"]')).toBe(persistentStatus);
+    expect(container.querySelector('[aria-label="France Travail Source status"]')).toBeNull();
+    expect(container.querySelector('[aria-label="France Travail Source warning"]')).not.toBeNull();
     expect(fetchMock).toHaveBeenCalledWith("/api/opportunities?limit=20", expect.objectContaining({ credentials: "same-origin" }));
     const job = container.querySelector<HTMLButtonElement>(".job-list button");
     expect(job?.textContent).toContain("Technician");

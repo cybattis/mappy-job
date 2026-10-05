@@ -41,6 +41,30 @@ describe("persistent France Travail status", () => {
     expect(container.querySelector('[role="alert"]')).toBeNull();
     expect(onChange).toHaveBeenCalledTimes(3);
   });
+  it("keeps controls on the dedicated page while banner polling invalidates stale catalog detail", async () => {
+    const onChange = vi.fn();
+    await act(async () => root.render(<SourceStatusPanel mode="banner" onChange={onChange} />));
+    expect(container.textContent).toBe("");
+    current = { ...healthy, health: "stale", counts: { ...healthy.counts, available: 0, stale: 3 } };
+    await act(async () => { await vi.advanceTimersByTimeAsync(30_000); });
+    expect(onChange).toHaveBeenCalledOnce();
+    expect(container.querySelector('[role="alert"]')?.textContent).toContain("Stale listings are excluded");
+    expect(container.querySelector("a")?.getAttribute("href")).toBe("#france-travail");
+    expect(container.querySelector("button")).toBeNull();
+    expect(container.querySelector("dl")).toBeNull();
+    const requests = fetchMock.mock.calls.length;
+    await act(async () => root.render(<SourceStatusPanel mode="page" onChange={onChange} />));
+    expect(container.querySelector("h1")?.textContent).toBe("France Travail Source status");
+    expect(container.textContent).toContain("0 available · 3 stale");
+    expect(container.querySelector("button")?.textContent).toBe("Run now");
+    expect(fetchMock).toHaveBeenCalledTimes(requests);
+    await act(async () => root.render(<SourceStatusPanel mode="hidden" onChange={onChange} />));
+    expect(container.textContent).toBe("");
+    current = { ...healthy };
+    await act(async () => { await vi.advanceTimersByTimeAsync(30_000); });
+    expect(onChange).toHaveBeenCalledTimes(2);
+  });
+
   it.each(["unconfigured", "denied"])("disables Run now when %s", async (health) => {
     current = { ...healthy, health };
     await act(async () => root.render(<SourceStatusPanel />));

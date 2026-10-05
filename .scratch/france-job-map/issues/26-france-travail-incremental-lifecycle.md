@@ -34,8 +34,10 @@ body, normalization, destinations and location projection, and recomputes the
 opportunity publication date, retaining stable identity, membership and minimal lifecycle
 history. Explicit owner suppression survives withdrawal and reappearance.
 
-Source status exposes closed, validated reports and fixed error codes. The banner
-remains visible across views; changed Source evidence clears selected catalog
+Source status exposes closed, validated reports and fixed error codes. Following
+the owner's UI request, reports and synchronization controls live on the dedicated
+France Travail page. The catalog retains a compact persistent degradation warning;
+polling continues across pages and changed Source evidence clears selected catalog
 detail and Apply links. Failed recovery remains degraded until complete commit.
 Default manual and scheduled recovery select complete reconciliation. Credentials,
 Source approval, API domain and maintained application gateway remain required.

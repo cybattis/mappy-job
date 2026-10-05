@@ -10,7 +10,7 @@ const healthMessage: Record<FranceTravailStatus["health"], string> = {
   denied: "France Travail Source approval or permitted domains do not allow synchronization.",
 };
 
-export const SourceStatusPanel: React.FC<{ onChange?: () => void }> = ({ onChange }) => {
+export const SourceStatusPanel: React.FC<{ mode?: "page" | "banner" | "hidden"; onChange?: () => void }> = ({ mode = "page", onChange }) => {
   const [status, setStatus] = useState<FranceTravailStatus | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [submitting, setSubmitting] = useState(false);
@@ -66,10 +66,17 @@ export const SourceStatusPanel: React.FC<{ onChange?: () => void }> = ({ onChang
       if (active.current) setSubmitting(false);
     }
   };
-  return <section className="source-status" aria-labelledby="source-status-heading">
-    <h2 id="source-status-heading">France Travail Source status</h2>
+  const message = error ?? (status ? healthMessage[status.health] : "Checking France Travail Source status…");
+  if (mode === "hidden") return null;
+  if (mode === "banner") return error || (status && status.health !== "healthy") ?
+    <aside className="app-shell" aria-label="France Travail Source warning">
+      <p className="catalog-alert" role="alert">{message}</p>
+      <a href="#france-travail">View France Travail synchronization</a>
+    </aside> : null;
+  return <main className="app-shell source-status" aria-labelledby="source-status-heading">
+    <h1 id="source-status-heading">France Travail Source status</h1>
     <p role={error || (status && status.health !== "healthy") ? "alert" : "status"}>
-      {error ?? (status ? healthMessage[status.health] : "Checking France Travail Source status…")}
+      {message}
     </p>
     {retryUnsupported ? <p role="alert">France Travail requested a retry delay that cannot be scheduled safely. Synchronization is paused.</p> :
       rateLimited && <p role="alert">France Travail limits requests until {status?.nextRunAt}. Run now becomes available after that time.</p>}
@@ -86,8 +93,8 @@ export const SourceStatusPanel: React.FC<{ onChange?: () => void }> = ({ onChang
         {Object.entries(status.lastRun).map(([key, value]) => <React.Fragment key={key}><dt>{key}</dt><dd>{value === null ? "Not recorded" : typeof value === "object" ? JSON.stringify(value) : String(value)}</dd></React.Fragment>)}
       </dl></details>}
     </>}
-    <button type="button" disabled={submitting || runBlocked} onClick={() => void run()}>
+    <button className="catalog-more" type="button" disabled={submitting || runBlocked} onClick={() => void run()}>
       {submitting || status?.running ? "Synchronization running" : "Run now"}
     </button>
-  </section>;
+  </main>;
 };
