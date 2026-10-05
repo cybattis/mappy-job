@@ -1,6 +1,19 @@
+import franceTravailLogo from "./assets/france-travail.svg";
 import React, { useEffect, useRef, useState } from "react";
 
+import type { ListingDetails } from "../modules/source-ingestion/listing-details.js";
 import type { CatalogCard, CatalogDetail } from "../modules/catalog/read-catalog.js";
+
+const detailLabels: Record<ListingDetails["sections"][number]["key"], string> = {
+  employer: "Employer", occupation: "Occupation", contract: "Contract", experience: "Experience",
+  training: "Training", languages: "Languages", licences: "Licences", skills: "Skills", salary: "Salary",
+  "working-time": "Working time", "working-conditions": "Working conditions", accessibility: "Accessibility",
+  industry: "Industry", positions: "Positions", publisher: "Publisher",
+};
+const omissionLabels: Record<ListingDetails["omitted"][number], string> = {
+  contacts: "Contact details", "external-images": "External images", "external-links": "External links",
+  "unknown-fields": "Unsupported Source fields",
+};
 
 type CatalogPage = { items: CatalogCard[]; nextCursor: string | null };
 
@@ -107,9 +120,16 @@ export const CatalogPanel: React.FC = () => {
         {visibleDetail?.listings.map((listing) => {
           const fixture = listing.source.key === "fixture";
           return <article key={listing.id}>
-            <p className="eyebrow">Source: {listing.source.name}{fixture && " · Synthetic fixture"}</p><h2>{listing.title}</h2>
+            <p className="eyebrow">{listing.source.key === "france-travail" && <img src={franceTravailLogo} alt="France Travail logo" width="36" height="36" />} Source: {listing.source.name}{fixture && " · Synthetic fixture"}</p><h2>{listing.title}</h2>
             <p>{listing.employerName ?? "Employer not specified"}{listing.location?.label ? ` · ${listing.location.label}` : ""}</p>
             {listing.description ? <p className="catalog-description">{listing.description}</p> : <p>Description not provided.</p>}
+            {listing.details && <section aria-label="Source listing details">
+              {listing.details.sections.map((section) => <div key={section.key}>
+                <h3>{detailLabels[section.key]}</h3><ul>{section.values.map((value, index) =>
+                  <li key={index} className="catalog-description">{value}</li>)}</ul>
+              </div>)}
+              {listing.details.omitted.length > 0 && <p>Omitted from Source display: {listing.details.omitted.map((key) => omissionLabels[key]).join(", ")}.</p>}
+            </section>}
             {fixture && <p>Synthetic fixture. Simulated destination check. This is not a verified live job.</p>}
             <dl className="catalog-provenance">
               <dt>Lifecycle</dt><dd>{listing.lifecycle ?? "Unknown"}</dd>
@@ -117,6 +137,7 @@ export const CatalogPanel: React.FC = () => {
               <dt>Publisher</dt><dd>{listing.upstreamPublisher ? `Published by ${listing.upstreamPublisher.name}` : "Not specified"}</dd>
               <dt>Publisher listing ID</dt><dd>{listing.upstreamPublisher?.listingId ?? "Not specified"}</dd>
               <dt>Publication date</dt><dd>{catalogDate(listing.publishedAt)}</dd>
+              <dt>Update date</dt><dd>{catalogDate(listing.updatedAt)}</dd>
               <dt>Last observed</dt><dd>{catalogDate(listing.lastObservedAt)}</dd>
               <dt>{fixture ? "Simulated destination check" : "Destination checked"}</dt><dd>{catalogDate(listing.destinationCheckedAt)}</dd>
               <dt>Location Precision</dt><dd>{listing.location?.precision ?? "Unknown"}</dd>
@@ -139,7 +160,7 @@ export const CatalogPanel: React.FC = () => {
                 : fixture ? "Synthetic fixture; no upstream license" : "No separate license specified"}</dd>
             </dl>
             <a className="catalog-apply" href={listing.applicationDestination.url} target="_blank" rel="noopener noreferrer">
-              {fixture ? "Open synthetic fixture destination at" : "Apply at"} {listing.applicationDestination.domain} ↗</a>
+              {fixture ? "Open synthetic fixture destination at" : "Apply on"} {listing.applicationDestination.domain} ↗</a>
           </article>;
         })}
       </section>

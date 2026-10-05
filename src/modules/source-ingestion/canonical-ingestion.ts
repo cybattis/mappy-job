@@ -7,16 +7,30 @@ import type { PreparedListing, PreparedObservation } from "./prepare-observation
 const normalizedDate = (listing: PreparedListing, field: string): string | null =>
   listing.normalization[field]?.status === "known" ? listing.normalization[field].value ?? null : null;
 
+export function listingPublication(listing: PreparedListing): {
+  lifecycle: "available" | "suppressed"; suppressionReason: string | null;
+} {
+  if (listing.safety.status === "suppression-needed") return { lifecycle: "suppressed", suppressionReason: listing.safety.code };
+  const checks = listing.destinationChecks;
+  const available = checks !== undefined && checks.length > 0 && checks.length === listing.destinations.applications.length &&
+    listing.destinations.applications.every((destination) => checks.some((check) => check.url === destination.url &&
+      check.result.status === "valid" && Number.isFinite(Date.parse(check.checkedAt)) &&
+      Date.parse(check.checkedAt) <= Date.now() && Date.parse(check.checkedAt) >= Date.now() - 24 * 60 * 60 * 1_000));
+  return { lifecycle: available ? "available" : "suppressed", suppressionReason: available ? null :
+    checks?.some((check) => check.result.status === "invalid") ? "invalid-destination" : "destination-unchecked" };
+}
+
 // Shared canonical mutations only; callers own authorization, evidence eligibility and transaction.
 export async function writeCanonicalObservations(tx: Transaction<DatabaseSchema>, options: {
-  sourceKey: string; observations: readonly PreparedObservation[]; assessment: CollectionAssessment;
+  sourceKey: string; observations: Iterable<PreparedObservation> | AsyncIterable<PreparedObservation>; assessment: CollectionAssessment;
   runId: string; started: Date; assertActive: () => void;
 }): Promise<{ updated: number; withdrawn: number }> {
   const { sourceKey, observations, assessment, runId, started, assertActive } = options;
   const counts = { updated: 0, withdrawn: 0 };
   const changedListingIds: string[] = [];
   const seen = new Map<string, string | null>();
-  for (const [ordinal, observation] of observations.entries()) {
+  let ordinal = 0;
+  for await (const observation of observations) {
     assertActive();
     let id = observation.sourceListingId === null ? null : seen.get(observation.sourceListingId);
     const existing = observation.sourceListingId === null || id !== undefined ? undefined : await tx.selectFrom("job_listing")
@@ -24,8 +38,9 @@ export async function writeCanonicalObservations(tx: Transaction<DatabaseSchema>
     if (observation.kind === "listing" && id === undefined) {
       const originals = observation.originals;
       const publishedAt = normalizedDate(observation, "publishedAt");
-      const suppressionReason = observation.safety.status === "suppression-needed" ? observation.safety.code : "destination-unchecked";
-      const changed = !existing || existing.content_hash !== observation.contentHash || existing.lifecycle !== "suppressed" ||
+      const checked = observation.destinationChecks;
+      const { lifecycle, suppressionReason } = listingPublication(observation);
+      const changed = !existing || existing.content_hash !== observation.contentHash || existing.lifecycle !== lifecycle ||
         existing.suppression_reason !== suppressionReason;
       const values = {
         upstream_publisher_name: originals.upstreamPublisher?.name ?? null,
@@ -36,7 +51,7 @@ export async function writeCanonicalObservations(tx: Transaction<DatabaseSchema>
         normalized_values: JSON.stringify({ publishedAt, updatedAt: normalizedDate(observation, "updatedAt"),
           expiresAt: normalizedDate(observation, "expiresAt"), workLocationMode: originals.workLocationMode }),
         normalization_metadata: JSON.stringify(observation.normalization), transformation_version: "prepare-v2",
-        lifecycle: "suppressed" as const, suppression_reason: suppressionReason,
+        lifecycle, suppression_reason: suppressionReason,
         last_observed_at: started, published_at: publishedAt,
         expires_at: normalizedDate(observation, "expiresAt"), withdrawn_at: null, purge_after: null, last_run_id: runId,
       };
@@ -54,8 +69,10 @@ export async function writeCanonicalObservations(tx: Transaction<DatabaseSchema>
         await tx.deleteFrom("application_destination").where("job_listing_id", "=", id).execute();
         await tx.deleteFrom("location_claim").where("job_listing_id", "=", id).execute();
         for (const destination of observation.destinations.applications) {
+          const check = checked?.find((entry) => entry.url === destination.url);
           await tx.insertInto("application_destination").values({ job_listing_id: id, url: destination.url, domain: destination.hostname,
-            last_checked_at: null, failure_code: null }).execute();
+            check_status: check?.result.status === "valid" ? "valid" : check?.result.status === "invalid" ? "invalid" : "pending",
+            last_checked_at: check?.checkedAt ?? null, failure_code: check?.result.status === "invalid" ? check.result.code : null }).execute();
         }
         await tx.insertInto("location_claim").values({ job_listing_id: id, original_evidence: JSON.stringify(originals.location),
           latitude: originals.location.latitude, longitude: originals.location.longitude, precision: originals.location.precision }).execute();
@@ -63,6 +80,14 @@ export async function writeCanonicalObservations(tx: Transaction<DatabaseSchema>
           run_id: runId, origin: "source", action: !existing ? "listing-created" : existing.lifecycle === "withdrawn" ? "listing-reinstated" : "listing-updated", created_at: started }).execute();
         counts.updated += 1;
         changedListingIds.push(id);
+      } else if (checked) {
+        // Refresh health evidence without duplicating canonical change history or destination identities.
+        for (const check of checked) {
+          await tx.updateTable("application_destination").set({
+            check_status: check.result.status === "valid" ? "valid" : "invalid", last_checked_at: check.checkedAt,
+            failure_code: check.result.status === "valid" ? null : check.result.code,
+          }).where("job_listing_id", "=", id).where("url", "=", check.url).execute();
+        }
       }
       seen.set(observation.sourceListingId, id);
     } else if (existing) {
@@ -76,6 +101,7 @@ export async function writeCanonicalObservations(tx: Transaction<DatabaseSchema>
       content_hash: observation.kind === "listing" ? observation.contentHash : null,
       outcome: observation.kind === "listing" ? "accepted" : observation.kind === "deleted" ? "deleted" : "rejected",
       reason_code: observation.kind === "rejected" ? observation.code : null }).execute();
+    ordinal++;
   }
   if (assessment.explicitDeletionEligible) {
     const deleted = assessment.deletedSourceListingIds;
@@ -83,9 +109,9 @@ export async function writeCanonicalObservations(tx: Transaction<DatabaseSchema>
     let targets = tx.selectFrom("job_listing").select("id").where("source_key", "=", sourceKey)
       .where("lifecycle", "!=", "withdrawn");
     targets = targets.where((eb) => eb.or([
-      deleted.length > 0 ? eb("source_listing_id", "in", deleted) : eb.val(false),
+      deleted.length > 0 ? sql<boolean>`source_listing_id = ANY(${deleted}::text[])` : eb.val(false),
       assessment.absenceWithdrawalEligible
-        ? seenIds.length > 0 ? eb("source_listing_id", "not in", seenIds) : eb.val(true)
+        ? seenIds.length > 0 ? sql<boolean>`NOT (source_listing_id = ANY(${seenIds}::text[]))` : eb.val(true)
         : eb.val(false),
     ]));
     await tx.deleteFrom("application_destination").where("job_listing_id", "in", targets).execute();
@@ -105,7 +131,7 @@ export async function writeCanonicalObservations(tx: Transaction<DatabaseSchema>
     const affectedOpportunities = tx.selectFrom("opportunity_membership").innerJoin("job_listing", "job_listing.id", "opportunity_membership.job_listing_id")
       .select("opportunity_membership.opportunity_id").where("job_listing.source_key", "=", sourceKey)
       .where((eb) => eb.or([
-        changedListingIds.length > 0 ? eb("job_listing.id", "in", changedListingIds) : eb.val(false),
+        changedListingIds.length > 0 ? sql<boolean>`job_listing.id = ANY(${changedListingIds}::uuid[])` : eb.val(false),
         eb.and([eb("job_listing.lifecycle", "=", "withdrawn"), eb("job_listing.last_run_id", "=", runId)]),
       ]));
     await tx.updateTable("employment_opportunity").set((eb) => ({

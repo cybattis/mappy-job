@@ -27,6 +27,68 @@ function setup(responses: Response[]) {
 
 afterEach(() => { vi.useRealTimers(); vi.clearAllMocks(); });
 
+it("uses fixed exhaustive search, detail and reference routes with one cached token", async () => {
+  const { transport, fetch, authorize } = setup([tokenResponse(), searchResponse(), Response.json({ id: "123AB" }),
+    new Response(null, { status: 204 }), Response.json([{ code: "A1234", libelle: "Test" }])]);
+  await transport.search({ minCreationDate: "2026-01-01T00:00:00Z", maxCreationDate: "2026-01-02T00:00:00Z",
+    origineOffre: "1", codeROME: "A1234", typeContrat: "CDI" });
+  const url = new URL(String(fetch.mock.calls[1][0]));
+  expect(url.searchParams.get("range")).toBe("0-149");
+  expect(url.searchParams.get("sort")).toBe("1");
+  expect(url.searchParams.get("codeROME")).toBe("A1234");
+  expect(await transport.detail("123AB")).toEqual({ status: 200, contentRange: null, body: { id: "123AB" } });
+  expect(await transport.detail("456AB")).toEqual({ status: 204, contentRange: null });
+  expect(await transport.references("metiers")).toEqual([{ code: "A1234", libelle: "Test" }]);
+  expect(fetch.mock.calls[2][0]).toBe("https://api.francetravail.io/partenaire/offresdemploi/v2/offres/123AB");
+  expect(fetch.mock.calls[4][0]).toBe("https://api.francetravail.io/partenaire/offresdemploi/v2/referentiel/metiers");
+  expect(authorize).toHaveBeenCalledTimes(5);
+});
+
+it("uses validated exhaustive pagination range without accepting arbitrary query values", async () => {
+  const {transport,fetch} = setup([tokenResponse(),searchResponse()]);
+  await transport.search({range:"3000-3149",typeContrat:"CDI"});
+  const url = new URL(String(fetch.mock.calls[1][0]));
+  expect(url.searchParams.get("range")).toBe("3000-3149");
+  expect([...url.searchParams.keys()].sort()).toEqual(["range","sort","typeContrat"]);
+});
+
+it.each(["0-150","3001-3149","3000-3150","150-149","-1-149","0-149&token=secret"])("rejects exhaustive range %s before authentication", async range => {
+  const {transport,fetch} = setup([]);
+  await expect(async () => transport.search({range})).rejects.toThrow("FRANCE_TRAVAIL_TRANSPORT_RANGE");
+  expect(fetch).not.toHaveBeenCalled();
+});
+
+it.each([
+  { minCreationDate: "2026-01-01T00:00:00Z" },
+  { minCreationDate: "2026-02-30T00:00:00Z", maxCreationDate: "2026-03-01T00:00:00Z" },
+  { minCreationDate: "2026-01-02T00:00:00Z", maxCreationDate: "2026-01-01T00:00:00Z" },
+  { minCreationDate: "2026-01-01T00:00Z", maxCreationDate: "2026-01-02T00:00:00Z" },
+  { codeROME: "A1234?secret" }, { typeContrat: "CDI,CDD" }, { origineOffre: "3" }, { endpoint: "https://secret" },
+])("rejects unsupported exhaustive search before fetching", async (parameters) => {
+  const { transport, fetch } = setup([]);
+  await expect(async () => transport.search(parameters as never)).rejects.toThrow("FRANCE_TRAVAIL_TRANSPORT_RANGE");
+  expect(fetch).not.toHaveBeenCalled();
+});
+
+it("refreshes detail401 and does not treat detail404 as missing", async () => {
+  const { transport, authorize } = setup([tokenResponse(), new Response(null, { status: 401 }), tokenResponse("new-token"),
+    new Response(null, { status: 404 })]);
+  await expect(transport.detail("123AB")).rejects.toThrow("FRANCE_TRAVAIL_TRANSPORT_HTTP");
+  expect(authorize).toHaveBeenCalledTimes(4);
+});
+
+it("rejects unsafe IDs and unsupported reference kinds before network access", async () => {
+  const { transport, fetch } = setup([]);
+  await expect(async () => transport.detail("id?secret=token")).rejects.toThrow("FRANCE_TRAVAIL_TRANSPORT_RANGE");
+  await expect(transport.references("../offres" as never)).rejects.toThrow("FRANCE_TRAVAIL_TRANSPORT_RANGE");
+  expect(fetch).not.toHaveBeenCalled();
+});
+
+it("bounds reference arrays and rejects non-array response", async () => {
+  const { transport } = setup([tokenResponse(), Response.json({ secret: "hidden" })]);
+  await expect(transport.references("typesContrats")).rejects.toThrow(/^FRANCE_TRAVAIL_TRANSPORT_RESPONSE$/);
+});
+
 describe("France Travail backend transport", () => {
   it("uses fixed endpoints/form scope, manual redirects, cached memory-only token and per-request approval", async () => {
     const { transport, fetch, authorize } = setup([tokenResponse(), searchResponse(), searchResponse()]);

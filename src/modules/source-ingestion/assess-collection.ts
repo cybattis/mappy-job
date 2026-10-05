@@ -1,5 +1,5 @@
 import { createHash } from "node:crypto";
-import type { CollectionEvent, CollectionRequest, Observation } from "./adapter.js";
+import type { CollectionEvent, CollectionRequest, CollectionManifest, Observation } from "./adapter.js";
 import { validateCollection } from "./adapter-contract.js";
 
 export type CollectionAssessment = {
@@ -55,6 +55,14 @@ export const assessCollection = (
     identities.set(identity, hash);
     if (observation.kind === "deleted") deleted.add(identity);
   }
+  return assessCollectionEvidence(manifest, { seenSourceListingIds: [...identities.keys()].sort(),
+    deletedSourceListingIds: [...deleted].sort(), unidentifiedRejections, duplicateObservations }, options);
+};
+
+export function assessCollectionEvidence(manifest: CollectionManifest, evidence: Pick<CollectionAssessment,
+  "seenSourceListingIds" | "deletedSourceListingIds" | "unidentifiedRejections" | "duplicateObservations">,
+  options: { mode: CollectionRequest["mode"]; approvedBackfillWithdrawals?: boolean }): CollectionAssessment {
+  const { unidentifiedRejections, duplicateObservations } = evidence;
   const complete = manifest.complete && unidentifiedRejections === 0;
   const checkpointEligible = complete && options.mode !== "dry-run";
   const explicitDeletionEligible = checkpointEligible &&
@@ -63,10 +71,10 @@ export const assessCollection = (
     complete,
     checkpointEligible,
     explicitDeletionEligible,
-    absenceWithdrawalEligible: explicitDeletionEligible && manifest.scope === "complete",
-    seenSourceListingIds: [...identities.keys()].sort(),
-    deletedSourceListingIds: [...deleted].sort(),
+    absenceWithdrawalEligible: explicitDeletionEligible && manifest.scope === "complete" && manifest.reconciliation !== "explicit-deletions",
+    seenSourceListingIds: evidence.seenSourceListingIds,
+    deletedSourceListingIds: evidence.deletedSourceListingIds,
     unidentifiedRejections,
     duplicateObservations,
   };
-};
+}

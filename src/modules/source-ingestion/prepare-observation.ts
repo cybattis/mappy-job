@@ -2,6 +2,7 @@ import { createHash } from "node:crypto";
 import { isIP } from "node:net";
 import { z } from "zod";
 import type { ListingValues, Observation } from "./adapter.js";
+import { listingDetailsSchema } from "./listing-details.js";
 
 export type ApprovedUrlRule = {
   hostname: string;
@@ -49,8 +50,9 @@ export type PreparedListing = {
   };
   safety: { status: "pending-active-checks" } | {
     status: "suppression-needed";
-    code: "unsafe-destination" | "missing-destination";
+    code: "unsafe-destination" | "missing-destination" | "outside-territory" | "unresolved-territory";
   };
+  destinationChecks?: { url: string; result: import("./check-destination.js").DestinationResult; checkedAt: string }[];
   contentHash: string;
 };
 
@@ -65,6 +67,7 @@ const boundedText = (limit: number) => z.string().max(limit)
 const nullableText = (limit: number) => boundedText(limit).nullable().optional()
   .transform((value) => value ?? null);
 const valuesSchema = z.object({
+  details: listingDetailsSchema.optional(),
   title: boundedText(512).refine((value) => value.trim().length > 0),
   description: nullableText(32_768),
   employerName: nullableText(512),
@@ -224,6 +227,11 @@ export function prepareObservation(observation: unknown, policy: PreparationPoli
     if (value !== null) originals[field] = redact(value, field);
   }
   originals.occupationCodes = originals.occupationCodes.map((value) => redact(value, "occupationCodes"));
+  if (originals.details) {
+    for (const section of originals.details.sections) {
+      section.values = section.values.map((value) => redact(value, `details.${section.key}`));
+    }
+  }
   for (const field of ["label", "communeCode", "postalCode"] as const) {
     const value = originals.location[field];
     if (value !== null) originals.location[field] = redact(value, `location.${field}`);
@@ -295,6 +303,8 @@ export function prepareObservation(observation: unknown, policy: PreparationPoli
   }
   const safety: PreparedListing["safety"] = unsafe
     ? { status: "suppression-needed", code: "unsafe-destination" }
+    : originals.details?.territory === "outside-france" ? { status: "suppression-needed", code: "outside-territory" }
+      : originals.details?.territory === "unknown" ? { status: "suppression-needed", code: "unresolved-territory" }
     : applications.length === 0 ? { status: "suppression-needed", code: "missing-destination" }
       : { status: "pending-active-checks" };
   const stored = { originals, normalization, destinations: { originalUrl, applications }, safety };

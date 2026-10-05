@@ -47,6 +47,21 @@ describe("catalog listing provenance", () => {
     expect(articles[0].querySelector<HTMLAnchorElement>(".catalog-apply")?.href).toBe(listing.applicationDestination.url);
   });
 
+  it("renders update date, curated originals, omissions, and maintained Source logo safely", async () => {
+    await show([{ ...listing, updatedAt: "2026-01-04T12:00:00Z", details: {
+      territory: "france", territoryEvidence: "commune",
+      sections: [{ key: "salary", values: ["<script>salary</script>", "Original salary"] }],
+      omitted: ["contacts", "external-images", "external-links", "unknown-fields"],
+    } }]);
+    const article = container.querySelector("article")!;
+    expect(article.textContent).toContain("2026-01-04T12:00:00.000Z");
+    expect(article.textContent).toContain("<script>salary</script>");
+    expect(article.textContent).toContain("Contact details, External images, External links, Unsupported Source fields");
+    expect(article.querySelector("script")).toBeNull();
+    expect(article.querySelector("img")?.alt).toBe("France Travail logo");
+    expect(article.querySelector(".catalog-apply")?.textContent).toContain("Apply on jobs.example.org");
+  });
+
   it("labels fixture and simulated destination without presenting it as live verification", async () => {
     await show([{ ...listing, source: { ...listing.source, key: "fixture", name: "Offline fixture", license: null } }]);
     expect(container.querySelector("article")?.textContent).toContain("Synthetic fixture");

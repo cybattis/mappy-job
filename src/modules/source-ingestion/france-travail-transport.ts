@@ -1,10 +1,12 @@
+import { readFranceTravailCredentials } from "./france-travail-credentials.js";
 import { setTimeout as delay } from "node:timers/promises";
-import type { FranceTravailPage, FranceTravailTransport } from "./france-travail-adapter.js";
+import type { FranceTravailPage, FranceTravailSearch, FranceTravailTransport } from "./france-travail-adapter.js";
 
 // Fixed credential authority, trusted separately from registry-approved data API hosts.
 // Neither endpoint is caller-configurable; approval still gates every HTTP attempt.
 export const FRANCE_TRAVAIL_TOKEN_URL = "https://entreprise.francetravail.fr/connexion/oauth2/access_token?realm=/partenaire";
-export const FRANCE_TRAVAIL_SEARCH_URL = "https://api.francetravail.io/partenaire/offresdemploi/v2/offres/search";
+const DATA_API_URL = "https://api.francetravail.io/partenaire/offresdemploi/v2";
+export const FRANCE_TRAVAIL_SEARCH_URL = `${DATA_API_URL}/offres/search`;
 const SCOPE = "api_offresdemploiv2 o2dsoffre";
 const MAX_RETRIES = 2;
 const MAX_RETRY_DELAY_MS = 2_000;
@@ -73,7 +75,8 @@ async function readJson(response: Response, limit: number, signal: AbortSignal):
   }
 }
 
-export function createFranceTravailTransport(options: FranceTravailTransportOptions): FranceTravailTransport {
+export function createFranceTravailTransport(options: FranceTravailTransportOptions): FranceTravailTransport &
+  Required<Pick<FranceTravailTransport, "search" | "detail" | "references">> {
   const fetcher = options.fetch ?? globalThis.fetch;
   const timeoutMs = options.timeoutMs ?? 10_000;
   if (!Number.isInteger(timeoutMs) || timeoutMs < 1 || timeoutMs > 10_000) throw failure("configuration");
@@ -162,26 +165,17 @@ export function createFranceTravailTransport(options: FranceTravailTransportOpti
     }, signal);
   }
 
-  return async (range, signal): Promise<FranceTravailPage> => {
-    const match = /^(0|[1-9]\d*)-(0|[1-9]\d*)$/.exec(range);
-    const start = Number(match?.[1]);
-    const end = Number(match?.[2]);
-    if (!match || !Number.isSafeInteger(start) || !Number.isSafeInteger(end) ||
-      start > 3000 || end > 3149 || end < start || end - start + 1 > 150) throw failure("range");
+  async function dataRequest(url: string, signal: AbortSignal | undefined,
+    decode: (response: Response, signal: AbortSignal, limit: number) => Promise<FranceTravailPage>): Promise<FranceTravailPage> {
     try {
       if (!token || token.expiresAt <= Date.now()) await authenticate(signal);
-      const url = `${FRANCE_TRAVAIL_SEARCH_URL}?range=${range}`;
       for (let refresh = 0; refresh <= 1; refresh++) {
         const page = await request(url, () => {
           if (!token) throw failure("authentication");
           return { method: "GET", headers: { authorization: `Bearer ${token.value}`, accept: "application/json" } };
-        }, SEARCH_BODY_LIMIT, async (response, requestSignal, limit): Promise<FranceTravailPage> => {
+        }, SEARCH_BODY_LIMIT, async (response, requestSignal, limit) => {
           if (response.status === 401) { cancelBody(response); return { status: 401, contentRange: null }; }
-          if (![200, 206, 204].includes(response.status)) { cancelBody(response); throw failure("http"); }
-          const contentRange = response.headers.get("content-range");
-          if (contentRange !== null && contentRange.length > 100) { cancelBody(response); throw failure("response"); }
-          if (response.status === 204) { cancelBody(response); return { status: 204, contentRange }; }
-          return { status: response.status, contentRange, body: await readJson(response, limit, requestSignal) };
+          return decode(response, requestSignal, limit);
         }, signal);
         if (page.status !== 401) return page;
         token = null;
@@ -193,9 +187,65 @@ export function createFranceTravailTransport(options: FranceTravailTransportOpti
       token = null;
       throw error;
     }
+  }
+  const searchPage = async (response: Response, signal: AbortSignal, limit: number): Promise<FranceTravailPage> => {
+    if (![200, 206, 204].includes(response.status)) { cancelBody(response); throw failure("http"); }
+    const contentRange = response.headers.get("content-range");
+    if (contentRange !== null && contentRange.length > 100) { cancelBody(response); throw failure("response"); }
+    if (response.status === 204) { cancelBody(response); return { status: 204, contentRange }; }
+    return { status: response.status, contentRange, body: await readJson(response, limit, signal) };
   };
+  const validRange = (range: unknown): boolean => {
+    if (typeof range !== "string") return false;
+  const match = /^(0|[1-9]\d*)-(0|[1-9]\d*)$/.exec(range);
+    const start = Number(match?.[1]);
+    const end = Number(match?.[2]);
+    if (!match || !Number.isSafeInteger(start) || !Number.isSafeInteger(end) ||
+      start > 3000 || end > 3149 || end < start || end - start + 1 > 150) return false;
+    return true;
+  };
+  const transport = async (range: string, signal?: AbortSignal): Promise<FranceTravailPage> => {
+    if (!validRange(range)) throw failure("range");
+    return dataRequest(`${FRANCE_TRAVAIL_SEARCH_URL}?range=${range}`, signal, searchPage);
+  };
+  const search = (parameters: FranceTravailSearch, signal?: AbortSignal): Promise<FranceTravailPage> => {
+    if (!object(parameters)) throw failure("range");
+    const allowed = new Set(["minCreationDate", "maxCreationDate", "origineOffre", "codeROME", "typeContrat", "range"]);
+    const dates = [parameters.minCreationDate, parameters.maxCreationDate];
+    const validDate = (value: string): boolean => /^\d{4}-\d\d-\d\dT\d\d:\d\d:\d\dZ$/.test(value) &&
+      Number(value.slice(0, 4)) > 0 && Number.isFinite(Date.parse(value)) && new Date(value).toISOString() === value.replace("Z", ".000Z");
+    if (Object.keys(parameters).some((key) => !allowed.has(key)) ||
+      (parameters.range !== undefined && !validRange(parameters.range)) ||
+      (dates.some((value) => value !== undefined) && (!dates.every((value) => typeof value === "string" && validDate(value)) || dates[0]! > dates[1]!)) ||
+      (parameters.origineOffre !== undefined && !["1", "2"].includes(parameters.origineOffre)) ||
+      (parameters.codeROME !== undefined && (typeof parameters.codeROME !== "string" || !/^[A-Z]\d{4}$/.test(parameters.codeROME))) ||
+      (parameters.typeContrat !== undefined && (typeof parameters.typeContrat !== "string" || !/^[A-Z0-9]{1,8}$/.test(parameters.typeContrat)))) throw failure("range");
+    const query = new URLSearchParams({ range: "0-149", sort: "1" });
+    for (const [key, value] of Object.entries(parameters)) if (value !== undefined) query.set(key, value);
+    return dataRequest(`${FRANCE_TRAVAIL_SEARCH_URL}?${query}`, signal, searchPage);
+  };
+  const detail = (id: string, signal?: AbortSignal): Promise<FranceTravailPage> => {
+    if (typeof id !== "string" || !/^[A-Za-z0-9]{1,128}$/.test(id)) throw failure("range");
+    return dataRequest(`${DATA_API_URL}/offres/${id}`, signal, async (response, requestSignal, limit) => {
+      if (response.status === 204) { cancelBody(response); return { status: 204, contentRange: null }; }
+      if (response.status !== 200) { cancelBody(response); throw failure("http"); }
+      return { status: 200, contentRange: null, body: await readJson(response, limit, requestSignal) };
+    });
+  };
+  const references = async (kind: "metiers" | "typesContrats", signal?: AbortSignal): Promise<unknown> => {
+    if (!["metiers", "typesContrats"].includes(kind)) throw failure("range");
+    const page = await dataRequest(`${DATA_API_URL}/referentiel/${kind}`, signal,
+      async (response, requestSignal, limit) => {
+        if (response.status !== 200) { cancelBody(response); throw failure("http"); }
+        const body = await readJson(response, limit, requestSignal);
+        if (!Array.isArray(body) || body.length > 10_000) throw failure("response");
+        return { status: 200, contentRange: null, body };
+      });
+    return page.body;
+  };
+  return Object.assign(transport, { search, detail, references });
 }
 
 export function franceTravailCredentialsFromEnv(env: NodeJS.ProcessEnv = process.env): { clientId: string; clientSecret: string } {
-  return { clientId: env.FRANCE_TRAVAIL_CLIENT_ID ?? "", clientSecret: env.FRANCE_TRAVAIL_CLIENT_SECRET ?? "" };
+  return readFranceTravailCredentials(env);
 }

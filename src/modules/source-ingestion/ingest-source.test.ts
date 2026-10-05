@@ -9,6 +9,8 @@ import { startIsolatedPostgis, type IsolatedDatabase } from "../../test/postgis-
 import type { CollectionEvent, CollectionManifest, CollectionRequest, ListingValues, Observation, SourceAdapter } from "./adapter.js";
 import type { PreparationPolicy } from "./prepare-observation.js";
 import { ingestSource } from "./ingest-source.js";
+import { pruneFailedRuns } from "./failed-runs.js";
+import { PreparedSpool } from "./prepared-spool.js";
 import { LbaExportAdapter } from "./lba-export-adapter.js";
 import { attestedLbaExport, lbaJobRecord } from "../../test/lba-export-fixture.js";
 
@@ -78,6 +80,24 @@ beforeEach(async () => {
     display_name: "France Travail", cadence: "synthetic tests only", retention_policy: "approved fields only",
     attribution: "Synthetic test", allowed_operations: "authenticated API ingestion, application linking",
     permitted_domains: "api.francetravail.io, jobs.example.org" }).where("source_key", "=", "france-travail").execute();
+});
+
+it("expires only failed diagnostics after 24 hours and preserves committed receipts and canonical state", async () => {
+  await ingest(adapter(events([listing("one")])));
+  const before = await canonical();
+  const old = new Date(Date.now() - 25 * 60 * 60 * 1_000);
+  for (const [runKey, started] of [["old-failure", old], ["fresh-failure", new Date()]] as const) {
+    await database.insertInto("ingestion_run").values({ source_key: "france-travail", run_key: runKey,
+      mode: "manual", status: "failed", base_checkpoint: null, proposed_checkpoint: null, base_revision: 0,
+      manifest: JSON.stringify({ code: "ingestion-failed" }), diagnostics: JSON.stringify([{ code: "ingestion-failed", count: 1 }]),
+      started_at: started, completed_at: started }).execute();
+  }
+  await database.updateTable("ingestion_run").set({ started_at: old, completed_at: old })
+    .where("run_key", "=", "run-one").execute();
+  await pruneFailedRuns(database);
+  expect((await database.selectFrom("ingestion_run").select("run_key").orderBy("run_key").execute())
+    .map((row) => row.run_key)).toEqual(["fresh-failure", "run-one"]);
+  expect(await canonical()).toEqual(before);
 });
 
 it("atomically ingests approved injected Source snapshot with pending destinations and stable membership", async () => {
@@ -156,7 +176,7 @@ it.each(["incomplete", "unidentified", "identified", "failed-retrieval"] as cons
     expect(await canonical()).toEqual(before);
     const receipt = await database.selectFrom("ingestion_run").selectAll().where("id", "=", partial.runId!).executeTakeFirstOrThrow();
     expect(receipt.proposed_checkpoint).toBeNull();
-    expect(receipt.manifest).toEqual({ code: evidence === "unidentified" || evidence === "identified" ? "rejected-evidence" : "incomplete-evidence",
+    expect(receipt.manifest).toMatchObject({ code: evidence === "unidentified" || evidence === "identified" ? "rejected-evidence" : "incomplete-evidence",
       sourceReport: { counts: partial.counts, checkpoint: one, revision: 1 } });
     expect(JSON.stringify(receipt)).not.toContain("Must never persist partial body");
     expect(JSON.stringify(receipt)).not.toContain("synthetic");
@@ -367,7 +387,7 @@ it.each(["missing", "duplicate", "observation-after", "diagnostic-after"] as con
     else if (kind === "duplicate") collection.push(collection.at(-1)!);
     else if (kind === "observation-after") collection.push({ kind: "observation", observation: listing("two") });
     else collection.push({ kind: "diagnostic", diagnostic: { code: "retry", attempt: 1 } });
-    await expect(ingest(adapter(collection))).rejects.toThrow(kind === "missing" ? /^Source ingestion failed$/ : /Invalid source/);
+    await expect(ingest(adapter(collection))).rejects.toThrow(/Invalid source/);
     expect(await database.selectFrom("ingestion_run").selectAll().execute()).toEqual([]);
   });
 
@@ -429,7 +449,9 @@ it("rejects Adapter and driver errors with constant sanitized message", async ()
     throw new Error("unsafe token=secret https://secret.example.org?token=secret");
   } };
   await expect(ingest(source)).rejects.toThrow(/^Source ingestion failed$/);
-  expect(await database.selectFrom("ingestion_run").selectAll().execute()).toEqual([]);
+  expect(await database.selectFrom("ingestion_run").selectAll().execute()).toMatchObject([
+    { status: "failed", manifest: { code: "ingestion-failed" }, diagnostics: [{ code: "ingestion-failed", count: 1 }], proposed_checkpoint: null },
+  ]);
 });
 
 it.each(["before", "during"] as const)("sanitizes cancellation %s retrieval without writes", async (when) => {
@@ -441,7 +463,9 @@ it.each(["before", "during"] as const)("sanitizes cancellation %s retrieval with
   if (when === "before") abort.abort("unsafe token=secret");
   await expect(ingest(source, { signal: abort.signal })).rejects.toThrow(/^Source ingestion cancelled$/);
   if (when === "before") expect(source.collect).not.toHaveBeenCalled();
-  expect(await database.selectFrom("ingestion_run").selectAll().execute()).toEqual([]);
+  expect(await database.selectFrom("ingestion_run").selectAll().execute()).toMatchObject(when === "before" ? [] : [
+    { status: "failed", manifest: { code: "cancelled" }, diagnostics: [{ code: "cancelled", count: 1 }], proposed_checkpoint: null },
+  ]);
 });
 
 const deferred = () => {
@@ -516,7 +540,10 @@ it("SQL failure after earlier canonical writes rolls back receipt, records, chil
       .rejects.toThrow(/^Source ingestion failed$/);
   } finally { await sql`alter table job_listing drop constraint synthetic_blocked`.execute(database); }
   expect(await canonical()).toEqual(before);
-  expect(await database.selectFrom("ingestion_run").selectAll().execute()).toEqual(receipts);
+  const after = await database.selectFrom("ingestion_run").selectAll().execute();
+  expect(after.filter((row) => row.run_key !== "sql-fail")).toEqual(receipts);
+  expect(after.find((row) => row.run_key === "sql-fail")).toMatchObject({ status: "failed", manifest: { code: "ingestion-failed" },
+    diagnostics: [{ code: "ingestion-failed", count: 1 }], proposed_checkpoint: null });
 });
 
 it("cancellation after real canonical update rolls back every mutation", async () => {
@@ -538,31 +565,35 @@ it("cancellation after real canonical update rolls back every mutation", async (
     .rejects.toThrow(/^Source ingestion cancelled$/);
   expect(observedUpdate).toBe(true);
   expect(await canonical()).toEqual(before);
-  expect(await database.selectFrom("ingestion_run").selectAll().execute()).toHaveLength(1);
+  expect(await database.selectFrom("ingestion_run").selectAll().where("run_key", "=", "cancel-write").execute()).toMatchObject([
+    { status: "failed", manifest: { code: "cancelled" }, diagnostics: [{ code: "cancelled", count: 1 }], proposed_checkpoint: null },
+  ]);
 });
 
-it("accepts exactly 5000 observations as incomplete receipt; rejects 5001 before any writes", async () => {
-  const observations: Observation[] = Array.from({ length: 5_000 }, (_, i) => ({ kind: "deleted", sourceListingId: `id-${i}` }));
-  expect(await ingest(adapter(events(observations, { complete: false })))).toMatchObject({ status: "incomplete", revision: 0,
-    counts: { fetched: 5_000, accepted: 0, updated: 0, withdrawn: 0 } });
-  const before = await canonical();
-  const receipts = await database.selectFrom("ingestion_run").selectAll().execute();
-  observations.push({ kind: "deleted", sourceListingId: "id-5000" });
-  await expect(ingest(adapter(events(observations, { complete: false })), { runId: "over-count" }))
-    .rejects.toThrow("Source ingestion observation limit exceeded");
-  expect(await canonical()).toEqual(before);
-  expect(await database.selectFrom("ingestion_run").selectAll().execute()).toEqual(receipts);
+it("streams more than 5000 observations into an incomplete receipt without canonical writes", async () => {
+  const source: SourceAdapter = { sourceKey: "france-travail", collect: async function* () {
+    for (let i = 0; i < 5_001; i++) yield { kind: "observation", observation: { kind: "deleted", sourceListingId: `id-${i}` } };
+    yield { kind: "manifest", manifest: { scope: "complete", complete: false, expectedPartitions: ["synthetic"],
+      completedPartitions: [], observedCount: 5_001, sourceUpdatedAt: null, proposedCheckpoint: null } };
+  } };
+  expect(await ingest(source)).toMatchObject({ status: "incomplete", revision: 0,
+    counts: { fetched: 5_001, accepted: 0, updated: 0, withdrawn: 0 } });
+  expect((await canonical()).listings).toEqual([]);
 });
 
-it("rejects more than 32MiB of prepared bytes and caps diagnostics before any writes", async () => {
+it("streams more than 32MiB of prepared bytes and caps diagnostics before canonical writes", async () => {
+  const source: SourceAdapter = { sourceKey: "france-travail", collect: async function* () {
+    for (let i = 0; i < 1_100; i++) yield { kind: "observation", observation: listing(`id-${i}`, { description: "x".repeat(32_768) }) };
+    yield { kind: "manifest", manifest: { scope: "complete", complete: false, expectedPartitions: ["synthetic"],
+      completedPartitions: [], observedCount: 1_100, sourceUpdatedAt: null, proposedCheckpoint: null } };
+  } };
+  expect(await ingest(source)).toMatchObject({ status: "incomplete", counts: { fetched: 1_100, accepted: 1_100 } });
   const before = await canonical();
-  const large = Array.from({ length: 1_100 }, (_, i) => listing(`id-${i}`, { description: "x".repeat(32_768) }));
-  await expect(ingest(adapter(events(large)))).rejects.toThrow("Source ingestion prepared byte limit exceeded");
   const noisy = events([]);
   noisy.unshift(...Array.from({ length: 1_025 }, (): CollectionEvent => ({ kind: "diagnostic", diagnostic: { code: "retry", attempt: 1 } })));
   await expect(ingest(adapter(noisy), { runId: "over-diagnostics" })).rejects.toThrow("Source ingestion diagnostic limit exceeded");
   expect(await canonical()).toEqual(before);
-  expect(await database.selectFrom("ingestion_run").selectAll().execute()).toEqual([]);
+  expect(await database.selectFrom("ingestion_run").selectAll().execute()).toHaveLength(1);
 });
 
 it("persists prepared fields only, strips unsafe embedded and destination URLs, never promotes visibility", async () => {
@@ -595,4 +626,81 @@ it("snapshots supplied preparation policy before Adapter can mutate it during re
   await ingestSource({ database, adapter: source, policy: mutablePolicy, baseRevision: 0,
     request: { runId: "policy-snapshot", mode: "manual", checkpoint: null } });
   expect((await canonical()).destinations).toEqual([]);
+});
+
+it("explicit-deletion complete scope preserves absent rows while advancing freshness", async () => {
+  await ingest(adapter(events([listing("one"), listing("two")])));
+  await ingest(adapter(events([{ kind: "deleted", sourceListingId: "two" }], { reconciliation: "explicit-deletions", proposedCheckpoint: two })),
+    { runId: "explicit", checkpoint: one, baseRevision: 1 });
+  const rows = (await canonical()).listings;
+  expect(rows.find((row) => row.source_listing_id === "one")?.lifecycle).toBe("suppressed");
+  expect(rows.find((row) => row.source_listing_id === "two")?.lifecycle).toBe("withdrawn");
+  expect((await canonical()).state[0]).toMatchObject({ checkpoint: two, revision: 2 });
+});
+
+it("promotes only valid actively checked destinations and preserves prior state on retry", async () => {
+  const dependencies = { resolve: async () => ["8.8.8.8"], head: vi.fn(async () => ({ status: 200 })) };
+  await ingestSource({ database, adapter: adapter(events([listing("one")])), policy, destinationDependencies: dependencies,
+    baseRevision: 0, request: { runId: "checked", mode: "manual", checkpoint: null } });
+  const before = await canonical();
+  expect(before.listings[0]?.lifecycle).toBe("available");
+  expect(before.destinations[0]?.check_status).toBe("valid");
+  expect(before.destinations[0]?.last_checked_at).not.toBeNull();
+  dependencies.head.mockResolvedValue({ status: 503 });
+  await expect(ingestSource({ database, adapter: adapter(events([listing("one")], { proposedCheckpoint: two })), policy,
+    destinationDependencies: dependencies, baseRevision: 1, request: { runId: "retry", mode: "manual", checkpoint: one } }))
+    .rejects.toThrow("Source destination check failed");
+  expect(await canonical()).toEqual(before);
+});
+
+
+it("preserves committed success when prepared cleanup reports failure", async () => {
+  const dispose = PreparedSpool.prototype.dispose;
+  const warning = vi.spyOn(console, "warn").mockImplementation(() => {});
+  const cleanup = vi.spyOn(PreparedSpool.prototype, "dispose").mockImplementation(async function (this: PreparedSpool) {
+    await dispose.call(this);
+    throw new Error("unsafe token=secret");
+  });
+  try {
+    expect(await ingest(adapter(events([listing("one")])))).toMatchObject({ complete: true, revision: 1 });
+    expect(warning).toHaveBeenCalledExactlyOnceWith("Source ingestion prepared cleanup failed");
+    expect(await database.selectFrom("ingestion_run").select("status").execute()).toEqual([{ status: "completed" }]);
+  } finally { cleanup.mockRestore(); warning.mockRestore(); }
+});
+
+it("never replaces successful concurrent receipt with retrieval failure", async () => {
+  const fetched = deferred();
+  const release = deferred();
+  const source: SourceAdapter = { sourceKey: "france-travail", collect: async function* () {
+    fetched.resolve();
+    await release.promise;
+    throw new Error("unsafe token=secret");
+  } };
+  const loser = expect(ingest(source)).rejects.toThrow(/^Source ingestion failed$/);
+  await fetched.promise;
+  try { await ingest(adapter(events([listing("one")]))); }
+  finally { release.resolve(); }
+  await loser;
+  expect(await database.selectFrom("ingestion_run").select("status").execute()).toEqual([{ status: "completed" }]);
+  expect((await canonical()).state[0]?.revision).toBe(1);
+});
+
+it("refreshes unchanged destination checks without content history", async () => {
+  const dependencies = { resolve: async () => ["8.8.8.8"], head: async () => ({ status: 200 }) };
+  await ingestSource({ database, adapter: adapter(events([listing("one")])), policy, destinationDependencies: dependencies,
+    baseRevision: 0, request: { runId: "checked", mode: "manual", checkpoint: null } });
+  const before = await canonical();
+  await database.updateTable("application_destination").set({ last_checked_at: new Date("2025-01-01T00:00:00Z") }).execute();
+  const result = await ingestSource({ database, adapter: adapter(events([listing("one")], { proposedCheckpoint: two })),
+    policy, destinationDependencies: dependencies, baseRevision: 1,
+    request: { runId: "refresh", mode: "manual", checkpoint: one } });
+  const after = await canonical();
+  expect(result.counts.updated).toBe(0);
+  expect(after.listings[0]?.lifecycle).toBe("available");
+  expect(after.destinations[0]?.id).toBe(before.destinations[0]?.id);
+  expect(after.destinations[0]?.check_status).toBe("valid");
+  expect(after.destinations[0]?.last_checked_at?.getTime()).toBeGreaterThan(new Date("2025-01-01T00:00:00Z").getTime());
+  expect(after.observations).toHaveLength(2);
+  expect(after.observations.map((row) => row.content_hash)).toEqual([before.observations[0]?.content_hash, before.observations[0]?.content_hash]);
+  expect(after.changes).toEqual(before.changes);
 });

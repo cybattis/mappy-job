@@ -1,3 +1,6 @@
+import { franceTravailListingUrl } from "./france-travail-policy.js";
+import { mapFranceTravailDetails } from "./france-travail-details.js";
+import { collectExhaustiveFranceTravail } from "./france-travail-exhaustive.js";
 import type { CollectionEvent, CollectionRequest, ListingValues, Observation, SourceAdapter } from "./adapter.js";
 
 export const FRANCE_TRAVAIL_PARTITION = "single-bounded-partition";
@@ -8,29 +11,39 @@ export type FranceTravailPage = {
   contentRange: string | null;
   body?: unknown;
 };
-export type FranceTravailTransport = (
+export type FranceTravailSearch = {
+  range?: string;
+  minCreationDate?: string;
+  maxCreationDate?: string;
+  origineOffre?: "1" | "2";
+  codeROME?: string;
+  typeContrat?: string;
+};
+export type FranceTravailTransport = ((
   range: string, signal?: AbortSignal
-) => Promise<FranceTravailPage>;
+) => Promise<FranceTravailPage>) & {
+  search?: (parameters: FranceTravailSearch, signal?: AbortSignal) => Promise<FranceTravailPage>;
+  detail?: (id: string, signal?: AbortSignal) => Promise<FranceTravailPage>;
+  references?: (kind: "metiers" | "typesContrats", signal?: AbortSignal) => Promise<unknown>;
+};
+export type FranceTravailExhaustiveOptions = { previousIds: () => AsyncIterable<string> };
 
 const object = (value: unknown): value is Record<string, unknown> =>
   value !== null && typeof value === "object" && !Array.isArray(value);
 const text = (value: unknown, limit: number): string | null =>
   typeof value === "string" && value.length <= limit && !/[\u0000-\u001f\u007f]/.test(value)
     ? value : null;
+const multilineText = (value: unknown, limit: number): string | null =>
+  typeof value === "string" && value.length <= limit && !/[\u0000-\u0008\u000b\u000c\u000e-\u001f\u007f]/.test(value) ? value : null;
 const date = (value: unknown): string | null => {
   const candidate = text(value, 128);
   return candidate && /^\d{4}-\d\d-\d\dT\d\d:\d\d:\d\d(?:\.\d{1,9})?(?:Z|[+-]\d\d:\d\d)$/.test(candidate) &&
     Number.isFinite(Date.parse(candidate)) ? candidate : null;
 };
-const safeListingUrl = (value: unknown, id: string): string | null => {
-  const candidate = text(value, 2048);
-  if (!candidate || !/^[A-Za-z0-9]+$/.test(id)) return null;
-  return candidate === `https://candidat.francetravail.fr/offres/recherche/detail/${id}` ? candidate : null;
-};
 const coordinate = (value: unknown, limit: number): number | null =>
   typeof value === "number" && Number.isFinite(value) && Math.abs(value) <= limit ? value : null;
 
-function observation(value: unknown): Observation {
+export function franceTravailObservation(value: unknown): Observation {
   const row = object(value) ? value : {};
   const id = text(row.id, 512);
   const sourceListingId = id && id.trim() !== "" ? id : null;
@@ -46,11 +59,13 @@ function observation(value: unknown): Observation {
   const partners = Array.isArray(origin.partenaires) ? origin.partenaires : [];
   const firstPartner = object(partners[0]) ? partners[0] : {};
   const partnerName = origin.origine === "2" ? text(firstPartner.nom, 512) : null;
-  const url = safeListingUrl(contact.urlPostulation, sourceListingId);
+  const url = franceTravailListingUrl(contact.urlPostulation, sourceListingId) ?? franceTravailListingUrl(contact.courriel, sourceListingId);
+  const originalUrl = franceTravailListingUrl(origin.urlOrigine, sourceListingId) ?? url;
   const values: ListingValues = {
-    title, description: text(row.description, 32_768), employerName: text(enterprise.nom, 512),
+    details: mapFranceTravailDetails(row),
+    title, description: multilineText(row.description, 32_768), employerName: text(enterprise.nom, 512),
     publishedAt: date(row.dateCreation), updatedAt: date(row.dateActualisation), expiresAt: null,
-    originalUrl: url, applicationUrls: url ? [url] : [],
+    originalUrl, applicationUrls: url ? [url] : [],
     contractCode: text(row.typeContrat, 128),
     occupationCodes: text(row.romeCode, 128) ? [text(row.romeCode, 128)!] : [],
     workLocationMode: "unspecified",
@@ -59,8 +74,7 @@ function observation(value: unknown): Observation {
       postalCode: text(place.codePostal, 64),
       latitude: latitude !== null && longitude !== null ? latitude : null,
       longitude: latitude !== null && longitude !== null ? longitude : null,
-      precision: latitude !== null && longitude !== null ? "point" :
-        text(place.commune, 64) ? "commune" : text(place.codePostal, 64) ? "postal-ambiguous" : "unknown",
+      precision: text(place.commune, 64) ? "commune" : text(place.codePostal, 64) ? "postal-ambiguous" : "unknown",
     },
     upstreamPublisher: partnerName ? { name: partnerName, listingId: null } : null,
   };
@@ -69,9 +83,13 @@ function observation(value: unknown): Observation {
 
 export class FranceTravailAdapter implements SourceAdapter {
   readonly sourceKey = "france-travail";
-  constructor(private readonly transport: FranceTravailTransport) {}
+  constructor(private readonly transport: FranceTravailTransport, private readonly exhaustive?: FranceTravailExhaustiveOptions) {}
 
   async *collect(request: CollectionRequest): AsyncIterable<CollectionEvent> {
+    if (this.exhaustive) {
+      yield* collectExhaustiveFranceTravail(this.transport, this.exhaustive, request);
+      return;
+    }
     let observedCount = 0;
     let consistent = true;
     let total: number | null = null;
@@ -119,7 +137,7 @@ export class FranceTravailAdapter implements SourceAdapter {
       total = reportedTotal;
       for (const row of rows) {
         request.signal?.throwIfAborted();
-        const mapped = observation(row);
+        const mapped = franceTravailObservation(row);
         if (mapped.kind === "rejected") consistent = false;
         if (mapped.sourceListingId !== null) {
           if (ids.has(mapped.sourceListingId)) consistent = false;

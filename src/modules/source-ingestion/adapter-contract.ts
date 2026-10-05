@@ -12,19 +12,7 @@ export const validateCollection = (
   }
   const manifest = terminal.manifest;
   const observations = events.filter((event) => event.kind === "observation");
-  if (manifest.observedCount !== observations.length) {
-    throw new Error("Collection observation count mismatch");
-  }
-  const expected = new Set(manifest.expectedPartitions);
-  const completed = new Set(manifest.completedPartitions);
-  if (expected.size !== manifest.expectedPartitions.length ||
-      completed.size !== manifest.completedPartitions.length ||
-      [...completed].some((partition) => !expected.has(partition))) {
-    throw new Error("Collection partition evidence is invalid");
-  }
-  if (manifest.complete && (expected.size === 0 || expected.size !== completed.size)) {
-    throw new Error("Complete collection requires all expected partitions");
-  }
+  validateCollectionManifest(manifest, observations.length);
   if (manifest.complete && !options.allowUnidentifiedRejections && observations.some((event) =>
     event.observation.kind === "rejected" && event.observation.sourceListingId === null)) {
     throw new Error("Unidentified rejection prevents complete collection");
@@ -45,3 +33,29 @@ export const validateCollection = (
   }
   return manifest;
 };
+
+export function validateCollectionManifest(manifest: CollectionManifest, observedCount: number): void {
+  if (manifest.observedCount !== observedCount) {
+    throw new Error("Collection observation count mismatch");
+  }
+  const expected = new Set(manifest.expectedPartitions);
+  const completed = new Set(manifest.completedPartitions);
+  if (expected.size !== manifest.expectedPartitions.length ||
+      completed.size !== manifest.completedPartitions.length ||
+      [...completed].some((partition) => !expected.has(partition))) {
+    throw new Error("Collection partition evidence is invalid");
+  }
+  if (manifest.complete && (expected.size === 0 || expected.size !== completed.size)) {
+    throw new Error("Complete collection requires all expected partitions");
+  }
+  if (manifest.reconciliation !== undefined && (manifest.reconciliation !== "explicit-deletions" || manifest.scope !== "complete")) {
+    throw new Error("Explicit deletions require complete scope");
+  }
+  if (manifest.coverage !== undefined) {
+    const coverage = manifest.coverage;
+    if (!manifest.complete || manifest.scope !== "complete" || coverage.method !== "matching-traversals" || coverage.passes !== 2 ||
+      !Number.isSafeInteger(coverage.partitions) || coverage.partitions < 2 || coverage.partitions > 100_000_000 ||
+      !Number.isSafeInteger(coverage.records) || coverage.records < 0 || coverage.records > observedCount ||
+      !/^[0-9a-f]{64}$/.test(coverage.digest)) throw new Error("Invalid collection coverage evidence");
+  }
+}

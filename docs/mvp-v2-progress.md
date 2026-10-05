@@ -77,6 +77,45 @@ across 34 files**, and typecheck passes. This is a verified prerequisite for iss
 collection, bounded large-scale canonical staging, destination checks and a
 Source-specific owner journey.
 
+## France Travail complete synchronization (2026-10-05)
+
+Issue [25](../.scratch/france-job-map/issues/25-france-travail-complete-synchronization.md)
+is resolved. The production manual synchronization path collects two matching
+nationwide traversals, validates paginated leaves through the API's 3,150-result
+window, and partitions larger buckets. Parent identity/hash conservation and a
+sanitized traversal digest prove the observed complete view. Changing or
+unsplittable views fail closed; no atomic provider snapshot is claimed. Missing
+previous records require positive detail evidence rather than absence withdrawal.
+
+A private hash-only SQLite index and validated/redacted prepared spool replace
+the former small-source memory cap for this path. Explicit limits are 2,000,000
+records and 8 GiB per disk path, with an 8 MiB SQLite cache. Core atomically writes
+curated detail, provenance, active destination evidence, approved policy and
+collection evidence, membership/history, and checkpoint. Unchanged observations
+refresh health evidence without duplicating history. Failed diagnostics expire
+after 24 hours; committed replay receipts remain available.
+
+Runtime credentials support environment values and mounted secret files with
+bounded complete UTF-8 reads and sanitized validation. Source approval, domain and
+operation checks remain mandatory. The reversible
+[v2 default domain policy](source-registry-contracts-v2.md) permits only the
+Source-supplied official application gateway and preserves customized fields and
+approval status. The catalog renders the local official logo, update date,
+functional Source detail, license/attribution, originals and disclosures, Location
+Precision, and safe Apply links.
+
+The [runnable journey](france-travail-journey.md) synchronizes 3,201 authored
+records from a clean disposable PostGIS database through production transport,
+core ingestion, real HTTP and React DOM. It proves committed replay, unchanged
+identity/history, and exact failure isolation for collection, unresolved detail,
+destination and SQL failures. Focused adapter tests additionally cover pagination,
+quota handling, drift, fractional timestamps and malformed evidence. Full tests
+pass **701 tests across 44 files**; typecheck, build, diff checks, disposable
+Compose runtime journey and credential-exclusion journey pass. Vite retains its
+nonblocking large-chunk warning. No live full synchronization, owner database
+mutation, credential exposure, or physical-browser proof is claimed. Owner
+migration-lock work remains separate.
+
 ## Verified slice
 
 Baseline: `c5b4d9e`. This slice removes terms gates and adds regressions for missing,
@@ -263,16 +302,18 @@ cause contention near the cap, and upstream adapters own retrieval timeouts.
 - Live transport: LBA authenticated retrieval and live ingestion/staging/finalization
   wiring remain unshipped. France Travail transport passed an owner-authorized
   one-row live smoke probe; live end-to-end ingestion remains unverified.
-- Full France Travail coverage: bounded single-partition adapter cannot prove
-  exhaustive nationwide/snapshot coverage and must not claim full reconciliation.
+- France Travail live verification: complete observed nationwide coverage is now
+  verified through sanitized replay. A credentialed full live run and atomic
+  provider snapshot remain unverified; mutable views may require retry.
 - Large-export canonical merge: live staging remains evidence-only. Its resumable
   250k-row path still needs bounded/paged canonical finalization, cleanup/recovery,
-  and checkpoint/Source-wide merge wiring. The new 5,000-observation/32 MiB atomic
-  API is not large-export completion or verified live ingestion.
+  and checkpoint/Source-wide merge wiring for La bonne alternance. The France
+  Travail prepared-spool path is not completion of that export workflow.
 - Lifecycle: injected complete/incremental snapshots now cover atomic withdrawal,
   purge and stable reinstatement. Real live evidence, freshness/expiry, failed-run
   recovery, removal controls, retention cleanup, and active destination checks
-  still need end-to-end validation before safe publication.
+  still require the remaining lifecycle tickets. France Travail active checks,
+  failed-run rollback and diagnostic retention are verified in ticket 25.
 
 Runtime readiness reports prerequisites, not completion of these live features.
 Legal metadata review is deferred work, not the custom acceptance runtime gate.

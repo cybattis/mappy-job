@@ -104,7 +104,8 @@ it("links La bonne alternance service terms without trusting ingested license UR
   const listingId = await trust("one");
   const now = new Date();
   await db.updateTable("source_registry").set({ permission_status: "approved",
-    allowed_operations: "jobs API ingestion, normalization, local display, application linking" })
+    allowed_operations: "jobs API ingestion, normalization, local display, application linking",
+    permitted_domains: "labonnealternance.apprentissage.beta.gouv.fr, jobs.example.org" })
     .where("source_key", "=", "la-bonne-alternance").execute();
   await db.insertInto("source_sync_state").values({ source_key: "la-bonne-alternance", checkpoint: "one",
     revision: 1, last_complete_at: now, source_view_updated_at: now }).execute();
@@ -177,7 +178,7 @@ it("displays placeholder terms without acceptance but blocks invalid or revoked 
   await db.insertInto("source_sync_state").values({ source_key: "france-travail", checkpoint: "one",
     revision: 1, last_complete_at: now, source_view_updated_at: now }).execute();
   const listing = await db.insertInto("job_listing").values({
-    source_key: "france-travail", source_listing_id: "offline-live-test", transformation_version: "test",
+    source_key: "france-travail", source_listing_id: "Test01", transformation_version: "test",
     lifecycle: "available", suppression_reason: null, first_observed_at: now, last_observed_at: now,
     original_values: JSON.stringify({ title: "Offline contract test", employerName: "Test employer" }),
   }).returning("id").executeTakeFirstOrThrow();
@@ -186,7 +187,7 @@ it("displays placeholder terms without acceptance but blocks invalid or revoked 
   await db.insertInto("opportunity_membership").values({ job_listing_id: listing.id,
     opportunity_id: opportunity.id, joined_at: now }).execute();
   await db.insertInto("application_destination").values({ job_listing_id: listing.id,
-    url: "https://francetravail.fr/apply/test", domain: "francetravail.fr",
+    url: "https://candidat.francetravail.fr/offres/recherche/detail/Test01", domain: "candidat.francetravail.fr",
     check_status: "valid", last_checked_at: now }).execute();
   expect((await createCatalog(db).detail(opportunity.id))?.listings[0].source.termsVersion)
     .toBe("owner-confirmed-at-runtime");
@@ -197,6 +198,13 @@ it("displays placeholder terms without acceptance but blocks invalid or revoked 
   expect((await createCatalog(db).list()).items).toHaveLength(1);
   expect(await createCatalog(db, { "france-travail": "ft-test-v2" }).detail(opportunity.id)).not.toBeNull();
   const accepted = createCatalog(db, { "france-travail": "ft-test-v1" });
+  expect((await accepted.detail(opportunity.id))?.listings[0].source.key).toBe("france-travail");
+  await db.updateTable("source_registry").set({ permitted_domains: "api.francetravail.io, francetravail.fr" })
+    .where("source_key", "=", "france-travail").execute();
+  expect(await accepted.detail(opportunity.id)).toBeNull();
+  expect((await accepted.list()).items).toEqual([]);
+  await db.updateTable("source_registry").set({ permitted_domains: "api.francetravail.io, francetravail.fr, candidat.francetravail.fr" })
+    .where("source_key", "=", "france-travail").execute();
   expect((await accepted.detail(opportunity.id))?.listings[0].source.key).toBe("france-travail");
   await db.updateTable("source_registry").set({ permission_status: "revoked" })
     .where("source_key", "=", "france-travail").execute();
@@ -258,4 +266,28 @@ it("does not expose unsafe destination URLs even if a row claims a valid check",
   await db.updateTable("application_destination").set({ url: "https://evil.example/apply/one" })
     .where("job_listing_id", "=", listingId).execute();
   expect(await fixtureCatalog().detail(opportunity.opportunity_id)).toBeNull();
+});
+
+it("returns only closed curated details and approved detail disclosures", async () => {
+  await ingest();
+  const id = await trust("one");
+  const details = { territory: "france", territoryEvidence: "commune",
+    sections: [{ key: "salary", values: ["Original salary"] }], omitted: ["contacts"] };
+  await db.updateTable("job_listing").set({
+    original_values: JSON.stringify({ ...observation("one").values, details }),
+    normalized_values: JSON.stringify({ updatedAt: "2026-01-03T00:00:00.000Z" }),
+    normalization_metadata: JSON.stringify({ "details.salary": { version: "prepare-v2", status: "redacted", transformation: "contact redaction", secret: "hidden" },
+      "details.unapproved": { status: "known" }, details: { raw: "secret" } }),
+  }).where("id", "=", id).execute();
+  const catalog = fixtureCatalog();
+  const opportunityId = (await catalog.list()).items[0].id;
+  const listing = (await catalog.detail(opportunityId))!.listings[0];
+  expect(listing.details).toEqual(details);
+  expect(listing.updatedAt).toBe("2026-01-03T00:00:00.000Z");
+  expect(listing.normalizationMetadata).toEqual({ "details.salary": {
+    version: "prepare-v2", status: "redacted", transformation: "contact redaction",
+  } });
+  await db.updateTable("job_listing").set({ original_values: JSON.stringify({ ...observation("one").values,
+    details: { ...details, rawProviderContacts: "secret" } }) }).where("id", "=", id).execute();
+  expect((await catalog.detail(opportunityId))!.listings[0].details).toBeNull();
 });

@@ -9,6 +9,7 @@ export type CollectionRequest = {
 
 // Only approved Source values cross this seam, never raw response bodies.
 export type ListingValues = {
+  details?: import("./listing-details.js").ListingDetails;
   title: string;
   description: string | null;
   employerName: string | null;
@@ -51,6 +52,14 @@ export type Diagnostic = {
 export type CollectionManifest = {
   scope: "complete" | "incremental";
   complete: boolean;
+  reconciliation?: "explicit-deletions";
+  coverage?: {
+    method: "matching-traversals";
+    passes: 2;
+    partitions: number;
+    records: number;
+    digest: string;
+  };
   expectedPartitions: readonly string[];
   completedPartitions: readonly string[];
   observedCount: number;

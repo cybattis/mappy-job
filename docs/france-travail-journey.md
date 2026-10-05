@@ -1,0 +1,93 @@
+# France Travail synchronization journey
+
+Run the isolated offline journey from the repository root:
+
+```sh
+pnpm test:france-travail-journey
+```
+
+The journey requires Node.js, installed project dependencies, Docker, and the `postgis/postgis:16-3.4-alpine` image. It starts a disposable PostGIS database on a randomly selected loopback port, runs the production migrations, and destroys the database when the test finishes. It does not read the owner's `.env`, use the owner's database, or contact France Travail.
+
+The replay contains 3,201 authored records, exceeding the provider's 3,150-result offset window. It includes metropolitan Paris and Réunion. The production synchronization function runs the production OAuth and search transport against a sanitized fetch replay. The replay validates the fixed OAuth authority, fixed data API authority, requested scope, authorization header, explicit range, and disabled redirects. It returns HTTP 200, 206, and 204 responses with production-shaped content ranges. The exhaustive collector must conserve identities across its date partitions and complete two matching walks before ingestion can publish the records.
+
+The production destination checker receives a simulated public DNS result and HEAD response. The test checks the destination hostname, selected public address, official listing URL, and manual redirect policy. Synchronization itself makes the listings available and their destinations valid; the journey does not manually promote database rows.
+
+The test then starts the actual HTTP server and renders `CatalogPanel` against that server. It selects a catalog entry and checks the description, employer information, salary, experience, working time, normalized codes, publication/update/observation/check dates, Source attribution, license, local France Travail logo, and official Apply link. The Apply link opens a new tab with `noopener noreferrer`. Contact names are omitted from display.
+
+Reusing the same run key must make zero additional upstream or destination requests and leave every canonical row and receipt unchanged. A new run with identical records must preserve listing identities and hashes, opportunities, memberships, and history. Collection failure, an unresolved previous listing detail, a retryable destination failure, and a SQL trigger failure must preserve the entire canonical snapshot and checkpoint. Each failed attempt may create only its sanitized failure receipt.
+
+The test allows 180 seconds for Docker startup, migrations, repeated collection, and real SQL transactions. This is an offline integration proof, not evidence that live provider credentials, current live responses, or live destination availability work.
+
+## Collection evidence and bounds
+
+Search results are partitioned by creation time, then by origin, occupation, and
+contract when a time bucket remains overloaded. Partitions within the 3,150-result
+window use validated 150-row pages rather than discarding overloaded single-second
+buckets. Each partition must conserve its
+parent's unique identities and record hashes. Adjacent-second buckets remain
+intact during categorical partitioning so fractional timestamps are not lost.
+Two full traversals must return exactly the same identity and content hashes.
+The committed receipt retains the sanitized collection manifest, approved policy
+fingerprint, traversal count, verified partition count, record count, and a
+deterministic digest of the complete identity/content evidence.
+This proves stable observed nationwide coverage; the API supplies no documented
+atomic snapshot token. Changing or unsplittable views fail without publication.
+Absence from search never proves withdrawal. Previously committed IDs missing
+from search require the documented detail endpoint's 204 response; an available
+detail is retained, and an unknown detail result fails the run.
+
+The private SQLite proof index stores only identities, hashes, and partition
+membership. Source bodies remain transient. The first traversal streams curated
+observations to core ingestion, which validates and redacts them before writing a
+private prepared spool. No canonical transaction remains open during retrieval or
+destination checks. Both paths enforce 2,000,000-record and 8 GiB disk budgets;
+the proof index uses an 8 MiB SQLite cache. These are explicit bounds, not a claim
+of constant total process memory or a measured production synchronization time.
+The final atomic transaction includes all approved records, destination checks,
+Source evidence, and the captured UTC checkpoint. Cancellation, incomplete
+evidence, content drift, unknown identity, approval changes, and SQL failures
+cannot advance that checkpoint or partially replace the catalog.
+
+Failed run receipts contain fixed codes and counts. The application removes
+failed diagnostics older than 24 hours at startup and once per minute, and manual
+ingestion performs the same cleanup. Completed replay receipts are preserved.
+Cleanup resumes at startup after downtime. Private staging files are removed on
+success, failure, cancellation, and iterator termination; a process crash or a
+persistent filesystem error can require cleanup of private temporary files.
+
+## Runtime secrets and Source display
+
+Supply `FRANCE_TRAVAIL_CLIENT_ID` and `FRANCE_TRAVAIL_CLIENT_SECRET` in the backend
+runtime environment, or omit those variables and set
+`FRANCE_TRAVAIL_CLIENT_ID_FILE` and `FRANCE_TRAVAIL_CLIENT_SECRET_FILE` to mounted
+secret paths. Do not set both a value and a file for the same credential. Files
+must contain a complete UTF-8 secret, with at most one trailing newline. Values
+are bounded to 4,096 characters and validated without returning paths or contents
+in errors. Missing credentials permit offline startup with degraded readiness,
+but synchronization requires a complete credential pair and valid Source approval.
+Mount files only into the running container; do not copy secrets into its build
+context. For Compose, use a local override to mount files and replace the default
+value environment entries with the file environment entries.
+
+The [v2 Source policy](source-registry-contracts-v2.md) documents the exact
+application gateway and the reversible default-domain upgrade. Full functional
+detail includes description, employer, salary, qualifications, training, languages,
+licences, skills, working time, working conditions, accessibility, industry,
+positions, and publisher evidence when supplied. Contact details, external
+images, external links, and unsupported fields are explicitly omitted. Ordinary
+multiline descriptions are preserved. Unsafe embedded URLs are redacted with
+field-level transformation disclosures.
+
+The local logo is the official France Travail mark retrieved from the homepage's
+[maintained favicon asset](https://cdn.francetravail.fr/studio/logos/marque/favicon/favicon.svg).
+It contains only static SVG paths and does not fetch an ingested image URL.
+
+## Explicit live synchronization
+
+For a deliberate live run, first configure the intended database and France Travail credentials through the documented secret configuration. Apply migrations and confirm that the source registry authorizes France Travail synchronization and its required domains. Then run:
+
+```sh
+pnpm exec tsx src/server/commands/synchronize-france-travail.ts --manual --run-id owner-ft-sync-001
+```
+
+This command performs real provider requests and writes the intended database. Keep the run ID when retrying a completed run to obtain its committed receipt without repeating collection. Use a new run ID for a new synchronization. Do not put credentials in the command line or commit them. The offline journey does not execute this live command.

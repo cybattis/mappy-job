@@ -1,6 +1,8 @@
 import { sql, type Kysely } from "kysely";
 import type { DatabaseSchema } from "../../server/database.js";
+import { listingDetailsSchema, type ListingDetails } from "../source-ingestion/listing-details.js";
 import { evaluateSourcePermission } from "../source-ingestion/permission.js";
+import { franceTravailListingUrl } from "../source-ingestion/france-travail-policy.js";
 
 type Database = Kysely<DatabaseSchema>;
 const MAX_PAGE = 50;
@@ -79,7 +81,7 @@ export type CatalogListing = {
     license: { label: string; url: string } | null };
   upstreamPublisher: { name: string; listingId: string | null } | null;
   lifecycle: "available"; title: string; description: string | null; employerName: string | null;
-  publishedAt: string | null; lastObservedAt: string; destinationCheckedAt: string;
+  publishedAt: string | null; updatedAt?: string | null; details?: ListingDetails | null; lastObservedAt: string; destinationCheckedAt: string;
   transformationVersion: string; normalizationMetadata: Record<string, unknown>;
   normalized: { workLocationMode: string | null; contractCode: string | null; occupationCodes: string[] };
   location: { label: string | null; communeCode: string | null; postalCode: string | null;
@@ -131,7 +133,7 @@ export const createCatalog = (db: Database, _acceptedTermsVersions: Readonly<Rec
       .innerJoin("job_listing as j", "j.id", "m.job_listing_id")
       .innerJoin("source_registry as s", "s.source_key", "j.source_key")
       .innerJoin("source_sync_state as sync", "sync.source_key", "j.source_key")
-      .select(["j.id", "j.source_key", "j.upstream_publisher_name", "j.upstream_listing_id",
+      .select(["j.id", "j.source_key", "j.source_listing_id", "j.upstream_publisher_name", "j.upstream_listing_id",
         "j.original_values", "j.normalized_values", "j.normalization_metadata", "j.transformation_version",
         "j.published_at", "j.last_observed_at", "s.display_name", "s.attribution", "s.terms_version",
         "s.permission_status", "s.cadence", "s.retention_policy", "s.allowed_operations", "s.permitted_domains"])
@@ -152,11 +154,15 @@ export const createCatalog = (db: Database, _acceptedTermsVersions: Readonly<Rec
         .where("last_checked_at", ">=", new Date(Date.now() - FRESH_HOURS * 60 * 60 * 1000))
         .where("last_checked_at", "<=", new Date())
         .orderBy("id", "asc").execute();
-      const destination = destinations.map((entry) => ({ ...entry, safeUrl: publicDestination(entry.url, entry.domain) }))
+      const domains = row.permitted_domains.split(",").map((domain) => domain.trim());
+      const destination = destinations.filter((entry) => domains.includes(entry.domain) &&
+        (row.source_key !== "france-travail" || franceTravailListingUrl(entry.url, row.source_listing_id) !== null))
+        .map((entry) => ({ ...entry, safeUrl: publicDestination(entry.url, entry.domain) }))
         .find((entry) => entry.safeUrl !== null);
       if (!destination?.safeUrl || !destination.last_checked_at) continue;
       const original = object(row.original_values);
       const normalized = object(row.normalized_values);
+      const details = listingDetailsSchema.safeParse(original.details);
       const location = await db.selectFrom("location_claim").select(["precision", "latitude", "longitude", "original_evidence"])
         .where("job_listing_id", "=", row.id).orderBy("ordinal", "asc").executeTakeFirst();
       const evidence = object(location?.original_evidence);
@@ -165,7 +171,7 @@ export const createCatalog = (db: Database, _acceptedTermsVersions: Readonly<Rec
         .filter(([key]) => ["title", "description", "employerName", "publishedAt", "updatedAt", "expiresAt",
           "originalUrl", "applicationUrls", "contractCode", "occupationCodes", "workLocationMode",
           "location.label", "location.communeCode", "location.postalCode", "location.coordinates",
-          "location.precision", "upstreamPublisher"].includes(key))
+          "location.precision", "upstreamPublisher", ...listingDetailsSchema.shape.sections.element.shape.key.options.map((section) => `details.${section}`)].includes(key))
         .map(([key, value]) => {
           const fields = object(value);
           return [key, Object.fromEntries(["version", "status", "timezone", "code", "mapping", "transformation"]
@@ -177,6 +183,7 @@ export const createCatalog = (db: Database, _acceptedTermsVersions: Readonly<Rec
         listingId: row.upstream_listing_id } : null,
       lifecycle: "available", title: text(original.title) ?? "", description: text(original.description),
       employerName: text(original.employerName), publishedAt: timestamp(row.published_at),
+      updatedAt: text(normalized.updatedAt), details: details.success ? details.data : null,
       lastObservedAt: row.last_observed_at.toISOString(), destinationCheckedAt: destination.last_checked_at.toISOString(),
       transformationVersion: row.transformation_version, normalizationMetadata: safeMetadata,
       normalized: { workLocationMode: text(normalized.workLocationMode), contractCode: text(original.contractCode),

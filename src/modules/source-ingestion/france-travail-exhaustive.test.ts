@@ -1,0 +1,207 @@
+import { existsSync, readdirSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { describe, expect, it } from "vitest";
+import { FranceTravailAdapter, type FranceTravailTransport, type FranceTravailSearch, type FranceTravailPage } from "./france-travail-adapter.js";
+import type { CollectionEvent } from "./adapter.js";
+
+const row = (id: string, second = 0, origin = "1", codeROME = "A", typeContrat = "CDI") => ({
+  id, intitule: `Job ${id}`, dateCreation: new Date(Date.UTC(2026, 0, 1) + second * 1000).toISOString(),
+  origineOffre: { origine: origin }, romeCode: codeROME, typeContrat,
+});
+const makePage = (rows: ReturnType<typeof row>[], range = "0-149"): FranceTravailPage => {
+  const [first, end] = range.split("-").map(Number);
+  if (rows.length === 0) return {status:204,contentRange:"*/0"};
+  const resultats = rows.slice(first, Math.min(end + 1, rows.length));
+  const last = first + resultats.length - 1;
+  return {status:last === rows.length - 1 ? 200 : 206,contentRange:`offres ${first}-${last}/${rows.length}`,body:{resultats}};
+};
+function fixture(rows: ReturnType<typeof row>[], previous: string[] = [], detail: FranceTravailPage = { status: 204, contentRange: null }) {
+  const searches: FranceTravailSearch[] = [];
+  const details: string[] = [];
+  const transport: FranceTravailTransport = Object.assign(async () => makePage(rows), {
+    search: async (parameters: FranceTravailSearch) => {
+      searches.push(parameters);
+      return makePage(rows.filter(row =>
+        (!parameters.minCreationDate || Date.parse(row.dateCreation) >= Date.parse(parameters.minCreationDate)) &&
+        (!parameters.maxCreationDate || Date.parse(row.dateCreation) <= Date.parse(parameters.maxCreationDate)) &&
+        (!parameters.origineOffre || row.origineOffre.origine === parameters.origineOffre) &&
+        (!parameters.codeROME || row.romeCode === parameters.codeROME) &&
+        (!parameters.typeContrat || row.typeContrat === parameters.typeContrat)), parameters.range);
+    },
+    detail: async (id: string) => { details.push(id); return detail; },
+    references: async (kind: string) => (kind === "metiers" ? ["A", "B"] : ["CDI", "CDD"]).map(code => ({ code })),
+  });
+  const adapter = new FranceTravailAdapter(transport, { previousIds: async function* () { yield* previous; } });
+  const collect = async () => {
+    const events: CollectionEvent[] = [];
+    for await (const event of adapter.collect({ runId: "test", mode: "dry-run", checkpoint: null })) events.push(event);
+    return events;
+  };
+  return { transport, searches, details, collect, adapter };
+}
+describe("exhaustive France Travail traversal", () => {
+  it("collects more than 3150 nationwide records without offsets", async () => {
+    const input = Array.from({ length: 3201 }, (_, index) => row(`ID${index}`, index));
+    const { collect, searches } = fixture(input);
+    const events = await collect();
+    expect(events.filter(event => event.kind === "observation")).toHaveLength(input.length);
+    const terminal = events.at(-1);
+    if (terminal?.kind !== "manifest") throw new Error("EXPECTED_MANIFEST");
+    expect(terminal.manifest.coverage).toMatchObject({method:"matching-traversals",passes:2,records:3201});
+    expect(terminal.manifest.coverage!.partitions).toBeGreaterThan(2);
+    expect(terminal.manifest.coverage!.digest).toMatch(/^[0-9a-f]{64}$/);
+    expect(events.at(-1)).toMatchObject({ kind: "manifest", manifest: { scope: "complete", complete: true, reconciliation: "explicit-deletions" } });
+    expect(searches.every(parameters => parameters.minCreationDate === undefined || parameters.maxCreationDate !== undefined)).toBe(true);
+  });
+  it("emits deterministic digest without unhashed identities, independent of page order", async () => {
+    const input = Array.from({length:151},(_,index) => row(`PRIVATEID${index}`,index));
+    const first = (await fixture(input).collect()).at(-1);
+    const reversed = (await fixture([...input].reverse()).collect()).at(-1);
+    if (first?.kind !== "manifest" || reversed?.kind !== "manifest") throw new Error("EXPECTED_MANIFEST");
+    expect(first.manifest.coverage).toEqual(reversed.manifest.coverage);
+    expect(JSON.stringify(first.manifest.coverage)).not.toContain("PRIVATEID");
+  });
+  it("coverage counts and digest exclude retained and deleted previous IDs", async () => {
+    const base = (await fixture([row("CURRENT")]).collect()).at(-1);
+    const retained = (await fixture([row("CURRENT")],["OLD"],{status:200,contentRange:null,body:row("OLD")}).collect()).at(-1);
+    const deleted = (await fixture([row("CURRENT")],["OLD"]).collect()).at(-1);
+    if (base?.kind !== "manifest" || retained?.kind !== "manifest" || deleted?.kind !== "manifest") throw new Error("EXPECTED_MANIFEST");
+    expect(base.manifest.coverage).toMatchObject({passes:2,records:1,partitions:2});
+    expect(retained.manifest.coverage).toEqual(base.manifest.coverage);
+    expect(deleted.manifest.coverage).toEqual(base.manifest.coverage);
+  });
+  it("rejects oversized reference lists", async () => {
+    const {collect,transport} = fixture(Array.from({length:3151},(_,index) => row(`ID${index}`)));
+    transport.references = async () => Array.from({length:10001},(_,index) => ({code:`CODE${index}`}));
+    await expect(collect()).rejects.toThrow("FRANCE_TRAVAIL_INCOMPLETE_COLLECTION");
+  });
+  it.each([151,3150])("paginates stable same-bucket %s records", async count => {
+    const {collect,searches} = fixture(Array.from({length:count},(_,index) => row(`P${index}`)));
+    const events = await collect();
+    expect(events.filter(event => event.kind === "observation")).toHaveLength(count);
+    expect(searches.some(parameters => parameters.range)).toBe(true);
+    expect(searches.every(parameters => !parameters.origineOffre)).toBe(true);
+  });
+  it.each(["count", "duplicate", "range", "status"])("rejects cross-page %s corruption", async corruption => {
+    const input = Array.from({length:151},(_,index) => row(`P${index}`));
+    const {collect,transport} = fixture(input);
+    const search = transport.search!;
+    transport.search = async (parameters,signal) => {
+      const page = await search(parameters,signal);
+      if (!parameters.range) return page;
+      if (corruption === "count") page.contentRange = "offres 150-150/152";
+      if (corruption === "duplicate") page.body = {resultats:[input[0]]};
+      if (corruption === "range") page.contentRange = "offres 0-0/151";
+      if (corruption === "status") page.status = 206;
+      return page;
+    };
+    await expect(collect()).rejects.toThrow("FRANCE_TRAVAIL_INCOMPLETE_COLLECTION");
+  });
+  it("splits equal-second buckets by origin, ROME, then contracts", async () => {
+    const input = Array.from({ length: 12800 }, (_, index) => row(`ID${index}`, 0, index < 6400 ? "1" : "2", index % 6400 < 3200 ? "A" : "B", index % 3200 < 1600 ? "CDI" : "CDD"));
+    const { collect, searches } = fixture(input);
+    expect((await collect()).filter(event => event.kind === "observation")).toHaveLength(12800);
+    expect(searches.some(parameters => parameters.typeContrat)).toBe(true);
+  }, 20_000);
+  it("preserves overloaded fractional-second intervals through categorical splits", async () => {
+    const input = Array.from({ length: 12800 }, (_, index) => row(`F${index}`, 0.5, index < 6400 ? "1" : "2", index % 6400 < 3200 ? "A" : "B", index % 3200 < 1600 ? "CDI" : "CDD"));
+    const { collect, searches } = fixture(input);
+    expect((await collect()).filter(event => event.kind === "observation")).toHaveLength(12800);
+    expect(searches.some(parameters => parameters.typeContrat)).toBe(true);
+    expect(searches.filter(parameters => parameters.origineOffre).every(parameters => Date.parse(parameters.maxCreationDate!) - Date.parse(parameters.minCreationDate!) === 1000)).toBe(true);
+  }, 20_000);
+  it("fails closed on unsplittable overloaded fractional-second bucket", async () => {
+    await expect(fixture(Array.from({length:3151},(_,index) => row(`F${index}`,0.5))).collect()).rejects.toThrow("FRANCE_TRAVAIL_INCOMPLETE_COLLECTION");
+  });
+  it("checks cancellation after previous IDs finish before terminal manifest", async () => {
+    const { transport } = fixture([]);
+    const controller = new AbortController();
+    const adapter = new FranceTravailAdapter(transport,{previousIds:async function* () { controller.abort(); }});
+    const iterator = adapter.collect({runId:"last-abort",mode:"dry-run",checkpoint:null,signal:controller.signal})[Symbol.asyncIterator]();
+    await expect(iterator.next()).rejects.toThrow();
+  });
+  it("fails closed when reference partitions omit records", async () => {
+    const input = Array.from({ length: 3151 }, (_, index) => row(`ID${index}`, 0, "1", "UNKNOWN"));
+    await expect(fixture(input).collect()).rejects.toThrow("FRANCE_TRAVAIL_INCOMPLETE_COLLECTION");
+  });
+  it("fails closed for an unsplittable overloaded bucket", async () => {
+    await expect(fixture(Array.from({ length: 3151 }, (_, index) => row(`ID${index}`))).collect()).rejects.toThrow("FRANCE_TRAVAIL_INCOMPLETE_COLLECTION");
+  });
+  it("rechecks absent IDs and emits only documented explicit deletion", async () => {
+    const { collect, details } = fixture([row("CURRENT")], ["CURRENT", "OLD", "OLD"]);
+    expect(await collect()).toContainEqual({ kind: "observation", observation: { kind: "deleted", sourceListingId: "OLD" } });
+    expect(details).toEqual(["OLD"]);
+  });
+  it("retains still-open previous records absent from search", async () => {
+    const { collect } = fixture([row("CURRENT")], ["OLD"], { status: 200, contentRange: null, body: row("OLD") });
+    expect((await collect()).filter(event => event.kind === "observation")).toHaveLength(2);
+  });
+  it.each([404, 500])("never treats detail %s as deletion", async status => {
+    await expect(fixture([], ["OLD"], { status, contentRange: null }).collect()).rejects.toThrow();
+  });
+  it("requires date-bounded root count to match unfiltered root", async () => {
+    const { collect, transport } = fixture([row("A")]);
+    const search = transport.search!;
+    transport.search = async (parameters, signal) => parameters.minCreationDate ? makePage([]) : search(parameters, signal);
+    await expect(collect()).rejects.toThrow();
+  });
+  it("rejects count drift during final root recheck", async () => {
+    const { collect, transport } = fixture([row("A")]);
+    let roots = 0;
+    const search = transport.search!;
+    transport.search = async (parameters, signal) => !parameters.minCreationDate && ++roots > 1 ? makePage([]) : search(parameters, signal);
+    await expect(collect()).rejects.toThrow();
+  });
+  it("rejects conflicting evidence across overlapping parent and child", async () => {
+    const input = Array.from({ length: 3201 }, (_, index) => row(`ID${index}`, index));
+    const { collect, transport } = fixture(input);
+    const search = transport.search!;
+    transport.search = async (parameters, signal) => {
+      const page = await search(parameters, signal);
+      if (parameters.minCreationDate && parameters.minCreationDate !== "0001-01-01T00:00:00Z" && page.body) {
+        const body = page.body as { resultats: ReturnType<typeof row>[] };
+        body.resultats = body.resultats.map(row => ({ ...row, intitule: "changed" }));
+      }
+      return page;
+    };
+    await expect(collect()).rejects.toThrow();
+  });
+  it.each(["identity", "content"])("rejects same-count %s drift outside first page", async change => {
+    const input = Array.from({ length: 301 }, (_, index) => row(`ID${index}`, index));
+    const { collect, transport } = fixture(input);
+    let roots = 0;
+    const search = transport.search!;
+    transport.search = async (parameters, signal) => {
+      if (!parameters.minCreationDate && ++roots === 2) {
+        input[250] = { ...input[250], ...(change === "identity" ? { id: "REPLACED" } : { intitule: "changed" }) };
+      }
+      return search(parameters, signal);
+    };
+    await expect(collect()).rejects.toThrow("FRANCE_TRAVAIL_INCOMPLETE_COLLECTION");
+  });
+  it("cleans private index on early consumer return", async () => {
+    const before = new Set(readdirSync(tmpdir()).filter(name => name.startsWith("mappy-ft-")));
+    const { adapter } = fixture([row("A")]);
+    const iterator = adapter.collect({runId:"early",mode:"dry-run",checkpoint:null})[Symbol.asyncIterator]();
+    expect((await iterator.next()).value).toMatchObject({kind:"observation"});
+    const created = readdirSync(tmpdir()).filter(name => name.startsWith("mappy-ft-") && !before.has(name));
+    expect(created).toHaveLength(1);
+    await iterator.return?.();
+    expect(existsSync(join(tmpdir(),created[0]))).toBe(false);
+  });
+  it("cleans private index on cancellation", async () => {
+    const before = new Set(readdirSync(tmpdir()).filter(name => name.startsWith("mappy-ft-")));
+    const { adapter, transport } = fixture([row("A")]);
+    const controller = new AbortController();
+    const search = transport.search!;
+    transport.search = async (parameters, signal) => { controller.abort(); return search(parameters,signal); };
+    const iterator = adapter.collect({runId:"cancel",mode:"dry-run",checkpoint:null,signal:controller.signal})[Symbol.asyncIterator]();
+    await expect(iterator.next()).rejects.toThrow();
+    expect(readdirSync(tmpdir()).filter(name => name.startsWith("mappy-ft-") && !before.has(name))).toEqual([]);
+  });
+  it("fails on unidentified or malformed leaf records", async () => {
+    await expect(fixture([{ ...row("A"), id: "bad id" }]).collect()).rejects.toThrow();
+    await expect(fixture([{ ...row("A"), intitule: "" }]).collect()).rejects.toThrow();
+  });
+});

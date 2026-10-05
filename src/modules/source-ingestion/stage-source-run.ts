@@ -16,6 +16,7 @@ const checkpoint = z.iso.datetime({ offset: false }).max(64).nullable();
 const partition = z.string().regex(/^[A-Za-z0-9][A-Za-z0-9._:-]{0,127}$/);
 const manifestSchema = z.object({
   scope: z.enum(["complete", "incremental"]), complete: z.boolean(),
+  reconciliation: z.literal("explicit-deletions").optional(),
   expectedPartitions: z.array(partition).max(128),
   completedPartitions: z.array(partition).max(128),
   observedCount: z.number().int().min(0).max(MAX_OBSERVATIONS),

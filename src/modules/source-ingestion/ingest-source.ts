@@ -1,17 +1,18 @@
 import { createHash } from "node:crypto";
-import type { Kysely } from "kysely";
+import { sql, type Kysely } from "kysely";
 import { z } from "zod";
 import type { DatabaseSchema } from "../../server/database.js";
-import type { CollectionEvent, CollectionRequest, SourceAdapter } from "./adapter.js";
-import { assessCollection } from "./assess-collection.js";
-import { writeCanonicalObservations } from "./canonical-ingestion.js";
+import type { CollectionManifest, CollectionRequest, SourceAdapter } from "./adapter.js";
+import { assessCollectionEvidence } from "./assess-collection.js";
+import { listingPublication, writeCanonicalObservations } from "./canonical-ingestion.js";
 import { evaluateSourcePermission, type SourceRegistryEntry } from "./permission.js";
 import { prepareObservation, type PreparationPolicy, type PreparedObservation } from "./prepare-observation.js";
+import { validateCollectionManifest } from "./adapter-contract.js";
+import { PreparedSpool, PREPARED_RECORD_LIMIT } from "./prepared-spool.js";
+import { checkDestination, type DestinationDependencies } from "./check-destination.js";
 import { isSafeSourceListingIdentity } from "./source-listing-identity.js";
+import { pruneFailedRuns } from "./failed-runs.js";
 
-// Small-source atomic slice, not the 250k-row evidence-only staging/export path.
-const MAX_OBSERVATIONS = 5_000;
-const MAX_PREPARED_BYTES = 32 * 1024 * 1024;
 const MAX_DIAGNOSTICS = 1_024;
 const instant = z.iso.datetime({ offset: true }).max(128).refine((value) => {
   const year = new Date(value).getUTCFullYear();
@@ -29,8 +30,12 @@ const checkpointOrder = (value: string): string => {
 const partition = z.string().regex(/^[A-Za-z0-9][A-Za-z0-9._:-]{0,127}$/);
 const manifestSchema = z.object({
   scope: z.enum(["complete", "incremental"]), complete: z.boolean(),
+  reconciliation: z.literal("explicit-deletions").optional(),
+  coverage: z.object({ method: z.literal("matching-traversals"), passes: z.literal(2),
+    partitions: z.number().int().min(2).max(100_000_000), records: z.number().int().min(0).max(PREPARED_RECORD_LIMIT),
+    digest: z.string().regex(/^[0-9a-f]{64}$/), }).strict().optional(),
   expectedPartitions: z.array(partition).max(128), completedPartitions: z.array(partition).max(128),
-  observedCount: z.number().int().min(0).max(MAX_OBSERVATIONS),
+  observedCount: z.number().int().min(0).max(PREPARED_RECORD_LIMIT),
   sourceUpdatedAt: instant.nullable(), proposedCheckpoint: checkpoint,
 }).strict();
 const diagnosticSchema = z.object({
@@ -47,9 +52,9 @@ export type SourceIngestionResult = z.infer<typeof reportSchema> & {
 };
 export type SourceIngestionOptions = {
   database: Kysely<DatabaseSchema>; adapter: SourceAdapter; request: CollectionRequest;
-  policy: PreparationPolicy; baseRevision: number;
+  policy: PreparationPolicy; baseRevision: number; destinationDependencies?: DestinationDependencies;
 };
-class SourceIngestionError extends Error {}
+export class SourceIngestionError extends Error {}
 const assertActive = (request: CollectionRequest): void => {
   if (request.signal?.aborted) throw new SourceIngestionError("Source ingestion cancelled");
 };
@@ -88,6 +93,10 @@ function capturePolicy(policy: PreparationPolicy, registry: SourceRegistryEntry)
 export async function ingestSource(options: SourceIngestionOptions): Promise<SourceIngestionResult> {
   const { database, adapter, baseRevision } = options;
   const request = { ...options.request };
+  let spool: PreparedSpool | undefined;
+  let failureContext: { sourceKey: string; fingerprint: string; started: Date } | undefined;
+  const failureCounts = { fetched: 0, accepted: 0, quarantined: 0 };
+
   try {
     const sourceKey = adapter.sourceKey;
     if (!/^[a-z][a-z0-9-]{0,63}$/.test(sourceKey) ||
@@ -102,6 +111,7 @@ export async function ingestSource(options: SourceIngestionOptions): Promise<Sou
       .where("source_key", "=", sourceKey).executeTakeFirst());
     const fingerprint = approvedFingerprint(registry);
     const policy = capturePolicy(options.policy, registry);
+    if (request.mode !== "dry-run") await pruneFailedRuns(database);
     const previous = await database.selectFrom("ingestion_run").selectAll()
       .where("source_key", "=", sourceKey).where("run_key", "=", request.runId).executeTakeFirst();
     if (previous) {
@@ -120,18 +130,20 @@ export async function ingestSource(options: SourceIngestionOptions): Promise<Sou
     assertActive(request);
 
     // No open transaction, registry lock or persisted payload during upstream retrieval.
-    const observations: PreparedObservation[] = [];
-    const collected: CollectionEvent[] = [];
+    if (request.mode !== "dry-run") failureContext = { sourceKey, fingerprint, started };
+    spool = await PreparedSpool.create();
+    const observations = spool;
+    let manifest: CollectionManifest | undefined;
+    const deleted: string[] = [];
+    let fetched = 0, accepted = 0, quarantined = 0, unidentifiedRejections = 0;
     const identities = new Set<string>();
     const diagnosticCounts = new Map<string, number>();
-    let bytes = 0;
     let diagnostics = 0;
     let terminal = false;
     for await (const event of adapter.collect({ ...request })) {
       assertActive(request);
       if (!event || typeof event !== "object" || terminal) throw new SourceIngestionError("Invalid source collection events");
       if (event.kind === "observation") {
-        if (observations.length >= MAX_OBSERVATIONS) throw new SourceIngestionError("Source ingestion observation limit exceeded");
         // Never persist URL-like or query-bearing IDs, including on rejected records.
         const rawId = event.observation?.sourceListingId;
         if (rawId !== null && rawId !== undefined && !isSafeSourceListingIdentity(sourceKey, rawId)) throw new SourceIngestionError("Invalid source observation identity");
@@ -140,31 +152,43 @@ export async function ingestSource(options: SourceIngestionOptions): Promise<Sou
           if (identities.has(prepared.sourceListingId)) throw new SourceIngestionError("Duplicate source observation identity");
           identities.add(prepared.sourceListingId);
         }
-        bytes += Buffer.byteLength(JSON.stringify(prepared));
-        if (bytes > MAX_PREPARED_BYTES) throw new SourceIngestionError("Source ingestion prepared byte limit exceeded");
-        observations.push(prepared);
-        collected.push({ kind: "observation", observation: prepared.kind === "listing"
-          ? { kind: "listing", sourceListingId: prepared.sourceListingId, values: prepared.originals } : prepared });
+        if (prepared.kind === "listing" && options.destinationDependencies && prepared.safety.status === "pending-active-checks") {
+          const checks = [];
+          for (const destination of prepared.destinations.applications) {
+            assertActive(request);
+            const rule = policy.applicationUrlRules?.find((candidate) => candidate.hostname === destination.hostname);
+            if (!rule) throw new SourceIngestionError("Source ingestion denied: invalid URL policy");
+            const result = await checkDestination(destination.url, rule, options.destinationDependencies);
+            if (result.status === "retry") throw new SourceIngestionError("Source destination check failed");
+            checks.push({ url: destination.url, result, checkedAt: new Date().toISOString() });
+          }
+          prepared.destinationChecks = checks;
+        }
+        await observations.append(prepared);
+        fetched++; failureCounts.fetched++;
+        if (prepared.kind === "listing") { accepted++; failureCounts.accepted++; }
+        if (prepared.kind === "rejected") { quarantined++; failureCounts.quarantined++; if (prepared.sourceListingId === null) unidentifiedRejections++; }
+        if (prepared.kind === "deleted") deleted.push(prepared.sourceListingId);
       } else if (event.kind === "diagnostic") {
         if (++diagnostics > MAX_DIAGNOSTICS) throw new SourceIngestionError("Source ingestion diagnostic limit exceeded");
         const parsed = diagnosticSchema.safeParse(event.diagnostic);
         if (!parsed.success) throw new SourceIngestionError("Invalid source diagnostic");
         diagnosticCounts.set(parsed.data.code, (diagnosticCounts.get(parsed.data.code) ?? 0) + 1);
-        collected.push({ kind: "diagnostic", diagnostic: parsed.data });
       } else if (event.kind === "manifest") {
         const parsed = manifestSchema.safeParse(event.manifest);
         if (!parsed.success) throw new SourceIngestionError("Invalid source manifest");
-        collected.push({ kind: "manifest", manifest: parsed.data });
+        manifest = parsed.data;
         terminal = true;
       } else throw new SourceIngestionError("Invalid source collection event");
     }
     assertActive(request);
-    const assessment = assessCollection(collected, { mode: request.mode });
-    const last = collected.at(-1);
-    if (last?.kind !== "manifest") throw new SourceIngestionError("Invalid source manifest");
-    const manifest = last.manifest;
-    const counts = { fetched: observations.length, accepted: observations.filter((row) => row.kind === "listing").length,
-      quarantined: observations.filter((row) => row.kind === "rejected").length, updated: 0, withdrawn: 0 };
+    if (!manifest) throw new SourceIngestionError("Invalid source manifest");
+    try { validateCollectionManifest(manifest, fetched); }
+    catch { throw new SourceIngestionError("Invalid source manifest"); }
+    const evidence = { seenSourceListingIds: [...identities], deletedSourceListingIds: deleted,
+      unidentifiedRejections, duplicateObservations: 0 };
+    const assessment = assessCollectionEvidence(manifest, evidence, { mode: request.mode });
+    const counts = { fetched, accepted, quarantined, updated: 0, withdrawn: 0 };
     const complete = assessment.complete && counts.quarantined === 0 && !diagnosticCounts.has("retrieval-failed");
     if (complete && currentCheckpoint !== null && manifest.proposedCheckpoint !== null &&
       checkpointOrder(manifest.proposedCheckpoint) < checkpointOrder(currentCheckpoint)) {
@@ -186,20 +210,21 @@ export async function ingestSource(options: SourceIngestionOptions): Promise<Sou
       assertActive(request);
       if (request.mode === "dry-run") {
         if (complete) {
-          for (const row of observations) {
+          for await (const row of observations.rows()) {
             if (row.kind !== "listing") continue;
             const existing = await tx.selectFrom("job_listing").select(["content_hash", "lifecycle", "suppression_reason"])
               .where("source_key", "=", sourceKey).where("source_listing_id", "=", row.sourceListingId).executeTakeFirst();
-            const reason = row.safety.status === "suppression-needed" ? row.safety.code : "destination-unchecked";
-            if (!existing || existing.content_hash !== row.contentHash || existing.lifecycle !== "suppressed" || existing.suppression_reason !== reason) counts.updated++;
+            const publication = listingPublication(row);
+            if (!existing || existing.content_hash !== row.contentHash || existing.lifecycle !== publication.lifecycle ||
+              existing.suppression_reason !== publication.suppressionReason) counts.updated++;
           }
-          const proposed = assessCollection(collected, { mode: "manual" });
+          const proposed = assessCollectionEvidence(manifest, evidence, { mode: "manual" });
           const deleted = proposed.deletedSourceListingIds;
           const seen = proposed.seenSourceListingIds;
           const count = await tx.selectFrom("job_listing").select((eb) => eb.fn.countAll<string>().as("count"))
             .where("source_key", "=", sourceKey).where("lifecycle", "!=", "withdrawn").where((eb) => eb.or([
-              deleted.length ? eb("source_listing_id", "in", deleted) : eb.val(false),
-              proposed.absenceWithdrawalEligible ? seen.length ? eb("source_listing_id", "not in", seen) : eb.val(true) : eb.val(false),
+              deleted.length ? sql<boolean>`source_listing_id = ANY(${deleted}::text[])` : eb.val(false),
+              proposed.absenceWithdrawalEligible ? seen.length ? sql<boolean>`NOT (source_listing_id = ANY(${seen}::text[]))` : eb.val(true) : eb.val(false),
             ])).executeTakeFirstOrThrow();
           counts.withdrawn = Number(count.count);
         }
@@ -210,6 +235,7 @@ export async function ingestSource(options: SourceIngestionOptions): Promise<Sou
       const nextRevision = currentRevision + (complete ? 1 : 0);
       if (!Number.isSafeInteger(nextRevision) || nextRevision > 2_147_483_647) throw new SourceIngestionError("Source revision limit exceeded");
       const receipt = () => JSON.stringify({ code: complete ? "complete" : counts.quarantined > 0 ? "rejected-evidence" : "incomplete-evidence",
+        ...(complete ? { collection: manifest } : {}), approval: { status: "approved", fingerprint },
         sourceReport: { counts, checkpoint: nextCheckpoint, revision: nextRevision } });
       const run = await tx.insertInto("ingestion_run").values({ source_key: sourceKey, run_key: request.runId,
         mode: request.mode, status: complete ? "completed" : "incomplete", base_checkpoint: request.checkpoint,
@@ -218,7 +244,7 @@ export async function ingestSource(options: SourceIngestionOptions): Promise<Sou
         fetched_count: counts.fetched, accepted_count: counts.accepted, quarantined_count: counts.quarantined,
         started_at: started, completed_at: new Date() }).returning("id").executeTakeFirstOrThrow();
       if (complete) {
-        Object.assign(counts, await writeCanonicalObservations(tx, { sourceKey, observations, assessment,
+        Object.assign(counts, await writeCanonicalObservations(tx, { sourceKey, observations: observations.rows(), assessment,
           runId: run.id, started, assertActive: () => assertActive(request) }));
         const advanced = await tx.insertInto("source_sync_state").values({ source_key: sourceKey, checkpoint: nextCheckpoint, revision: nextRevision,
           last_complete_at: manifest.scope === "complete" ? started : currentState?.last_complete_at ?? null,
@@ -238,11 +264,38 @@ export async function ingestSource(options: SourceIngestionOptions): Promise<Sou
         checkpoint: nextCheckpoint, revision: nextRevision, counts };
     });
   } catch (error: unknown) {
-    assertActive(request);
-    if (error instanceof SourceIngestionError) throw error;
     const databaseError = z.object({ code: z.string() }).safeParse(error);
-    if (databaseError.success && databaseError.data.code === "55P03") throw new SourceIngestionError("Source busy");
+    const cancelled = request.signal?.aborted === true;
+    const busy = databaseError.success && databaseError.data.code === "55P03";
+    const limit = error instanceof Error && /^Source ingestion (observation|prepared byte) limit exceeded$/.test(error.message);
+    const runtimeFailure = !(error instanceof SourceIngestionError) || error.message === "Source destination check failed";
+    if (failureContext && !busy && (cancelled || limit || runtimeFailure)) {
+      // Separate transaction runs only after canonical rollback. Never overwrite a winning receipt.
+      const context = failureContext;
+      const code = cancelled ? "cancelled" : limit ? "prepared-limit" : "ingestion-failed";
+      try {
+        await database.transaction().execute(async (tx) => {
+          const current = await tx.selectFrom("source_registry").selectAll()
+            .where("source_key", "=", context.sourceKey).forUpdate().noWait().executeTakeFirst();
+          if (!current || evaluateSourcePermission(current) !== "permitted" || approvedFingerprint(current) !== context.fingerprint) return;
+          await tx.insertInto("ingestion_run").values({ source_key: context.sourceKey, run_key: request.runId,
+            mode: request.mode, status: "failed", base_checkpoint: request.checkpoint, proposed_checkpoint: null,
+            base_revision: baseRevision, manifest: JSON.stringify({ code }),
+            diagnostics: JSON.stringify([{ code, count: 1 }]), fetched_count: failureCounts.fetched,
+            accepted_count: failureCounts.accepted, quarantined_count: failureCounts.quarantined,
+            started_at: context.started, completed_at: new Date(),
+          }).onConflict((conflict) => conflict.columns(["source_key", "run_key"]).doNothing()).execute();
+        });
+      } catch { console.warn("Source ingestion failure receipt unavailable"); }
+    }
+    if (cancelled) throw new SourceIngestionError("Source ingestion cancelled");
+    if (error instanceof SourceIngestionError) throw error;
+    if (busy) throw new SourceIngestionError("Source busy");
     // No provider/parser/driver message or cancellation reason crosses this boundary.
+    if (limit) throw new SourceIngestionError((error as Error).message);
     throw new SourceIngestionError("Source ingestion failed");
+  } finally {
+    try { await spool?.dispose(); }
+    catch { console.warn("Source ingestion prepared cleanup failed"); }
   }
 }

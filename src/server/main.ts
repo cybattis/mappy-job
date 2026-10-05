@@ -6,10 +6,20 @@ import { createCatalog } from "../modules/catalog/read-catalog.js";
 import { createFixturePreview } from "../modules/catalog/read-fixture-preview.js";
 import { checkReadiness } from "../modules/local-operations/readiness.js";
 import { buildLiveReadinessDependencies } from "../modules/local-operations/create-readiness-provider.js";
+import { pruneFailedRuns } from "../modules/source-ingestion/failed-runs.js";
 
 export const startApp = async () => {
   const config = loadConfig();
   const db = createDatabase(config.DATABASE_URL);
+  let maintenance: Promise<void> | undefined;
+  const pruneFailures = () => {
+    if (!maintenance) maintenance = pruneFailedRuns(db)
+      .catch(() => { console.warn("Source failure diagnostic cleanup unavailable"); })
+      .finally(() => { maintenance = undefined; });
+  };
+  pruneFailures();
+  const maintenanceTimer = setInterval(pruneFailures, 60_000);
+  maintenanceTimer.unref();
 
   const dependencies = buildLiveReadinessDependencies({ config, db });
   const readinessProvider = () => checkReadiness(dependencies);
@@ -27,6 +37,8 @@ export const startApp = async () => {
   }), createFixturePreview(db));
 
   const close = async () => {
+    clearInterval(maintenanceTimer);
+    await maintenance;
     await app.close();
     await db.destroy();
   };

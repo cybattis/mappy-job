@@ -1,0 +1,159 @@
+import { mkdtemp, rm, writeFile } from "node:fs/promises";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { sql } from "kysely";
+import { afterAll, beforeAll, beforeEach, expect, it, vi } from "vitest";
+import { synchronizeFranceTravail } from "./synchronize-france-travail.js";
+import { createDatabase } from "../../server/database.js";
+import { runMigrations } from "../../server/commands/migrate.js";
+import { startIsolatedPostgis, type IsolatedDatabase } from "../../test/postgis-harness.js";
+import { createFranceTravailReplay } from "../../test/france-travail-replay.js";
+import { createCatalog } from "../catalog/read-catalog.js";
+
+let isolated: IsolatedDatabase;
+let database: ReturnType<typeof createDatabase>;
+let directory: string;
+let seeded: Awaited<ReturnType<typeof registry>>;
+const registry = () => database.selectFrom("source_registry").selectAll().where("source_key", "=", "france-travail").executeTakeFirstOrThrow();
+const destinations = { resolve: async () => ["93.184.216.34"], head: async () => ({ status: 200 }) };
+const snapshot = async () => ({
+  listings: await database.selectFrom("job_listing").selectAll().orderBy("id").execute(),
+  destinations: await database.selectFrom("application_destination").selectAll().orderBy("id").execute(),
+  memberships: await database.selectFrom("opportunity_membership").selectAll().orderBy("job_listing_id").execute(),
+  opportunities: await database.selectFrom("employment_opportunity").selectAll().orderBy("id").execute(),
+  history: await database.selectFrom("change_log").selectAll().orderBy("id").execute(),
+  state: await database.selectFrom("source_sync_state").selectAll().orderBy("source_key").execute(),
+});
+const run = (replay: ReturnType<typeof createFranceTravailReplay>, runId = "security-run", env: NodeJS.ProcessEnv = replay.env, fetch = replay.fetch) =>
+  synchronizeFranceTravail({ database, runId, env, fetch, destinationDependencies: destinations });
+
+beforeAll(async () => {
+  isolated = await startIsolatedPostgis();
+  database = createDatabase(isolated.connectionString);
+  directory = await mkdtemp(join(tmpdir(), "ft-security-"));
+  await runMigrations(isolated.connectionString, directory, { create: isolated.createBackup, verify: isolated.verifyBackup });
+  seeded = await registry();
+}, 60_000);
+beforeEach(async () => {
+  await sql`truncate job_listing, employment_opportunity, ingestion_run, source_sync_state cascade`.execute(database);
+  await database.deleteFrom("source_registry").where("source_key", "=", "france-travail").execute();
+  await database.insertInto("source_registry").values(seeded).execute();
+});
+afterAll(async () => {
+  await database?.destroy(); await isolated?.stop();
+  if (directory) await rm(directory, { recursive: true, force: true });
+});
+
+it("denies missing, paused, revoked and malformed registry policy before network or secret-file access", async () => {
+  const replay = createFranceTravailReplay(1);
+  const env = { FRANCE_TRAVAIL_CLIENT_ID_FILE: "/missing/private-id", FRANCE_TRAVAIL_CLIENT_SECRET_FILE: "/missing/private-secret" };
+  const variants = [null, { permission_status: "paused" }, { permission_status: "revoked" }, { display_name: " " },
+    { permitted_domains: "not-a-domain" }, { permitted_domains: "candidat.francetravail.fr" }, { allowed_operations: "browse only" }];
+  for (const variant of variants) {
+    await database.deleteFrom("source_registry").where("source_key", "=", "france-travail").execute();
+    if (variant !== null) await database.insertInto("source_registry").values({ ...seeded, ...variant }).execute();
+    await expect(run(replay, "approval-denied", env)).rejects.toThrow("FRANCE_TRAVAIL_SYNCHRONIZATION_DENIED");
+    expect(replay.calls).toEqual([]);
+    expect(await database.selectFrom("ingestion_run").selectAll().execute()).toEqual([]);
+  }
+});
+
+it("denies missing and invalid credentials before network", async () => {
+  const replay = createFranceTravailReplay(1);
+  for (const env of [{}, { FRANCE_TRAVAIL_CLIENT_ID: "only-id" },
+    { FRANCE_TRAVAIL_CLIENT_ID: "bad\nvalue", FRANCE_TRAVAIL_CLIENT_SECRET: "synthetic-secret" },
+    { ...replay.env, FRANCE_TRAVAIL_CLIENT_SECRET_FILE: "/missing/private-secret" }]) {
+    await expect(run(replay, "credentials-denied", env)).rejects.toThrow(/FRANCE_TRAVAIL_CREDENTIALS_(REQUIRED|INVALID)/);
+    expect(replay.calls).toEqual([]);
+  }
+});
+
+it("denies an unapproved application domain before network", async () => {
+  const replay = createFranceTravailReplay(1);
+  await database.updateTable("source_registry").set({ permitted_domains: "api.francetravail.io" }).where("source_key", "=", "france-travail").execute();
+  await expect(run(replay)).rejects.toThrow("invalid URL policy");
+  expect(replay.calls).toEqual([]);
+});
+
+it("rechecks data-domain approval between token acquisition and search", async () => {
+  const replay = createFranceTravailReplay(1);
+  const before = await snapshot();
+  const fetch: typeof globalThis.fetch = async (input, init) => {
+    const response = await replay.fetch(input, init);
+    if (String(input).includes("/oauth2/")) await database.updateTable("source_registry")
+      .set({ permitted_domains: "candidat.francetravail.fr" }).where("source_key", "=", "france-travail").execute();
+    return response;
+  };
+  await expect(run(replay, "data-revoked", replay.env, fetch)).rejects.toThrow("Source ingestion failed");
+  expect(replay.calls).toHaveLength(1);
+  expect(await snapshot()).toEqual(before);
+});
+
+it("blocks canonical commit when application permission changes during collection", async () => {
+  const replay = createFranceTravailReplay(1);
+  await run(replay, "initial");
+  const before = await snapshot();
+  const oldCatalog = await createCatalog(database).list();
+  let changed = false;
+  const fetch: typeof globalThis.fetch = async (input, init) => {
+    const response = await replay.fetch(input, init);
+    if (!changed && String(input).includes("/offres/search")) {
+      changed = true;
+      await database.updateTable("source_registry").set({ permitted_domains: "api.francetravail.io" })
+        .where("source_key", "=", "france-travail").execute();
+    }
+    return response;
+  };
+  await expect(run(replay, "application-revoked", replay.env, fetch)).rejects.toThrow("Source approval metadata changed");
+  expect(await snapshot()).toEqual(before);
+  // Restore authorization only to compare publication state independently of visibility policy.
+  await database.updateTable("source_registry").set(seeded).where("source_key", "=", "france-travail").execute();
+  expect(await createCatalog(database).list()).toEqual(oldCatalog);
+});
+
+it("rejects unknown identities and missing required titles without canonical mutation", async () => {
+  const replay = createFranceTravailReplay(1);
+  await run(replay, "initial");
+  const before = await snapshot();
+  replay.records[0].id = "";
+  await expect(run(replay, "invalid-id")).rejects.toThrow("Source ingestion failed");
+  expect(await snapshot()).toEqual(before);
+  replay.records[0].id = "J00000"; replay.records[0].intitule = "";
+  await expect(run(replay, "missing-title")).rejects.toThrow("Source ingestion failed");
+  expect(await snapshot()).toEqual(before);
+  const failures = await database.selectFrom("ingestion_run").selectAll().where("status", "=", "failed").execute();
+  expect(failures).toHaveLength(2);
+  expect(failures.every(row => JSON.stringify(row.manifest) === JSON.stringify({ code: "ingestion-failed" }))).toBe(true);
+});
+
+it("uses environment credentials without exposing them in committed receipts", async () => {
+  const replay = createFranceTravailReplay(1);
+  const report = await run(replay);
+  expect(report.complete).toBe(true);
+  const receipts = await database.selectFrom("ingestion_run").selectAll().execute();
+  for (const value of [JSON.stringify(report), JSON.stringify(receipts)]) {
+    expect(value).not.toContain("replay-secret"); expect(value).not.toContain("replay-client"); expect(value).not.toContain("replay-token");
+  }
+});
+
+it("uses mounted credential files through production OAuth without exposing paths or values", async () => {
+  const replay = createFranceTravailReplay(1);
+  const id = join(directory, "synthetic-client-id"); const secret = join(directory, "synthetic-client-secret");
+  await writeFile(id, "replay-client\n"); await writeFile(secret, "replay-secret\n");
+  const report = await run(replay, "mounted", { FRANCE_TRAVAIL_CLIENT_ID_FILE: id,
+    FRANCE_TRAVAIL_CLIENT_SECRET_FILE: secret });
+  expect(report.complete).toBe(true);
+  const receipts = await database.selectFrom("ingestion_run").selectAll().execute();
+  for (const forbidden of [id, secret, "replay-secret", "replay-client", "replay-token"]) {
+    expect(JSON.stringify(report)).not.toContain(forbidden); expect(JSON.stringify(receipts)).not.toContain(forbidden);
+  }
+});
+
+it("sanitizes pre-ingestion driver failures at the public synchronization boundary", async () => {
+  const replay = createFranceTravailReplay(1);
+  const failure = vi.spyOn(database, "selectFrom").mockImplementation(() => { throw new Error("private-driver-secret-and-host"); });
+  try {
+    await expect(run(replay)).rejects.toThrow("FRANCE_TRAVAIL_SYNCHRONIZATION_FAILED");
+    expect(replay.calls).toEqual([]);
+  } finally { failure.mockRestore(); }
+});
