@@ -1,4 +1,5 @@
 import { z } from "zod";
+import { readFranceTravailCredentials } from "../modules/source-ingestion/france-travail-credentials.js";
 
 const environmentSchema = z.object({
   APP_HOST: z.string().min(1).default("127.0.0.1"),
@@ -14,5 +15,11 @@ const environmentSchema = z.object({
 
 export type AppConfig = z.infer<typeof environmentSchema>;
 
-export const loadConfig = (environment: NodeJS.ProcessEnv = process.env): AppConfig =>
-  environmentSchema.parse(environment);
+export const loadConfig = (environment: NodeJS.ProcessEnv = process.env): AppConfig => {
+  try {
+    const credentials = readFranceTravailCredentials(environment);
+    return environmentSchema.parse({ ...environment,
+      FRANCE_TRAVAIL_CLIENT_ID: credentials.clientId || undefined,
+      FRANCE_TRAVAIL_CLIENT_SECRET: credentials.clientSecret || undefined });
+  } catch { throw new Error("Invalid application configuration"); }
+};
