@@ -1,7 +1,7 @@
 import { franceTravailListingUrl } from "./france-travail-policy.js";
 import { mapFranceTravailDetails } from "./france-travail-details.js";
 import { collectExhaustiveFranceTravail } from "./france-travail-exhaustive.js";
-import type { CollectionEvent, CollectionRequest, ListingValues, Observation, SourceAdapter } from "./adapter.js";
+import type { CollectionEvent, CollectionRequest, Diagnostic, ListingValues, Observation, SourceAdapter } from "./adapter.js";
 
 export const FRANCE_TRAVAIL_PARTITION = "single-bounded-partition";
 
@@ -22,11 +22,12 @@ export type FranceTravailSearch = {
 export type FranceTravailTransport = ((
   range: string, signal?: AbortSignal
 ) => Promise<FranceTravailPage>) & {
+  drainDiagnostics?: () => Diagnostic[];
   search?: (parameters: FranceTravailSearch, signal?: AbortSignal) => Promise<FranceTravailPage>;
   detail?: (id: string, signal?: AbortSignal) => Promise<FranceTravailPage>;
   references?: (kind: "metiers" | "typesContrats", signal?: AbortSignal) => Promise<unknown>;
 };
-export type FranceTravailExhaustiveOptions = { previousIds: () => AsyncIterable<string> };
+export type FranceTravailExhaustiveOptions = { previousIds: () => AsyncIterable<string>; scope?: "complete" | "incremental" };
 
 const object = (value: unknown): value is Record<string, unknown> =>
   value !== null && typeof value === "object" && !Array.isArray(value);
@@ -86,6 +87,19 @@ export class FranceTravailAdapter implements SourceAdapter {
   constructor(private readonly transport: FranceTravailTransport, private readonly exhaustive?: FranceTravailExhaustiveOptions) {}
 
   async *collect(request: CollectionRequest): AsyncIterable<CollectionEvent> {
+    const drain = (): CollectionEvent[] => (this.transport.drainDiagnostics?.() ?? []).map(diagnostic => ({ kind: "diagnostic", diagnostic }));
+    try {
+      for await (const event of this.collectEvents(request)) {
+        yield* drain();
+        yield event;
+      }
+    } catch (error) {
+      yield* drain();
+      throw error;
+    }
+    yield* drain();
+  }
+  private async *collectEvents(request: CollectionRequest): AsyncIterable<CollectionEvent> {
     if (this.exhaustive) {
       yield* collectExhaustiveFranceTravail(this.transport, this.exhaustive, request);
       return;

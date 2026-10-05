@@ -47,6 +47,7 @@ export type Diagnostic = {
   code: "retry" | "rate-limit" | "retrieval-failed";
   attempt: number;
   retryAfterSeconds?: number;
+  retryAfterUnsupported?: true;
 };
 
 export type CollectionManifest = {

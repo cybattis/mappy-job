@@ -151,9 +151,19 @@ it("uses mounted credential files through production OAuth without exposing path
 
 it("sanitizes pre-ingestion driver failures at the public synchronization boundary", async () => {
   const replay = createFranceTravailReplay(1);
-  const failure = vi.spyOn(database, "selectFrom").mockImplementation(() => { throw new Error("private-driver-secret-and-host"); });
+  const failure = vi.spyOn(database, "connection").mockImplementation(() => { throw new Error("private-driver-secret-and-host"); });
   try {
     await expect(run(replay)).rejects.toThrow("FRANCE_TRAVAIL_SYNCHRONIZATION_FAILED");
     expect(replay.calls).toEqual([]);
   } finally { failure.mockRestore(); }
+});
+
+it("rejects committed run-key reuse with a different collection scope without retrieval or mutation", async () => {
+  const replay = createFranceTravailReplay(1);
+  await run(replay);
+  const before = await snapshot(); const calls = replay.calls.length;
+  await expect(synchronizeFranceTravail({ database, runId: "security-run", scope: "incremental", env: replay.env,
+    fetch: replay.fetch, destinationDependencies: destinations })).rejects.toThrow("Conflicting source run reuse");
+  expect(replay.calls).toHaveLength(calls);
+  expect(await snapshot()).toEqual(before);
 });

@@ -1,0 +1,91 @@
+import { mkdtemp, rm } from "node:fs/promises";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { sql } from "kysely";
+import { beforeAll, afterAll, beforeEach, expect, it } from "vitest";
+import { createDatabase } from "../../server/database.js";
+import { runMigrations } from "../../server/commands/migrate.js";
+import { startIsolatedPostgis } from "../../test/postgis-harness.js";
+import { createFranceTravailReplay } from "../../test/france-travail-replay.js";
+import { synchronizeFranceTravail } from "./synchronize-france-travail.js";
+import { refreshFranceTravailLifecycle } from "./listing-lifecycle.js";
+
+let isolated: Awaited<ReturnType<typeof startIsolatedPostgis>>;
+let database: ReturnType<typeof createDatabase>;
+let directory: string;
+let replay: ReturnType<typeof createFranceTravailReplay>;
+const synchronize = (runId: string, scope: "complete" | "incremental" = "complete") => synchronizeFranceTravail({
+  database, runId, scope, env: replay.env, fetch: replay.fetch,
+  destinationDependencies: { resolve: async () => ["93.184.216.34"], head: async () => ({ status: 200 }) },
+});
+const listings = () => database.selectFrom("job_listing").selectAll().orderBy("source_listing_id").execute();
+beforeAll(async () => {
+  isolated = await startIsolatedPostgis(); database = createDatabase(isolated.connectionString);
+  directory = await mkdtemp(join(tmpdir(), "ft-lifecycle-"));
+  await runMigrations(isolated.connectionString, directory, { create: isolated.createBackup, verify: isolated.verifyBackup });
+}, 60_000);
+afterAll(async () => { await database?.destroy(); await isolated?.stop(); if (directory) await rm(directory, { recursive: true, force: true }); });
+beforeEach(async () => {
+  await sql`truncate source_sync_state, ingestion_run, job_listing, employment_opportunity cascade`.execute(database);
+  replay = createFranceTravailReplay(3); await synchronize("initial");
+});
+
+it("stores Stale at the missed complete deadline; incremental evidence cannot restore it or refresh full freshness", async () => {
+  const deadline = new Date(Date.now() - 25 * 3_600_000);
+  await database.updateTable("source_sync_state").set({ last_complete_at: deadline }).where("source_key", "=", "france-travail").execute();
+  expect(await refreshFranceTravailLifecycle(database)).toEqual({ stale: 3, withdrawn: 0 });
+  expect((await listings()).every((row) => row.lifecycle === "stale")).toBe(true);
+  replay.records[0].dateActualisation = new Date().toISOString();
+  replay.records[0].intitule = "Updated during degraded freshness";
+  await synchronize("incremental", "incremental");
+  expect((await listings())[0].lifecycle).toBe("stale");
+  expect((await database.selectFrom("source_sync_state").selectAll().execute())[0].last_complete_at).toEqual(deadline);
+  await database.updateTable("job_listing").set({ lifecycle: "suppressed", suppression_reason: "privacy-owner-hold" })
+    .where("source_listing_id", "=", replay.records[1].id).execute();
+  await synchronize("recovery");
+  expect((await listings()).map((row) => [row.lifecycle, row.suppression_reason]))
+    .toEqual([["available", null], ["suppressed", "privacy-owner-hold"], ["available", null]]);
+});
+
+it("expiry purges body and public children immediately and retains only stable tombstone evidence", async () => {
+  const initial = (await listings())[0];
+  await database.updateTable("job_listing").set({ expires_at: new Date(Date.now() - 1_000) }).where("id", "=", initial.id).execute();
+  expect(await refreshFranceTravailLifecycle(database)).toEqual({ stale: 0, withdrawn: 1 });
+  const tombstone = (await listings())[0];
+  expect(tombstone).toMatchObject({ id: initial.id, source_listing_id: initial.source_listing_id, lifecycle: "withdrawn",
+    original_values: null, normalized_values: null, normalization_metadata: {}, content_hash: null, published_at: null, expires_at: null });
+  expect(tombstone.purge_after!.getTime() - tombstone.withdrawn_at!.getTime()).toBe(90 * 86_400_000);
+  expect(await database.selectFrom("application_destination").selectAll().where("job_listing_id", "=", initial.id).execute()).toEqual([]);
+  expect(await database.selectFrom("location_claim").selectAll().where("job_listing_id", "=", initial.id).execute()).toEqual([]);
+  const opportunity = await database.selectFrom("employment_opportunity")
+    .innerJoin("opportunity_membership", "opportunity_membership.opportunity_id", "employment_opportunity.id")
+    .select("earliest_published_at").where("job_listing_id", "=", initial.id).executeTakeFirstOrThrow();
+  expect(opportunity.earliest_published_at).toBeNull();
+  const history = await database.selectFrom("change_log").selectAll().where("job_listing_id", "=", initial.id).execute();
+  expect(history.filter((row) => row.action === "listing-withdrawn")).toHaveLength(1);
+  expect(await refreshFranceTravailLifecycle(database)).toEqual({ stale: 0, withdrawn: 0 });
+  expect(await database.selectFrom("change_log").selectAll().where("job_listing_id", "=", initial.id).execute()).toEqual(history);
+});
+
+it("only positive complete deletion proof purges absence; reappearance retains membership and explicit suppression", async () => {
+  const initial = (await listings())[0];
+  const membership = await database.selectFrom("opportunity_membership").selectAll().where("job_listing_id", "=", initial.id).executeTakeFirstOrThrow();
+  const removed = replay.records.shift()!;
+  await synchronize("absence-incremental", "incremental");
+  expect((await listings())[0].lifecycle).toBe("available");
+  await database.updateTable("job_listing").set({ lifecycle: "suppressed", suppression_reason: "manual-safety-hold" })
+    .where("id", "=", initial.id).execute();
+  await synchronize("deleted");
+  expect((await listings())[0]).toMatchObject({ lifecycle: "withdrawn", suppression_reason: "manual-safety-hold", original_values: null });
+  replay.records.unshift(removed); await synchronize("reappeared");
+  expect((await listings())[0]).toMatchObject({ id: initial.id, lifecycle: "suppressed", suppression_reason: "manual-safety-hold" });
+  expect(await database.selectFrom("opportunity_membership").selectAll().where("job_listing_id", "=", initial.id).executeTakeFirstOrThrow()).toEqual(membership);
+});
+
+it("failed collection cannot change lifecycle or checkpoint", async () => {
+  const initial = await listings(); const state = await database.selectFrom("source_sync_state").selectAll().execute();
+  replay.fail("collection");
+  await expect(synchronize("failed", "incremental")).rejects.toThrow("Source ingestion failed");
+  expect(await listings()).toEqual(initial);
+  expect(await database.selectFrom("source_sync_state").selectAll().execute()).toEqual(state);
+});

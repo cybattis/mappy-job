@@ -3,6 +3,7 @@ import { sql, type Transaction } from "kysely";
 import type { DatabaseSchema } from "../../server/database.js";
 import type { CollectionAssessment } from "./assess-collection.js";
 import type { PreparedListing, PreparedObservation } from "./prepare-observation.js";
+import { AUTOMATIC_SUPPRESSION_REASONS, withdrawCanonicalListings } from "./listing-lifecycle.js";
 
 const normalizedDate = (listing: PreparedListing, field: string): string | null =>
   listing.normalization[field]?.status === "known" ? listing.normalization[field].value ?? null : null;
@@ -24,10 +25,16 @@ export function listingPublication(listing: PreparedListing): {
 export async function writeCanonicalObservations(tx: Transaction<DatabaseSchema>, options: {
   sourceKey: string; observations: Iterable<PreparedObservation> | AsyncIterable<PreparedObservation>; assessment: CollectionAssessment;
   runId: string; started: Date; assertActive: () => void;
+  completeReconciliation?: boolean;
 }): Promise<{ updated: number; withdrawn: number }> {
   const { sourceKey, observations, assessment, runId, started, assertActive } = options;
   const counts = { updated: 0, withdrawn: 0 };
   const changedListingIds: string[] = [];
+  const state = sourceKey === "france-travail" ? await tx.selectFrom("source_sync_state").select("last_complete_at")
+    .where("source_key", "=", sourceKey).executeTakeFirst() : undefined;
+  const fresh = options.completeReconciliation === true || (state?.last_complete_at !== null &&
+    state?.last_complete_at !== undefined && state.last_complete_at.getTime() > started.getTime() - 86_400_000 &&
+    state.last_complete_at <= started);
   const seen = new Map<string, string | null>();
   let ordinal = 0;
   for await (const observation of observations) {
@@ -39,7 +46,12 @@ export async function writeCanonicalObservations(tx: Transaction<DatabaseSchema>
       const originals = observation.originals;
       const publishedAt = normalizedDate(observation, "publishedAt");
       const checked = observation.destinationChecks;
-      const { lifecycle, suppressionReason } = listingPublication(observation);
+      const publication = listingPublication(observation);
+      const explicitSuppression = existing?.suppression_reason &&
+        !AUTOMATIC_SUPPRESSION_REASONS.some((reason) => reason === existing.suppression_reason);
+      const lifecycle: DatabaseSchema["job_listing"]["lifecycle"] = explicitSuppression ? "suppressed" : publication.lifecycle === "available" && sourceKey === "france-travail" &&
+        (!fresh || (existing?.lifecycle === "stale" && !options.completeReconciliation)) ? "stale" : publication.lifecycle;
+      const suppressionReason = explicitSuppression ? existing.suppression_reason : publication.suppressionReason;
       const changed = !existing || existing.content_hash !== observation.contentHash || existing.lifecycle !== lifecycle ||
         existing.suppression_reason !== suppressionReason;
       const values = {
@@ -113,19 +125,9 @@ export async function writeCanonicalObservations(tx: Transaction<DatabaseSchema>
       assessment.absenceWithdrawalEligible
         ? seenIds.length > 0 ? sql<boolean>`NOT (source_listing_id = ANY(${seenIds}::text[]))` : eb.val(true)
         : eb.val(false),
+      eb("expires_at", "<=", started),
     ]));
-    await tx.deleteFrom("application_destination").where("job_listing_id", "in", targets).execute();
-    await tx.deleteFrom("location_claim").where("job_listing_id", "in", targets).execute();
-    await tx.insertInto("change_log").columns(["source_key", "job_listing_id", "run_id", "origin", "action", "created_at"])
-      .expression(targets.clearSelect().select(["source_key", "id as job_listing_id",
-        sql<string>`${runId}::uuid`.as("run_id"), sql<"source">`'source'`.as("origin"),
-        sql<string>`'listing-withdrawn'`.as("action"), sql<Date>`${started}::timestamptz`.as("created_at")])).execute();
-    const withdrawn = await tx.updateTable("job_listing").set({ lifecycle: "withdrawn", suppression_reason: null,
-      content_hash: null, original_values: null, normalized_values: null, normalization_metadata: "{}",
-      published_at: null, expires_at: null, withdrawn_at: started,
-      purge_after: new Date(started.getTime() + 90 * 86_400_000), last_run_id: runId })
-      .where("id", "in", targets).executeTakeFirstOrThrow();
-    counts.withdrawn = Number(withdrawn.numUpdatedRows);
+    counts.withdrawn = await withdrawCanonicalListings(tx, targets, { at: started, runId, origin: "source" });
   }
   if (changedListingIds.length > 0 || counts.withdrawn > 0) {
     const affectedOpportunities = tx.selectFrom("opportunity_membership").innerJoin("job_listing", "job_listing.id", "opportunity_membership.job_listing_id")

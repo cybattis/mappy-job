@@ -8,6 +8,9 @@ import { ingestSource, SourceIngestionError, type SourceIngestionResult } from "
 import { franceTravailPolicy } from "./france-travail-policy.js";
 import type { DestinationDependencies } from "./check-destination.js";
 import { createPinnedDestinationDependencies } from "./pinned-destination-transport.js";
+import { withFranceTravailLock } from "./france-travail-lock.js";
+import type { CollectionRequest, Diagnostic } from "./adapter.js";
+import { z } from "zod";
 
 export { franceTravailPolicy } from "./france-travail-policy.js";
 
@@ -18,12 +21,17 @@ export type FranceTravailSynchronizationOptions = {
   fetch?: typeof globalThis.fetch;
   signal?: AbortSignal;
   destinationDependencies?: DestinationDependencies;
+  mode?: CollectionRequest["mode"];
+  scope?: "complete" | "incremental";
+  transportRetryLimit?: 0 | 2;
+  onDiagnostic?: (diagnostic: Diagnostic) => void;
 };
 
 // Manual and replay use the same atomic module boundary. No Source mechanics escape the Adapter.
 export async function synchronizeFranceTravail(options: FranceTravailSynchronizationOptions): Promise<SourceIngestionResult> {
   try {
-  const { database, runId, signal } = options;
+  return await withFranceTravailLock(options.database, async (database) => {
+  const { runId, signal } = options;
   const authorize = async (): Promise<void> => {
     signal?.throwIfAborted();
     const entry = await database.selectFrom("source_registry").selectAll()
@@ -38,8 +46,9 @@ export async function synchronizeFranceTravail(options: FranceTravailSynchroniza
   const credentials = readFranceTravailCredentials(options.env);
   if (!credentials.clientId || !credentials.clientSecret) throw new Error("FRANCE_TRAVAIL_CREDENTIALS_REQUIRED");
   const transport = createFranceTravailTransport({ authorize, credentials: () => readFranceTravailCredentials(options.env),
-    fetch: options.fetch });
+    fetch: options.fetch, retryLimit: options.transportRetryLimit, onDiagnostic: options.onDiagnostic });
   const adapter = new FranceTravailAdapter(transport, {
+    scope: options.scope ?? "complete",
     previousIds: async function* () {
       let cursor: string | undefined;
       while (true) {
@@ -54,14 +63,22 @@ export async function synchronizeFranceTravail(options: FranceTravailSynchroniza
       }
     },
   });
-  const previous = await database.selectFrom("ingestion_run").select(["base_checkpoint", "base_revision"])
+  const previous = await database.selectFrom("ingestion_run").select(["base_checkpoint", "base_revision", "manifest"])
     .where("source_key", "=", "france-travail").where("run_key", "=", runId).executeTakeFirst();
+  if (previous) {
+    const saved = z.object({ collection: z.object({ scope: z.enum(["complete", "incremental"]) }).optional(),
+      collectionSummary: z.object({ scope: z.enum(["complete", "incremental"]) }).optional() }).safeParse(previous.manifest);
+    const priorScope = saved.success ? saved.data.collection?.scope ?? saved.data.collectionSummary?.scope : undefined;
+    if (priorScope !== undefined && priorScope !== (options.scope ?? "complete"))
+      throw new SourceIngestionError("Conflicting source run reuse");
+  }
   const state = previous ? undefined : await database.selectFrom("source_sync_state").selectAll()
     .where("source_key", "=", "france-travail").executeTakeFirst();
   return await ingestSource({ database, adapter, policy: franceTravailPolicy,
     destinationDependencies: options.destinationDependencies ?? createPinnedDestinationDependencies({ signal }),
     baseRevision: previous?.base_revision ?? state?.revision ?? 0,
-    request: { runId, mode: "manual", checkpoint: previous ? previous.base_checkpoint : state?.checkpoint ?? null, signal } });
+    request: { runId, mode: options.mode ?? "manual", checkpoint: previous ? previous.base_checkpoint : state?.checkpoint ?? null, signal } });
+  });
   } catch (error: unknown) {
     if (options.signal?.aborted) throw new SourceIngestionError("Source ingestion cancelled");
     if (error instanceof SourceIngestionError) throw error;

@@ -16,7 +16,7 @@ const makePage = (rows: ReturnType<typeof row>[], range = "0-149"): FranceTravai
   const last = first + resultats.length - 1;
   return {status:last === rows.length - 1 ? 200 : 206,contentRange:`offres ${first}-${last}/${rows.length}`,body:{resultats}};
 };
-function fixture(rows: ReturnType<typeof row>[], previous: string[] = [], detail: FranceTravailPage = { status: 204, contentRange: null }) {
+function fixture(rows: ReturnType<typeof row>[], previous: string[] = [], detail: FranceTravailPage = { status: 204, contentRange: null }, scope: "complete" | "incremental" = "complete") {
   const searches: FranceTravailSearch[] = [];
   const details: string[] = [];
   const transport: FranceTravailTransport = Object.assign(async () => makePage(rows), {
@@ -32,10 +32,10 @@ function fixture(rows: ReturnType<typeof row>[], previous: string[] = [], detail
     detail: async (id: string) => { details.push(id); return detail; },
     references: async (kind: string) => (kind === "metiers" ? ["A", "B"] : ["CDI", "CDD"]).map(code => ({ code })),
   });
-  const adapter = new FranceTravailAdapter(transport, { previousIds: async function* () { yield* previous; } });
-  const collect = async () => {
+  const adapter = new FranceTravailAdapter(transport, { previousIds: async function* () { yield* previous; }, scope });
+  const collect = async (checkpoint: string | null = null) => {
     const events: CollectionEvent[] = [];
-    for await (const event of adapter.collect({ runId: "test", mode: "dry-run", checkpoint: null })) events.push(event);
+    for await (const event of adapter.collect({ runId: "test", mode: "dry-run", checkpoint })) events.push(event);
     return events;
   };
   return { transport, searches, details, collect, adapter };
@@ -203,5 +203,33 @@ describe("exhaustive France Travail traversal", () => {
   it("fails on unidentified or malformed leaf records", async () => {
     await expect(fixture([{ ...row("A"), id: "bad id" }]).collect()).rejects.toThrow();
     await expect(fixture([{ ...row("A"), intitule: "" }]).collect()).rejects.toThrow();
+  });
+});
+
+describe("incremental France Travail traversal", () => {
+  it("selects updated records with second overlap and never reconciles previous IDs", async () => {
+    const old = {...row("OLD"), dateActualisation:"2026-01-01T00:00:00Z"};
+    const changed = {...row("CHANGED"), dateActualisation:"2026-01-02T00:00:00.250Z"};
+    const overlap = {...row("OVERLAP"), dateActualisation:"2026-01-01T23:59:59.500Z"};
+    const ambiguous = row("AMBIGUOUS");
+    const test = fixture([old,changed,overlap,ambiguous], ["MISSING"], undefined, "incremental");
+    const events = await test.collect("2026-01-02T00:00:00.750Z");
+    expect(events.filter(event => event.kind === "observation").map(event => event.kind === "observation" && event.observation.sourceListingId).sort()).toEqual(["AMBIGUOUS","CHANGED","OVERLAP"]);
+    expect(test.details).toEqual([]);
+    expect(events.at(-1)).toMatchObject({kind:"manifest",manifest:{scope:"incremental",complete:true,observedCount:3}});
+    const manifest = events.at(-1);
+    if (manifest?.kind !== "manifest") throw new Error("EXPECTED_MANIFEST");
+    expect(manifest.manifest.coverage).toBeUndefined();
+    expect(manifest.manifest.reconciliation).toBeUndefined();
+    expect(test.searches.every(query => Object.keys(query).every(key => !key.includes("Actualisation")))).toBe(true);
+  });
+  it("emits all records without a committed checkpoint, and no records for unchanged valid dates", async () => {
+    const rows = [{...row("OLD"),dateActualisation:"2026-01-01T00:00:00Z"}];
+    const test = fixture(rows, [], undefined, "incremental");
+    expect((await test.collect()).filter(event => event.kind === "observation")).toHaveLength(1);
+    expect((await test.collect("2026-01-02T00:00:00Z")).at(-1)).toMatchObject({kind:"manifest",manifest:{complete:true,observedCount:0}});
+  });
+  it("rejects invalid checkpoint instead of skipping records", async () => {
+    await expect(fixture([row("OLD")], [], undefined, "incremental").collect("invalid")).rejects.toThrow("FRANCE_TRAVAIL_INCOMPLETE_COLLECTION");
   });
 });

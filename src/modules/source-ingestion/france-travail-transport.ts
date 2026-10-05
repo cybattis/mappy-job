@@ -1,5 +1,6 @@
 import { readFranceTravailCredentials } from "./france-travail-credentials.js";
 import { setTimeout as delay } from "node:timers/promises";
+import type { Diagnostic } from "./adapter.js";
 import type { FranceTravailPage, FranceTravailSearch, FranceTravailTransport } from "./france-travail-adapter.js";
 
 // Fixed credential authority, trusted separately from registry-approved data API hosts.
@@ -8,7 +9,6 @@ export const FRANCE_TRAVAIL_TOKEN_URL = "https://entreprise.francetravail.fr/con
 const DATA_API_URL = "https://api.francetravail.io/partenaire/offresdemploi/v2";
 export const FRANCE_TRAVAIL_SEARCH_URL = `${DATA_API_URL}/offres/search`;
 const SCOPE = "api_offresdemploiv2 o2dsoffre";
-const MAX_RETRIES = 2;
 const MAX_RETRY_DELAY_MS = 2_000;
 const TOKEN_BODY_LIMIT = 16_384;
 const SEARCH_BODY_LIMIT = 8 * 1024 * 1024;
@@ -19,6 +19,8 @@ export type FranceTravailTransportOptions = {
   credentials: () => { clientId: string; clientSecret: string };
   fetch?: typeof globalThis.fetch;
   timeoutMs?: number;
+  retryLimit?: 0 | 2;
+  onDiagnostic?: (diagnostic: Diagnostic) => void;
 };
 
 type FailureCode = "authorization" | "credentials" | "range" | "timeout" | "cancelled" |
@@ -31,13 +33,22 @@ const object = (value: unknown): value is Record<string, unknown> =>
   value !== null && typeof value === "object" && !Array.isArray(value);
 const cancelBody = (response: Response): void => { void response.body?.cancel().catch(() => {}); };
 
-function retryDelay(value: string | null, attempt: number): number {
-  if (value && value.length <= 128) {
-    const milliseconds = /^\d+(?:\.\d+)?$/.test(value)
-      ? Number(value) * 1_000 : Date.parse(value) - Date.now();
-    if (Number.isFinite(milliseconds)) return Math.min(MAX_RETRY_DELAY_MS, Math.max(0, milliseconds));
+function retryHintSeconds(value: string | null): number | undefined {
+  if (!value) return undefined;
+  // Oversized hints cannot safely authorize an earlier retry.
+  if (value.length > 128) return Infinity;
+  if (/^\d+(?:\.\d+)?$/.test(value)) {
+    const seconds = Number(value);
+    // Numeric overflow still expresses an unsupported provider minimum, not permission to retry.
+    return Number.isFinite(seconds) ? seconds : Infinity;
   }
-  return Math.min(MAX_RETRY_DELAY_MS, 250 * 2 ** attempt);
+  const milliseconds = Date.parse(value) - Date.now();
+  return Number.isFinite(milliseconds) ? Math.max(0, milliseconds / 1_000) : undefined;
+}
+function retryDelay(value: string | null, attempt: number): number {
+  const hint = retryHintSeconds(value);
+  return hint !== undefined ? Math.min(MAX_RETRY_DELAY_MS, hint * 1_000)
+    : Math.min(MAX_RETRY_DELAY_MS, 250 * 2 ** attempt);
 }
 
 async function readJson(response: Response, limit: number, signal: AbortSignal): Promise<unknown> {
@@ -80,12 +91,21 @@ export function createFranceTravailTransport(options: FranceTravailTransportOpti
   const fetcher = options.fetch ?? globalThis.fetch;
   const timeoutMs = options.timeoutMs ?? 10_000;
   if (!Number.isInteger(timeoutMs) || timeoutMs < 1 || timeoutMs > 10_000) throw failure("configuration");
+  const retryLimit = options.retryLimit ?? 2;
+  if (retryLimit !== 0 && retryLimit !== 2) throw failure("configuration");
+  const diagnostics: Diagnostic[] = [];
+  const emit = (diagnostic: Diagnostic): void => {
+    if (diagnostics.length >= 1024) throw failure("configuration");
+    diagnostics.push(diagnostic);
+    try { options.onDiagnostic?.({ ...diagnostic }); } catch { throw failure("configuration"); }
+  };
+  const drainDiagnostics = (): Diagnostic[] => diagnostics.splice(0);
   let token: { value: string; expiresAt: number } | null = null;
 
   async function request<T>(url: string, init: () => RequestInit, limit: number,
     decode: (response: Response, signal: AbortSignal, limit: number) => Promise<T>,
     outerSignal?: AbortSignal): Promise<T> {
-    for (let attempt = 0; attempt <= MAX_RETRIES; attempt++) {
+    for (let attempt = 0; attempt <= retryLimit; attempt++) {
       const controller = new AbortController();
       let timedOut = false;
       const abort = (): void => controller.abort();
@@ -118,7 +138,14 @@ export function createFranceTravailTransport(options: FranceTravailTransportOpti
           if (response.status === 429 || (response.status >= 500 && response.status <= 599)) {
             retryMs = retryDelay(response.headers.get("retry-after"), attempt);
             cancelBody(response);
-            if (attempt === MAX_RETRIES) throw failure("http");
+            const hint = retryHintSeconds(response.headers.get("retry-after"));
+            if (response.status === 429 || hint !== undefined) {
+              emit({ code: "rate-limit", attempt: attempt + 1,
+                ...(hint !== undefined && hint > 86_400 ? { retryAfterUnsupported: true as const }
+                  : { retryAfterSeconds: hint ?? retryMs / 1_000 }) });
+              if (hint !== undefined && hint > MAX_RETRY_DELAY_MS / 1_000) throw failure("http");
+            }
+            if (attempt === retryLimit) throw failure("http");
             return undefined;
           }
           return decode(response, controller.signal, limit);
@@ -136,6 +163,7 @@ export function createFranceTravailTransport(options: FranceTravailTransportOpti
         controller.signal.removeEventListener("abort", rejectAbort);
         outerSignal?.removeEventListener("abort", abort);
       }
+      emit({ code: "retry", attempt: attempt + 1, retryAfterSeconds: retryMs! / 1_000 });
       try { await delay(retryMs, undefined, { signal: outerSignal }); }
       catch { throw failure("cancelled"); }
     }
@@ -243,7 +271,7 @@ export function createFranceTravailTransport(options: FranceTravailTransportOpti
       });
     return page.body;
   };
-  return Object.assign(transport, { search, detail, references });
+  return Object.assign(transport, { search, detail, references, drainDiagnostics });
 }
 
 export function franceTravailCredentialsFromEnv(env: NodeJS.ProcessEnv = process.env): { clientId: string; clientSecret: string } {

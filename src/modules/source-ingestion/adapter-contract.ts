@@ -23,8 +23,9 @@ export const validateCollection = (
       throw new Error("Collection Source identity must not be empty");
     }
     if (event.kind === "diagnostic") {
-      const { attempt, retryAfterSeconds } = event.diagnostic;
+      const { attempt, retryAfterSeconds, retryAfterUnsupported } = event.diagnostic;
       if (!Number.isSafeInteger(attempt) || attempt < 1 ||
+          (retryAfterUnsupported !== undefined && (retryAfterUnsupported !== true || retryAfterSeconds !== undefined)) ||
           (retryAfterSeconds !== undefined &&
             (!Number.isFinite(retryAfterSeconds) || retryAfterSeconds < 0))) {
         throw new Error("Collection retry diagnostic is invalid");

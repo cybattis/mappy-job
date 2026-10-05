@@ -41,7 +41,8 @@ const manifestSchema = z.object({
 const diagnosticSchema = z.object({
   code: z.enum(["retry", "rate-limit", "retrieval-failed"]), attempt: z.number().int().min(1).max(1_000),
   retryAfterSeconds: z.number().finite().min(0).max(86_400).optional(),
-}).strict();
+  retryAfterUnsupported: z.literal(true).optional(),
+}).strict().refine(value => value.retryAfterUnsupported !== true || value.retryAfterSeconds === undefined);
 const reportSchema = z.object({
   counts: z.object({ fetched: z.number().int().nonnegative(), accepted: z.number().int().nonnegative(),
     quarantined: z.number().int().nonnegative(), updated: z.number().int().nonnegative(), withdrawn: z.number().int().nonnegative() }).strict(),
@@ -96,6 +97,7 @@ export async function ingestSource(options: SourceIngestionOptions): Promise<Sou
   let spool: PreparedSpool | undefined;
   let failureContext: { sourceKey: string; fingerprint: string; started: Date } | undefined;
   const failureCounts = { fetched: 0, accepted: 0, quarantined: 0 };
+  const failureDiagnostics = new Map<string, number>();
 
   try {
     const sourceKey = adapter.sourceKey;
@@ -174,6 +176,7 @@ export async function ingestSource(options: SourceIngestionOptions): Promise<Sou
         const parsed = diagnosticSchema.safeParse(event.diagnostic);
         if (!parsed.success) throw new SourceIngestionError("Invalid source diagnostic");
         diagnosticCounts.set(parsed.data.code, (diagnosticCounts.get(parsed.data.code) ?? 0) + 1);
+        failureDiagnostics.set(parsed.data.code, (failureDiagnostics.get(parsed.data.code) ?? 0) + 1);
       } else if (event.kind === "manifest") {
         const parsed = manifestSchema.safeParse(event.manifest);
         if (!parsed.success) throw new SourceIngestionError("Invalid source manifest");
@@ -236,6 +239,8 @@ export async function ingestSource(options: SourceIngestionOptions): Promise<Sou
       if (!Number.isSafeInteger(nextRevision) || nextRevision > 2_147_483_647) throw new SourceIngestionError("Source revision limit exceeded");
       const receipt = () => JSON.stringify({ code: complete ? "complete" : counts.quarantined > 0 ? "rejected-evidence" : "incomplete-evidence",
         ...(complete ? { collection: manifest } : {}), approval: { status: "approved", fingerprint },
+        collectionSummary: { scope: manifest.scope, complete,
+          expectedPartitions: manifest.expectedPartitions.length, completedPartitions: manifest.completedPartitions.length },
         sourceReport: { counts, checkpoint: nextCheckpoint, revision: nextRevision } });
       const run = await tx.insertInto("ingestion_run").values({ source_key: sourceKey, run_key: request.runId,
         mode: request.mode, status: complete ? "completed" : "incomplete", base_checkpoint: request.checkpoint,
@@ -245,7 +250,7 @@ export async function ingestSource(options: SourceIngestionOptions): Promise<Sou
         started_at: started, completed_at: new Date() }).returning("id").executeTakeFirstOrThrow();
       if (complete) {
         Object.assign(counts, await writeCanonicalObservations(tx, { sourceKey, observations: observations.rows(), assessment,
-          runId: run.id, started, assertActive: () => assertActive(request) }));
+          runId: run.id, started, completeReconciliation: manifest.scope === "complete", assertActive: () => assertActive(request) }));
         const advanced = await tx.insertInto("source_sync_state").values({ source_key: sourceKey, checkpoint: nextCheckpoint, revision: nextRevision,
           last_complete_at: manifest.scope === "complete" ? started : currentState?.last_complete_at ?? null,
           source_view_updated_at: manifest.scope === "complete" ? manifest.sourceUpdatedAt : currentState?.source_view_updated_at ?? null,
@@ -281,7 +286,7 @@ export async function ingestSource(options: SourceIngestionOptions): Promise<Sou
           await tx.insertInto("ingestion_run").values({ source_key: context.sourceKey, run_key: request.runId,
             mode: request.mode, status: "failed", base_checkpoint: request.checkpoint, proposed_checkpoint: null,
             base_revision: baseRevision, manifest: JSON.stringify({ code }),
-            diagnostics: JSON.stringify([{ code, count: 1 }]), fetched_count: failureCounts.fetched,
+            diagnostics: JSON.stringify([{ code, count: 1 }, ...[...failureDiagnostics].map(([code, count]) => ({ code, count }))]), fetched_count: failureCounts.fetched,
             accepted_count: failureCounts.accepted, quarantined_count: failureCounts.quarantined,
             started_at: context.started, completed_at: new Date(),
           }).onConflict((conflict) => conflict.columns(["source_key", "run_key"]).doNothing()).execute();

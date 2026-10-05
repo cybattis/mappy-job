@@ -125,3 +125,18 @@ const manifest = (events: CollectionEvent[]) => validateCollection(events);
     expect(manifest(events)).toMatchObject({ complete: false, completedPartitions: [], proposedCheckpoint: "old" });
   });
 });
+
+it("drains transport diagnostic evidence before terminal collection manifest", async () => {
+  const diagnostics: import("./adapter.js").Diagnostic[] = [{code:"rate-limit",attempt:1,retryAfterSeconds:2},{code:"retry",attempt:1}];
+  const transport = Object.assign(async () => ({status:204,contentRange:"*/0"}), {drainDiagnostics:()=>diagnostics.splice(0)});
+  const events = await collect(new FranceTravailAdapter(transport));
+  expect(events.map(event=>event.kind)).toEqual(["diagnostic","diagnostic","manifest"]);
+  expect(events[0]).toEqual({kind:"diagnostic",diagnostic:{code:"rate-limit",attempt:1,retryAfterSeconds:2}});
+});
+it("emits queued diagnostic evidence before propagating exhaustive collection failure", async () => {
+  const diagnostics: import("./adapter.js").Diagnostic[] = [{code:"rate-limit",attempt:1,retryAfterSeconds:2}];
+  const transport = Object.assign(async () => ({status:204,contentRange:"*/0"}), {drainDiagnostics:()=>diagnostics.splice(0)});
+  const iterator = new FranceTravailAdapter(transport,{previousIds:async function*(){}}).collect(request)[Symbol.asyncIterator]();
+  expect((await iterator.next()).value).toEqual({kind:"diagnostic",diagnostic:{code:"rate-limit",attempt:1,retryAfterSeconds:2}});
+  await expect(iterator.next()).rejects.toThrow("FRANCE_TRAVAIL_INCOMPLETE_COLLECTION");
+});

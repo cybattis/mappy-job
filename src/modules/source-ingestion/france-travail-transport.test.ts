@@ -227,8 +227,8 @@ describe("France Travail backend transport", () => {
     expect(fetch).toHaveBeenCalledTimes(2);
   });
 
-  it.each([429, 500, 503])("bounds retries for status %s and caps Retry-After", async (status) => {
-    const responses = Array.from({ length: 3 }, () => new Response(SECRET, { status, headers: { "retry-after": "999999" } }));
+  it.each([429, 500, 503])("bounds retries for status %s with short Retry-After", async (status) => {
+    const responses = Array.from({ length: 3 }, () => new Response(SECRET, { status, headers: { "retry-after": "2" } }));
     const { transport, fetch, authorize } = setup([tokenResponse(), ...responses]);
     await expect(transport("0-149")).rejects.toThrow("FRANCE_TRAVAIL_TRANSPORT_HTTP");
     expect(fetch).toHaveBeenCalledTimes(4);
@@ -237,13 +237,14 @@ describe("France Travail backend transport", () => {
     expect(delay).toHaveBeenNthCalledWith(1, 2000, undefined, { signal: undefined });
   });
 
-  it("caps HTTP-date Retry-After and retries token endpoint with approval", async () => {
+  it("does not retry before oversized HTTP-date provider minimum", async () => {
     const { transport, fetch, authorize } = setup([new Response(SECRET, { status: 503,
-      headers: { "retry-after": "Thu, 01 Oct 2099 12:00:00 GMT" } }), tokenResponse(), searchResponse()]);
-    await transport("0-149");
-    expect(fetch).toHaveBeenCalledTimes(3);
-    expect(authorize).toHaveBeenCalledTimes(3);
-    expect(delay).toHaveBeenCalledWith(2000, undefined, { signal: undefined });
+      headers: { "retry-after": "Thu, 01 Oct 2099 12:00:00 GMT" } })]);
+    await expect(transport("0-149")).rejects.toThrow("FRANCE_TRAVAIL_TRANSPORT_HTTP");
+    expect(fetch).toHaveBeenCalledTimes(1);
+    expect(authorize).toHaveBeenCalledTimes(1);
+    expect(delay).not.toHaveBeenCalled();
+    expect(transport.drainDiagnostics?.()).toEqual([{code:"rate-limit",attempt:1,retryAfterUnsupported:true}]);
   });
 
   it("uses bounded backoff for malformed Retry-After", async () => {
@@ -372,4 +373,66 @@ describe("France Travail backend transport", () => {
     expect(fetch).not.toHaveBeenCalled();
     expect(authorize).not.toHaveBeenCalled();
   });
+});
+
+it("disables nested HTTP retries while reporting bounded rate-limit evidence", async () => {
+  const diagnostics: import("./adapter.js").Diagnostic[] = [];
+  const fetch = vi.fn<typeof globalThis.fetch>(async () => new Response(null,{status:429,headers:{"retry-after":"999"}}));
+  const transport = createFranceTravailTransport({authorize:async()=>{},credentials,fetch,retryLimit:0,onDiagnostic:diagnostic=>diagnostics.push(diagnostic)});
+  await expect(transport("0-149")).rejects.toThrow("FRANCE_TRAVAIL_TRANSPORT_HTTP");
+  expect(fetch).toHaveBeenCalledTimes(1);
+  expect(diagnostics).toEqual([{code:"rate-limit",attempt:1,retryAfterSeconds:999}]);
+  expect(transport.drainDiagnostics?.()).toEqual(diagnostics);
+  expect(transport.drainDiagnostics?.()).toEqual([]);
+  expect(delay).not.toHaveBeenCalled();
+});
+it("reports each actual HTTP retry without upstream response content", async () => {
+  const {transport} = setup([new Response(null,{status:500}),new Response(null,{status:429,headers:{"retry-after":"0.5"}}),tokenResponse(),searchResponse()]);
+  await transport("0-149");
+  expect(transport.drainDiagnostics?.()).toEqual([
+    {code:"retry",attempt:1,retryAfterSeconds:0.25},
+    {code:"rate-limit",attempt:2,retryAfterSeconds:0.5},
+    {code:"retry",attempt:2,retryAfterSeconds:0.5},
+  ]);
+});
+it("sanitizes diagnostic callback failure", async () => {
+  const transport = createFranceTravailTransport({authorize:async()=>{},credentials,fetch:async()=>new Response(null,{status:429}),onDiagnostic:()=>{throw new Error(SECRET);}});
+  await expect(transport("0-149")).rejects.toThrow("FRANCE_TRAVAIL_TRANSPORT_CONFIGURATION");
+});
+
+it.each(["86400", "86401", "999999", "9".repeat(128), "9".repeat(129)])("preserves or flags scheduler provider minimum %s", async hint => {
+  const transport = createFranceTravailTransport({authorize:async()=>{},credentials,retryLimit:0,
+    fetch:async()=>new Response(null,{status:429,headers:{"retry-after":hint}})});
+  await expect(transport("0-149")).rejects.toThrow("FRANCE_TRAVAIL_TRANSPORT_HTTP");
+  expect(transport.drainDiagnostics?.()).toEqual([{code:"rate-limit",attempt:1,
+    ...(hint === "86400" ? {retryAfterSeconds:86400} : {retryAfterUnsupported:true})}]);
+  expect(delay).not.toHaveBeenCalled();
+});
+
+it("preserves scheduler HTTP-date Retry-After without waiting", async () => {
+  vi.useFakeTimers();
+  vi.setSystemTime(new Date("2026-01-01T00:00:00Z"));
+  const transport = createFranceTravailTransport({authorize:async()=>{},credentials,retryLimit:0,
+    fetch:async()=>new Response(null,{status:429,headers:{"retry-after":"Thu, 01 Jan 2026 00:16:39 GMT"}})});
+  await expect(transport("0-149")).rejects.toThrow("FRANCE_TRAVAIL_TRANSPORT_HTTP");
+  expect(transport.drainDiagnostics?.()).toEqual([{code:"rate-limit",attempt:1,retryAfterSeconds:999}]);
+  expect(delay).not.toHaveBeenCalled();
+});
+
+it("default transport defers long provider rate-limit minimum without early HTTP retry", async () => {
+  const {transport,fetch} = setup([new Response(null,{status:429,headers:{"retry-after":"999"}})]);
+  await expect(transport("0-149")).rejects.toThrow("FRANCE_TRAVAIL_TRANSPORT_HTTP");
+  expect(fetch).toHaveBeenCalledTimes(1);
+  expect(delay).not.toHaveBeenCalled();
+  expect(transport.drainDiagnostics?.()).toEqual([{code:"rate-limit",attempt:1,retryAfterSeconds:999}]);
+});
+
+it.each([0,2] as const)("hands off 503 Retry-After minimum with retry limit %s", async retryLimit => {
+  const diagnostics: import("./adapter.js").Diagnostic[] = [];
+  const fetch = vi.fn<typeof globalThis.fetch>(async()=>new Response(null,{status:503,headers:{"retry-after":"999"}}));
+  const transport = createFranceTravailTransport({authorize:async()=>{},credentials,fetch,retryLimit,onDiagnostic:diagnostic=>diagnostics.push(diagnostic)});
+  await expect(transport("0-149")).rejects.toThrow("FRANCE_TRAVAIL_TRANSPORT_HTTP");
+  expect(fetch).toHaveBeenCalledTimes(1);
+  expect(delay).not.toHaveBeenCalled();
+  expect(diagnostics).toEqual([{code:"rate-limit",attempt:1,retryAfterSeconds:999}]);
 });

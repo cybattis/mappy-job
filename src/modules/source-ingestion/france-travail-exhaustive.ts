@@ -66,6 +66,21 @@ export async function* collectExhaustiveFranceTravail(
   };
   const index = new FranceTravailIndex();
   const startedAt = new Date().toISOString();
+  const incremental = options.scope === "incremental";
+  const checkpointTime = request.checkpoint === null ? null : Date.parse(request.checkpoint);
+  if (incremental && checkpointTime !== null && !Number.isFinite(checkpointTime)) {
+    index.close();
+    return fail();
+  }
+  // Search API has creation-date filters only. Traverse the supported full view, then
+  // select changed records locally; incomplete or ambiguous dates never skip validation.
+  const changedSinceCheckpoint = (observation: ReturnType<typeof franceTravailObservation>): boolean => {
+    if (!incremental || checkpointTime === null || observation.kind !== "listing") return true;
+    const dates = [observation.values.updatedAt, observation.values.publishedAt];
+    if (dates.some(value => value === null || !Number.isFinite(Date.parse(value)))) return true;
+    const lowerBound = Math.floor(checkpointTime / 1_000) * 1_000 - 1_000;
+    return dates.some(value => Date.parse(value!) >= lowerBound);
+  };
   let observedCount = 0;
   try {
   const visit = async function* (parameters: FranceTravailSearch, parent: SearchResult, walk: number, category = 0): AsyncGenerator<CollectionEvent, number> {
@@ -78,7 +93,7 @@ export async function* collectExhaustiveFranceTravail(
           const observation = franceTravailObservation(evidence.row);
           if (observation.kind !== "listing") return fail();
           const added = index.add(walk, node, id, evidence.hash);
-          if (walk === 1 && added) {
+          if (walk === 1 && added && changedSinceCheckpoint(observation)) {
             observedCount++;
             yield { kind: "observation", observation };
           }
@@ -126,7 +141,7 @@ export async function* collectExhaustiveFranceTravail(
   }
   const coverage = index.matchingWalks();
   // Missing previous records require a positive detail result or documented deletion status.
-  for await (const id of options.previousIds()) {
+  for await (const id of incremental ? [] : options.previousIds()) {
     request.signal?.throwIfAborted();
     if (!/^[A-Za-z0-9]+$/.test(id)) return fail();
     if (index.has(id)) continue;
@@ -147,7 +162,8 @@ export async function* collectExhaustiveFranceTravail(
   }
   request.signal?.throwIfAborted();
   yield { kind: "manifest", manifest: {
-    scope: "complete", complete: true, reconciliation: "explicit-deletions", coverage,
+    scope: incremental ? "incremental" : "complete", complete: true,
+    ...(incremental ? {} : { reconciliation: "explicit-deletions" as const, coverage }),
     expectedPartitions: [FRANCE_TRAVAIL_NATIONWIDE_PARTITION], completedPartitions: [FRANCE_TRAVAIL_NATIONWIDE_PARTITION],
     observedCount, sourceUpdatedAt: null, proposedCheckpoint: startedAt,
   } };
