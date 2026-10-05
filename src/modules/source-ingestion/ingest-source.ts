@@ -2,12 +2,12 @@ import { createHash } from "node:crypto";
 import { sql, type Kysely } from "kysely";
 import { z } from "zod";
 import type { DatabaseSchema } from "../../server/database.js";
-import type { CollectionManifest, CollectionRequest, SourceAdapter } from "./adapter.js";
+import type { AdapterFailureDetails, CollectionManifest, CollectionRequest, SourceAdapter } from "./adapter.js";
 import { assessCollectionEvidence } from "./assess-collection.js";
 import { listingPublication, writeCanonicalObservations } from "./canonical-ingestion.js";
 import { evaluateSourcePermission, type SourceRegistryEntry } from "./permission.js";
 import { prepareObservation, type PreparationPolicy, type PreparedObservation } from "./prepare-observation.js";
-import { validateCollectionManifest } from "./adapter-contract.js";
+import { adapterFailureSchema, readAdapterFailure, validateCollectionManifest } from "./adapter-contract.js";
 import { PreparedSpool, PREPARED_RECORD_LIMIT } from "./prepared-spool.js";
 import { checkDestination, type DestinationDependencies } from "./check-destination.js";
 import { isSafeSourceListingIdentity } from "./source-listing-identity.js";
@@ -55,7 +55,14 @@ export type SourceIngestionOptions = {
   database: Kysely<DatabaseSchema>; adapter: SourceAdapter; request: CollectionRequest;
   policy: PreparationPolicy; baseRevision: number; destinationDependencies?: DestinationDependencies;
 };
-export class SourceIngestionError extends Error {}
+export class SourceIngestionError extends Error {
+  readonly failure?: AdapterFailureDetails;
+  constructor(message: string, failure?: AdapterFailureDetails) {
+    super(message);
+    const parsed = adapterFailureSchema.safeParse(failure);
+    if (parsed.success) this.failure = parsed.data;
+  }
+}
 const assertActive = (request: CollectionRequest): void => {
   if (request.signal?.aborted) throw new SourceIngestionError("Source ingestion cancelled");
 };
@@ -273,6 +280,7 @@ export async function ingestSource(options: SourceIngestionOptions): Promise<Sou
     const cancelled = request.signal?.aborted === true;
     const busy = databaseError.success && databaseError.data.code === "55P03";
     const limit = error instanceof Error && /^Source ingestion (observation|prepared byte) limit exceeded$/.test(error.message);
+    const failure = readAdapterFailure(error);
     const runtimeFailure = !(error instanceof SourceIngestionError) || error.message === "Source destination check failed";
     if (failureContext && !busy && (cancelled || limit || runtimeFailure)) {
       // Separate transaction runs only after canonical rollback. Never overwrite a winning receipt.
@@ -285,7 +293,7 @@ export async function ingestSource(options: SourceIngestionOptions): Promise<Sou
           if (!current || evaluateSourcePermission(current) !== "permitted" || approvedFingerprint(current) !== context.fingerprint) return;
           await tx.insertInto("ingestion_run").values({ source_key: context.sourceKey, run_key: request.runId,
             mode: request.mode, status: "failed", base_checkpoint: request.checkpoint, proposed_checkpoint: null,
-            base_revision: baseRevision, manifest: JSON.stringify({ code }),
+            base_revision: baseRevision, manifest: JSON.stringify({ code, ...(failure ? { failure } : {}) }),
             diagnostics: JSON.stringify([{ code, count: 1 }, ...[...failureDiagnostics].map(([code, count]) => ({ code, count }))]), fetched_count: failureCounts.fetched,
             accepted_count: failureCounts.accepted, quarantined_count: failureCounts.quarantined,
             started_at: context.started, completed_at: new Date(),
@@ -298,7 +306,7 @@ export async function ingestSource(options: SourceIngestionOptions): Promise<Sou
     if (busy) throw new SourceIngestionError("Source busy");
     // No provider/parser/driver message or cancellation reason crosses this boundary.
     if (limit) throw new SourceIngestionError((error as Error).message);
-    throw new SourceIngestionError("Source ingestion failed");
+    throw new SourceIngestionError("Source ingestion failed", failure);
   } finally {
     try { await spool?.dispose(); }
     catch { console.warn("Source ingestion prepared cleanup failed"); }

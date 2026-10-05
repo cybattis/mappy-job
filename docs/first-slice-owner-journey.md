@@ -22,6 +22,14 @@ A new project starts with a clean private database and backup volume. Startup ap
 
 This live startup writes the project's configured database and contacts the France Travail API and permitted application destinations. It is documented for the owner to run; the repeatable acceptance proof does not run it. Keep `FRANCE_TRAVAIL_SYNC_ENABLED` enabled for live collection. Setting it to `false` disables automatic scheduling; explicit manual synchronization remains available when credentials and Source approval permit it. Mounted credentials use the `_FILE` alternatives documented in `.env.example` with a local Compose override.
 
+To apply application fixes to an existing project, keep the same project name and private environment file and rebuild its application service:
+
+```sh
+docker compose --project-name mappy-job-first-slice --env-file /absolute/path/to/private.env up -d --build app
+```
+
+After a failed manual synchronization, inspect **Last sanitized error** and expand **Last synchronization run** on the France Travail page. Authentication and API-access errors identify credential or application-access failures and stop after one attempt. Temporary network, timeout, retryable HTTP and incomplete-coverage failures retain bounded retries. The run's optional `failure` records only a validated reason and HTTP status; provider bodies, credentials and exception text remain excluded. Existing generic failure codes may describe runs made before this fix; retry after rebuilding to obtain current evidence. Failed collection preserves the previously committed catalog and checkpoint.
+
 ## What the acceptance journey proves
 
 The small first-slice journey starts an isolated real PostGIS database, applies the production migrations with verified backup hooks, serves the built client and real HTTP endpoints, and invokes the production operations manager and Source Ingestion interface. It verifies four exact authored listings, stable identities, content hashes, original and normalized values, normalization provenance, commune precision (including Réunion), supplied official application URLs, checked destinations, curated details, omitted contacts, and attribution.

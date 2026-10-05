@@ -175,6 +175,30 @@ typecheck, production build, backlog validation and diff checks pass. Existing
 owner migration work remains separate. This UI change adds no live Source calls
 or runtime synchronization behavior.
 
+## France Travail synchronization failure follow-up (2026-10-05)
+
+The owner reported `FRANCE_TRAVAIL_SYNCHRONIZATION_FAILED` from manual frontend
+synchronization. The supplied local URL is not reachable from this workspace,
+so the original runtime cause and a live nationwide run remain unconfirmed.
+Regression tests reproduced two collector rejections of valid response forms:
+HTTP 206 on the terminal page and bodyless HTTP 204 without a Content-Range
+header. Both are now accepted. Numeric ranges, counts, matching traversals,
+partition conservation and positive deletion evidence remain required.
+
+Source Ingestion now validates and copies typed, Source-neutral failure reasons
+and optional HTTP status into failed receipts and operation reports. The Source
+page explains specific fixed error codes. Authentication, authorization, invalid
+requests and malformed responses stop after one attempt; temporary failures
+retain the existing initial attempt plus three bounded retries and durable
+Source delay handling. Raw provider bodies, credentials and exception causes
+never cross the failure boundary.
+
+Verification: `pnpm test:owner-journey` passes typecheck, production build,
+785 tests across 49 files, disposable Compose startup/restart and credential
+exclusion. Regression cases cover accepted terminal/empty responses, contradictory
+coverage rejection, permanent failure retry suppression, safe error metadata and
+canonical/checkpoint preservation. Existing owner migration work remains separate.
+
 ## Verified slice
 
 Baseline: `c5b4d9e`. This slice removes terms gates and adds regressions for missing,

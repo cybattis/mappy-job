@@ -1,3 +1,4 @@
+import { AdapterFailure } from "./adapter.js";
 import { setTimeout as delay } from "node:timers/promises";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { createFranceTravailTransport, franceTravailCredentialsFromEnv,
@@ -435,4 +436,25 @@ it.each([0,2] as const)("hands off 503 Retry-After minimum with retry limit %s",
   expect(fetch).toHaveBeenCalledTimes(1);
   expect(delay).not.toHaveBeenCalled();
   expect(diagnostics).toEqual([{code:"rate-limit",attempt:1,retryAfterSeconds:999}]);
+});
+
+it.each([[400,"request"],[403,"authorization"],[404,"http"],[429,"http"],[503,"http"]] as const)("retains only sanitized API failure evidence for HTTP %s", async (status,reason) => {
+  const transport = createFranceTravailTransport({authorize:async()=>{},credentials,retryLimit:0,
+    fetch:vi.fn().mockResolvedValueOnce(tokenResponse()).mockResolvedValueOnce(new Response(SECRET,{status}))});
+  try { await transport("0-149"); throw new Error("EXPECTED_FAILURE"); } catch(error) {
+    expect(error).toBeInstanceOf(AdapterFailure);
+    expect(error).toMatchObject({reason,httpStatus:status,message:"FRANCE_TRAVAIL_TRANSPORT_HTTP"});
+    expect(JSON.stringify(error)).not.toContain(SECRET);
+    expect((error as Error).cause).toBeUndefined();
+  }
+});
+it("retains token denial status and source-neutral authentication reason", async () => {
+  const {transport}=setup([new Response(SECRET,{status:401})]);
+  await expect(transport("0-149")).rejects.toMatchObject({reason:"authentication",httpStatus:401,message:"FRANCE_TRAVAIL_TRANSPORT_AUTHENTICATION"});
+});
+it("retains neutral invalid-response and network reasons without guessed HTTP status", async () => {
+  const {transport}=setup([tokenResponse(),Response.json({resultats:[]},{headers:{"content-range":"x".repeat(101)}})]);
+  await expect(transport("0-149")).rejects.toMatchObject({reason:"invalid-response",httpStatus:200});
+  const network=createFranceTravailTransport({authorize:async()=>{},credentials,fetch:async()=>{throw new Error(SECRET);}});
+  await expect(network("0-149")).rejects.toMatchObject({reason:"network",httpStatus:undefined});
 });

@@ -140,3 +140,12 @@ it("emits queued diagnostic evidence before propagating exhaustive collection fa
   expect((await iterator.next()).value).toEqual({kind:"diagnostic",diagnostic:{code:"rate-limit",attempt:1,retryAfterSeconds:2}});
   await expect(iterator.next()).rejects.toThrow("FRANCE_TRAVAIL_INCOMPLETE_COLLECTION");
 });
+
+it("accepts documented headerless empty 204 in bounded adapter", async () => {
+  const events=await collect(new FranceTravailAdapter(async()=>({status:204,contentRange:null})));
+  expect(events.at(-1)).toMatchObject({kind:"manifest",manifest:{observedCount:0,completedPartitions:[FRANCE_TRAVAIL_PARTITION]}});
+});
+it("accepts documented terminal 206 in bounded adapter", async () => {
+  const events=await collect(new FranceTravailAdapter(async()=>({status:206,contentRange:"offres 0-0/1",body:{resultats:[row(0)]}})));
+  expect(events.at(-1)).toMatchObject({kind:"manifest",manifest:{observedCount:1,completedPartitions:[FRANCE_TRAVAIL_PARTITION]}});
+});

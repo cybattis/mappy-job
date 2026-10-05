@@ -65,6 +65,15 @@ describe("persistent France Travail status", () => {
     expect(onChange).toHaveBeenCalledTimes(2);
   });
 
+  it("explains authentication failure without exposing provider response data", async () => {
+    current = { ...healthy, health: "degraded", lastError: "FRANCE_TRAVAIL_AUTHENTICATION_FAILED" as never };
+    await act(async () => root.render(<SourceStatusPanel />));
+    expect(container.textContent).toContain("France Travail rejected authentication");
+    expect(container.textContent).toContain("application access to the job-offers API");
+    expect(container.textContent).toContain("FRANCE_TRAVAIL_AUTHENTICATION_FAILED");
+    expect(container.textContent).not.toContain("PRIVATE_PROVIDER_BODY");
+  });
+
   it.each(["unconfigured", "denied"])("disables Run now when %s", async (health) => {
     current = { ...healthy, health };
     await act(async () => root.render(<SourceStatusPanel />));

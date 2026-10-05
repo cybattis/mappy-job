@@ -93,7 +93,7 @@ describe("exhaustive France Travail traversal", () => {
       if (corruption === "count") page.contentRange = "offres 150-150/152";
       if (corruption === "duplicate") page.body = {resultats:[input[0]]};
       if (corruption === "range") page.contentRange = "offres 0-0/151";
-      if (corruption === "status") page.status = 206;
+      if (corruption === "status") page.status = 500;
       return page;
     };
     await expect(collect()).rejects.toThrow("FRANCE_TRAVAIL_INCOMPLETE_COLLECTION");
@@ -232,4 +232,42 @@ describe("incremental France Travail traversal", () => {
   it("rejects invalid checkpoint instead of skipping records", async () => {
     await expect(fixture([row("OLD")], [], undefined, "incremental").collect("invalid")).rejects.toThrow("FRANCE_TRAVAIL_INCOMPLETE_COLLECTION");
   });
+});
+
+it("reports incomplete coverage with neutral typed failure evidence", async () => {
+  const test=fixture([row("ID1")]);
+  test.transport.search=async()=>({status:200,contentRange:"offres 0-0/2",body:{resultats:[row("ID1")]}});
+  await expect(test.collect()).rejects.toMatchObject({reason:"coverage-incomplete",httpStatus:undefined,message:"FRANCE_TRAVAIL_INCOMPLETE_COLLECTION"});
+});
+
+it("accepts documented 206 terminal pages without inferring status from offset", async () => {
+  const test=fixture([row("ID1")]);
+  const search=test.transport.search!;
+  test.transport.search=async(parameters,signal)=>({...await search(parameters,signal),status:206});
+  expect((await test.collect()).at(-1)).toMatchObject({kind:"manifest",manifest:{complete:true,observedCount:1}});
+});
+it("accepts bodyless headerless 204 date partitions while preserving parent proof", async () => {
+  const input=Array.from({length:3201},(_,index)=>row(`ID${index}`,index));
+  const test=fixture(input);
+  const search=test.transport.search!;
+  let empty=0;
+  test.transport.search=async(parameters,signal)=>{
+    const page=await search(parameters,signal);
+    if(page.status===204){empty++;return {status:204,contentRange:null};}
+    return page;
+  };
+  expect((await test.collect()).at(-1)).toMatchObject({kind:"manifest",manifest:{complete:true,observedCount:3201}});
+  expect(empty).toBeGreaterThan(0);
+});
+
+it.each([{contentRange:"*/1"},{contentRange:"offres 0-0/1"},{body:{resultats:[]}}])("rejects contradictory empty 204 evidence %j", async extra => {
+  const test=fixture([]);
+  test.transport.search=async()=>({status:204,contentRange:null,...extra});
+  await expect(test.collect()).rejects.toMatchObject({reason:"coverage-incomplete"});
+});
+it("rejects 204 on later pagination page", async () => {
+  const test=fixture(Array.from({length:151},(_,index)=>row(`ID${index}`)));
+  const search=test.transport.search!;
+  test.transport.search=async(parameters,signal)=>parameters.range ? {status:204,contentRange:null} : search(parameters,signal);
+  await expect(test.collect()).rejects.toMatchObject({reason:"coverage-incomplete"});
 });

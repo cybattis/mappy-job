@@ -1,3 +1,4 @@
+import { AdapterFailure } from "./adapter.js";
 import { createHash } from "node:crypto";
 import type { CollectionManifest } from "./adapter.js";
 import { DatabaseSync, type StatementSync } from 'node:sqlite';
@@ -7,7 +8,11 @@ import { join } from 'node:path';
 
 const MAX_IDENTITIES = 2_000_000;
 const MAX_BYTES = 8 * 1024 ** 3;
-const fail = (): never => { throw new Error('FRANCE_TRAVAIL_INCOMPLETE_COLLECTION'); };
+const fail = (): never => {
+  const error = new AdapterFailure("coverage-incomplete");
+  error.message = "FRANCE_TRAVAIL_INCOMPLETE_COLLECTION";
+  throw error;
+};
 /** Private bounded proof index. Stores hashes and identity proofs, never upstream bodies. */
 export class FranceTravailIndex {
   private directory = mkdtempSync(join(tmpdir(), 'mappy-ft-'));

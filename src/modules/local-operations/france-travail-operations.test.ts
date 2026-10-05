@@ -63,7 +63,7 @@ it("exhausts exactly three retries with bounded exponential positive jitter and 
   expect(await manager(replay).tick()).toBeNull();
   const persisted = await database.selectFrom("source_operation_state").selectAll().executeTakeFirstOrThrow();
   expect(JSON.stringify(persisted)).not.toContain("SECRET");
-  expect(persisted.last_error).toBe("FRANCE_TRAVAIL_SYNCHRONIZATION_FAILED");
+  expect(persisted.last_error).toBe("FRANCE_TRAVAIL_NETWORK_FAILED");
 });
 it("honors bounded rate-limit hints without transport retry multiplication", async () => {
   const replay = createFranceTravailReplay(1); const waits: number[] = [];
@@ -72,6 +72,51 @@ it("honors bounded rate-limit hints without transport retry multiplication", asy
   expect(result).toMatchObject({ attempts: 4, retries: 3, rateLimits: 4, retryAfterSeconds: 2 });
   expect(waits).toEqual([2000, 2000, 2000]);
   expect(fetch).toHaveBeenCalledTimes(4);
+});
+it.each([
+  ["token", 401, "authentication", "FRANCE_TRAVAIL_AUTHENTICATION_FAILED"],
+  ["api", 403, "authorization", "FRANCE_TRAVAIL_API_ACCESS_DENIED"],
+  ["api", 400, "request", "FRANCE_TRAVAIL_REQUEST_REJECTED"],
+  ["api", 404, "http", "FRANCE_TRAVAIL_HTTP_FAILED"],
+] as const)("preserves safe %s HTTP %i evidence and does not retry permanent failures", async (stage, httpStatus, reason, code) => {
+  const replay = createFranceTravailReplay(1);
+  await manager(replay).runNow({ runId: "before-rejection" });
+  const before = {
+    listings: await database.selectFrom("job_listing").selectAll().execute(),
+    checkpoint: await database.selectFrom("source_sync_state").selectAll().execute(),
+  };
+  const sleep = vi.fn();
+  const fetch = vi.fn(async (input: string | URL | Request, options?: RequestInit) => {
+    if (stage === "api" && String(input).includes("/access_token")) return replay.fetch(input, options);
+    return new Response("PRIVATE_PROVIDER_BODY replay-secret", { status: httpStatus });
+  });
+  const operations = manager(replay, { fetch, sleep });
+  expect(await operations.runNow({ runId: "rejected-run" })).toMatchObject({
+    status: "failed", committed: false, attempts: 1, retries: 0, failure: { reason, httpStatus },
+  });
+  expect(fetch).toHaveBeenCalledTimes(stage === "token" ? 1 : 2);
+  expect(sleep).not.toHaveBeenCalled();
+  const status = await operations.status();
+  expect(status).toMatchObject({ health: "degraded", lastError: code, lastRun: { failure: { reason, httpStatus } } });
+  expect(await database.selectFrom("job_listing").selectAll().execute()).toEqual(before.listings);
+  expect(await database.selectFrom("source_sync_state").selectAll().execute()).toEqual(before.checkpoint);
+  const failed = await database.selectFrom("ingestion_run").selectAll().where("status", "=", "failed").execute();
+  expect(failed).toHaveLength(1);
+  expect(failed[0].manifest).toMatchObject({ code: "ingestion-failed", failure: { reason, httpStatus } });
+  expect(JSON.stringify({ status, failed })).not.toMatch(/PRIVATE_PROVIDER_BODY|replay-secret|replay-client|replay-token/);
+});
+it("reports malformed responses distinctly while coverage failures retain bounded retries", async () => {
+  const replay = createFranceTravailReplay(1); const sleep = vi.fn();
+  const fetch = vi.fn(async (input: string | URL | Request, options?: RequestInit) => String(input).includes("/access_token")
+    ? replay.fetch(input, options) : new Response("PRIVATE_INVALID_JSON", { status: 200 }));
+  const malformed = manager(replay, { fetch, sleep });
+  expect(await malformed.runNow({ runId: "malformed-response" })).toMatchObject({ attempts: 1, failure: { reason: "invalid-response" } });
+  expect((await malformed.status()).lastError).toBe("FRANCE_TRAVAIL_RESPONSE_INVALID");
+  expect(sleep).not.toHaveBeenCalled();
+  replay.fail("collection");
+  const coverage = manager(replay, { sleep: async () => undefined });
+  expect(await coverage.runNow({ runId: "incomplete-coverage" })).toMatchObject({ attempts: 4, retries: 3, failure: { reason: "coverage-incomplete" } });
+  expect((await coverage.status()).lastError).toBe("FRANCE_TRAVAIL_COVERAGE_INCOMPLETE");
 });
 it("never retries denial or missing credentials", async () => {
   const replay = createFranceTravailReplay(1); const sleep = vi.fn();
@@ -188,7 +233,7 @@ it("preserves degradation throughout held recovery and clears only after complet
   const recovering = manager(replay, { fetch: async (...args: Parameters<typeof fetch>) => { entered(); await gate; return replay.fetch(...args); } });
   const run = recovering.runNow({ runId: "held-recovery" });
   await waiting;
-  expect(await operations.status()).toMatchObject({ health: "degraded", running: true, lastError: "FRANCE_TRAVAIL_SYNCHRONIZATION_FAILED" });
+  expect(await operations.status()).toMatchObject({ health: "degraded", running: true, lastError: "FRANCE_TRAVAIL_NETWORK_FAILED" });
   release(); expect(await run).toMatchObject({ committed: true, scope: "complete" });
   expect(await operations.status()).toMatchObject({ health: "healthy", lastError: null });
   await manager(replay, { fetch: async () => { throw new Error("transient"); }, sleep: async () => undefined }).runNow({ runId: "failed-before-incremental" });

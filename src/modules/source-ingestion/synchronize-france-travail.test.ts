@@ -123,7 +123,9 @@ it("rejects unknown identities and missing required titles without canonical mut
   expect(await snapshot()).toEqual(before);
   const failures = await database.selectFrom("ingestion_run").selectAll().where("status", "=", "failed").execute();
   expect(failures).toHaveLength(2);
-  expect(failures.every(row => JSON.stringify(row.manifest) === JSON.stringify({ code: "ingestion-failed" }))).toBe(true);
+  for (const row of failures) {
+    expect(row.manifest).toEqual({ code: "ingestion-failed", failure: { reason: "coverage-incomplete" } });
+  }
 });
 
 it("uses environment credentials without exposing them in committed receipts", async () => {

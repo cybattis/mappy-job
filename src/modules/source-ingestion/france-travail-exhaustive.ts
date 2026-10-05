@@ -1,13 +1,17 @@
 import { FranceTravailIndex } from "./france-travail-index.js";
 import { createHash } from "node:crypto";
-import type { CollectionEvent, CollectionRequest } from "./adapter.js";
+import { AdapterFailure, type CollectionEvent, type CollectionRequest } from "./adapter.js";
 import { franceTravailObservation, type FranceTravailExhaustiveOptions, type FranceTravailPage, type FranceTravailSearch, type FranceTravailTransport } from "./france-travail-adapter.js";
 
 export const FRANCE_TRAVAIL_NATIONWIDE_PARTITION = "nationwide-exhaustive";
 const MIN_DATE = "0001-01-01T00:00:00Z";
 const MAX_DATE = "9999-12-31T23:59:59Z";
 const object = (value: unknown): value is Record<string, unknown> => value !== null && typeof value === "object" && !Array.isArray(value);
-const fail = (): never => { throw new Error("FRANCE_TRAVAIL_INCOMPLETE_COLLECTION"); };
+const fail = (): never => {
+  const error = new AdapterFailure("coverage-incomplete");
+  error.message = "FRANCE_TRAVAIL_INCOMPLETE_COLLECTION";
+  throw error;
+};
 const canonical = (value: unknown): string => {
   if (Array.isArray(value)) return `[${value.map(canonical).join(",")}]`;
   if (object(value)) return `{${Object.keys(value).sort().map(key => `${JSON.stringify(key)}:${canonical(value[key])}`).join(",")}}`;
@@ -18,13 +22,13 @@ type Records = Map<string, RecordEvidence>;
 type SearchResult = { total: number; rows: Records };
 function parse(page: FranceTravailPage, range = "0-149"): SearchResult {
   const [requestedFirst, requestedLast] = range.split("-").map(Number);
-  if (requestedFirst === 0 && page.status === 204 && page.contentRange === "*/0" && page.body == null) return { total: 0, rows: new Map() };
+  if (requestedFirst === 0 && page.status === 204 && (page.contentRange == null || page.contentRange === "*/0") && page.body == null) return { total: 0, rows: new Map() };
   const match = /^offres (0|[1-9]\d*)-(0|[1-9]\d*)\/(0|[1-9]\d*)$/.exec(page.contentRange ?? "");
   if (!match || !object(page.body) || !Array.isArray(page.body.resultats)) return fail();
   const first = Number(match[1]), last = Number(match[2]), total = Number(match[3]);
   if (!Number.isSafeInteger(total) || total < 1 || total > 2_000_000 || first !== requestedFirst ||
       last !== Math.min(requestedLast, total - 1) || last < first ||
-      page.status !== (last === total - 1 ? 200 : 206) || page.body.resultats.length !== last - first + 1) return fail();
+      (page.status !== 200 && page.status !== 206) || page.body.resultats.length !== last - first + 1) return fail();
   const rows: Records = new Map();
   for (const row of page.body.resultats) {
     if (!object(row) || typeof row.id !== "string" || !/^[A-Za-z0-9]+$/.test(row.id)) return fail();

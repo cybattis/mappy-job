@@ -3,8 +3,9 @@ import { randomUUID } from "node:crypto";
 import { setTimeout as delay } from "node:timers/promises";
 import { sql, type Kysely } from "kysely";
 import type { DatabaseSchema } from "../../server/database.js";
-import type { CollectionManifest, Diagnostic } from "../source-ingestion/adapter.js";
-import type { SourceIngestionResult } from "../source-ingestion/ingest-source.js";
+import type { AdapterFailureDetails, CollectionManifest, Diagnostic } from "../source-ingestion/adapter.js";
+import { SourceIngestionError, type SourceIngestionResult } from "../source-ingestion/ingest-source.js";
+import { adapterFailureSchema } from "../source-ingestion/adapter-contract.js";
 import { synchronizeFranceTravail } from "../source-ingestion/synchronize-france-travail.js";
 import { withFranceTravailLock, isFranceTravailLocked } from "../source-ingestion/france-travail-lock.js";
 import { refreshFranceTravailLifecycle } from "../source-ingestion/listing-lifecycle.js";
@@ -23,6 +24,7 @@ export type OperationReport = {
   attempts: number; retries: number; rateLimits: number; retryAfterSeconds: number | null; retryAfterUnsupported?: true;
   coverage: CollectionManifest["coverage"] | null; partitions: { expected: number; completed: number }; complete: boolean; committed: boolean;
   status: "running" | "completed" | "incomplete" | "failed";
+  failure?: AdapterFailureDetails;
   counts: SourceIngestionResult["counts"]; ingestionRunId: string | null;
 };
 export type FranceTravailStatus = {
@@ -50,9 +52,19 @@ const operationSchema = z.object({
   complete: z.boolean(), committed: z.boolean(), status: z.enum(["running", "completed", "incomplete", "failed"]),
   counts: z.object({ fetched: boundedCount, accepted: boundedCount, quarantined: boundedCount, updated: boundedCount, withdrawn: boundedCount }).strict(),
   ingestionRunId: z.uuid().nullable(),
+  failure: adapterFailureSchema.optional(),
 }).strict();
+const failureCodes: Record<AdapterFailureDetails["reason"], string> = {
+  authentication: "FRANCE_TRAVAIL_AUTHENTICATION_FAILED", authorization: "FRANCE_TRAVAIL_API_ACCESS_DENIED",
+  credentials: "FRANCE_TRAVAIL_CREDENTIALS_INVALID", request: "FRANCE_TRAVAIL_REQUEST_REJECTED",
+  configuration: "FRANCE_TRAVAIL_CONFIGURATION_INVALID", timeout: "FRANCE_TRAVAIL_REQUEST_TIMEOUT",
+  cancelled: "FRANCE_TRAVAIL_CANCELLED", network: "FRANCE_TRAVAIL_NETWORK_FAILED",
+  redirect: "FRANCE_TRAVAIL_REDIRECT_REJECTED", "invalid-response": "FRANCE_TRAVAIL_RESPONSE_INVALID",
+  http: "FRANCE_TRAVAIL_HTTP_FAILED", "coverage-incomplete": "FRANCE_TRAVAIL_COVERAGE_INCOMPLETE",
+};
 const errors = new Set(["FRANCE_TRAVAIL_CANCELLED", "FRANCE_TRAVAIL_SYNCHRONIZATION_DENIED", "FRANCE_TRAVAIL_CREDENTIALS_REQUIRED",
-  "FRANCE_TRAVAIL_CREDENTIALS_INVALID", "FRANCE_TRAVAIL_BUSY", "FRANCE_TRAVAIL_SYNCHRONIZATION_FAILED", "FRANCE_TRAVAIL_INCOMPLETE", "FRANCE_TRAVAIL_RATE_LIMITED", "FRANCE_TRAVAIL_RATE_LIMIT_UNSUPPORTED"]);
+  "FRANCE_TRAVAIL_CREDENTIALS_INVALID", "FRANCE_TRAVAIL_BUSY", "FRANCE_TRAVAIL_SYNCHRONIZATION_FAILED", "FRANCE_TRAVAIL_INCOMPLETE", "FRANCE_TRAVAIL_RATE_LIMITED", "FRANCE_TRAVAIL_RATE_LIMIT_UNSUPPORTED",
+  "FRANCE_TRAVAIL_DESTINATION_CHECK_FAILED", ...Object.values(failureCodes)]);
 function readReport(value: unknown): OperationReport | null {
   const parsed = operationSchema.safeParse(value);
   return parsed.success ? parsed.data : null;
@@ -67,14 +79,19 @@ const collectionSchema = z.object({ coverage: coverageSchema.optional(),
 const instant = (value: Date | null | undefined) => value?.toISOString() ?? null;
 function errorCode(error: unknown, signal: AbortSignal): string {
   if (signal.aborted) return "FRANCE_TRAVAIL_CANCELLED";
+  if (error instanceof SourceIngestionError && error.failure) return failureCodes[error.failure.reason];
   const message = error instanceof Error ? error.message : "";
+  if (message === "Source destination check failed") return "FRANCE_TRAVAIL_DESTINATION_CHECK_FAILED";
   if (message.includes("denied") || message === "FRANCE_TRAVAIL_SYNCHRONIZATION_DENIED") return "FRANCE_TRAVAIL_SYNCHRONIZATION_DENIED";
   if (["FRANCE_TRAVAIL_CREDENTIALS_REQUIRED", "FRANCE_TRAVAIL_CREDENTIALS_INVALID", "FRANCE_TRAVAIL_BUSY", "FRANCE_TRAVAIL_RATE_LIMITED", "FRANCE_TRAVAIL_RATE_LIMIT_UNSUPPORTED"].includes(message)) return message;
   if (message.toLowerCase().includes("busy") || message.includes("locked")) return "FRANCE_TRAVAIL_BUSY";
   if (message.includes("cancelled")) return "FRANCE_TRAVAIL_CANCELLED";
   return "FRANCE_TRAVAIL_SYNCHRONIZATION_FAILED";
 }
-const retryable = (code: string) => code === "FRANCE_TRAVAIL_SYNCHRONIZATION_FAILED";
+const retryable = (code: string, failure?: AdapterFailureDetails) => code === "FRANCE_TRAVAIL_HTTP_FAILED"
+  ? failure?.httpStatus === undefined || failure.httpStatus === 429 || failure.httpStatus >= 500
+  : ["FRANCE_TRAVAIL_SYNCHRONIZATION_FAILED", "FRANCE_TRAVAIL_NETWORK_FAILED", "FRANCE_TRAVAIL_REQUEST_TIMEOUT",
+    "FRANCE_TRAVAIL_COVERAGE_INCOMPLETE", "FRANCE_TRAVAIL_DESTINATION_CHECK_FAILED"].includes(code);
 
 export function createFranceTravailOperations(options: Options) {
   const { database } = options;
@@ -207,6 +224,7 @@ export function createFranceTravailOperations(options: Options) {
       const abort = signal();
       for (let attempt = 1; attempt <= 4; attempt++) {
         report.attempts = attempt; report.retries = attempt - 1;
+        delete report.failure;
         let attemptHint: number | null = null;
         let unsupportedHint = false;
         await persist(reserved, report, lastError, null);
@@ -238,6 +256,7 @@ export function createFranceTravailOperations(options: Options) {
           break;
         } catch (error) {
           lastError = errorCode(error, abort);
+          if (error instanceof SourceIngestionError && error.failure) report.failure = { ...error.failure };
           if (report.committed) break;
           const failed = await reserved.selectFrom("ingestion_run").select(["id", "fetched_count", "accepted_count", "quarantined_count"])
             .where("source_key", "=", SOURCE).where("run_key", "=", `${runId}:attempt:${attempt}`).executeTakeFirst();
@@ -246,13 +265,13 @@ export function createFranceTravailOperations(options: Options) {
             report.counts = { fetched: failed.fetched_count, accepted: failed.accepted_count,
               quarantined: failed.quarantined_count, updated: 0, withdrawn: 0 };
           }
-          if (retryable(lastError) && unsupportedHint) { lastError = "FRANCE_TRAVAIL_RATE_LIMIT_UNSUPPORTED"; break; }
-          if (retryable(lastError) && attemptHint !== null && attemptHint > 2) {
+          if (retryable(lastError, report.failure) && unsupportedHint) { lastError = "FRANCE_TRAVAIL_RATE_LIMIT_UNSUPPORTED"; break; }
+          if (retryable(lastError, report.failure) && attemptHint !== null && attemptHint > 2) {
             lastError = "FRANCE_TRAVAIL_RATE_LIMITED";
             deferredUntil = new Date(now().getTime() + attemptHint * 1_000);
             break;
           }
-          if (attempt === 4 || !retryable(lastError)) break;
+          if (attempt === 4 || !retryable(lastError, report.failure)) break;
           const jitter = 1 + Math.min(1, Math.max(0, random())) * 100;
           const milliseconds = Math.min(2_000, Math.max(250 * 2 ** (attempt - 1) + jitter, (attemptHint ?? 0) * 1_000));
           await persist(reserved, report, lastError, null);

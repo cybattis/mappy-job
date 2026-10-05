@@ -123,7 +123,7 @@ export class FranceTravailAdapter implements SourceAdapter {
         break;
       }
       request.signal?.throwIfAborted();
-      if (next === 0 && page?.status === 204 && page.contentRange === "*/0" && page.body == null) {
+      if (next === 0 && page?.status === 204 && (page.contentRange == null || page.contentRange === "*/0") && page.body == null) {
         total = 0;
         break;
       }
@@ -142,7 +142,6 @@ export class FranceTravailAdapter implements SourceAdapter {
       if (!Number.isSafeInteger(first) || !Number.isSafeInteger(last) ||
         !Number.isSafeInteger(reportedTotal) || first !== next || last > end ||
         last < first || reportedTotal <= last || (total !== null && reportedTotal !== total) ||
-        page.status !== (last === reportedTotal - 1 ? 200 : 206) ||
         rows.length !== last - first + 1 || last !== Math.min(end, reportedTotal - 1)) {
         consistent = false;
         yield { kind: "diagnostic", diagnostic: { code: "retrieval-failed", attempt: 1 } };

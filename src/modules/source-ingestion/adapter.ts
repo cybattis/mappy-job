@@ -78,3 +78,17 @@ export interface SourceAdapter {
   readonly sourceKey: string;
   collect(request: CollectionRequest): AsyncIterable<CollectionEvent>;
 }
+
+// Source-neutral retrieval failures carry only closed, sanitized evidence.
+export const adapterFailureReasons = ["authentication", "authorization", "credentials", "request", "configuration",
+  "timeout", "cancelled", "network", "redirect", "invalid-response", "http", "coverage-incomplete"] as const;
+export type AdapterFailureDetails = { reason: typeof adapterFailureReasons[number]; httpStatus?: number };
+export class AdapterFailure extends Error implements AdapterFailureDetails {
+  readonly reason: AdapterFailureDetails["reason"];
+  readonly httpStatus?: number;
+  constructor(reason: AdapterFailureDetails["reason"], httpStatus?: number) {
+    super("Source retrieval failed");
+    this.reason = reason;
+    this.httpStatus = httpStatus;
+  }
+}

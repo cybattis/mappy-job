@@ -20,7 +20,11 @@ catalog, France Travail complete and incremental synchronization, lifecycle
 recovery, Source status, and the repeatable owner journey. Verification uses
 authored Source responses; no live nationwide synchronization is claimed.
 
-The latest `pnpm test:owner-journey` passes typecheck, build, 754 tests across 48
+France Travail status and controls now have a dedicated page. Synchronization
+accepts valid terminal HTTP 206 pages and headerless empty HTTP 204 responses;
+specific safe failure reasons replace generic errors when evidence is available.
+
+The latest `pnpm test:owner-journey` passes typecheck, build, 785 tests across 49
 files, disposable startup/restart, and credential-exclusion proofs. See the
 [owner journey guide](docs/first-slice-owner-journey.md) for verification and live
 startup commands.

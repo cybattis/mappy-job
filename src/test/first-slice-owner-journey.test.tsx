@@ -165,7 +165,7 @@ it("proves first-slice owner synchronization, safe inspection, lifecycle recover
     expect(await run("owner-source-exception", "complete")).toMatchObject({ committed: false, status: "failed" });
     expect(await snapshot()).toEqual(updated);
     const failedStatus = await json("/api/sources/france-travail/status");
-    expect(failedStatus).toMatchObject({ health: "degraded", lastError: "FRANCE_TRAVAIL_SYNCHRONIZATION_FAILED" });
+    expect(failedStatus).toMatchObject({ health: "degraded", lastError: "FRANCE_TRAVAIL_NETWORK_FAILED" });
     expect(JSON.stringify(failedStatus)).not.toContain("PRIVATE_PROVIDER_BODY"); sourceException = false;
     await remount(); expect(container.querySelector('[role="alert"]')?.textContent).toContain("failed or is incomplete");
 

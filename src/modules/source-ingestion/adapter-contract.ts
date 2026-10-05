@@ -1,4 +1,15 @@
-import type { CollectionEvent, CollectionManifest } from "./adapter.js";
+import { z } from "zod";
+import { AdapterFailure, adapterFailureReasons, type AdapterFailureDetails, type CollectionEvent, type CollectionManifest } from "./adapter.js";
+
+export const adapterFailureSchema = z.object({
+  reason: z.enum(adapterFailureReasons), httpStatus: z.number().int().min(100).max(599).optional(),
+}).strict();
+
+export function readAdapterFailure(error: unknown): AdapterFailureDetails | undefined {
+  if (!(error instanceof AdapterFailure)) return undefined;
+  const parsed = adapterFailureSchema.safeParse({ reason: error.reason, httpStatus: error.httpStatus });
+  return parsed.success ? parsed.data : undefined;
+}
 
 // Core must still validate records and commit atomically before trusting a checkpoint.
 export const validateCollection = (

@@ -9,6 +9,20 @@ const healthMessage: Record<FranceTravailStatus["health"], string> = {
   unconfigured: "France Travail credentials are not configured. Sample and offline datasets remain available.",
   denied: "France Travail Source approval or permitted domains do not allow synchronization.",
 };
+const failureMessage: Record<string, string> = {
+  FRANCE_TRAVAIL_AUTHENTICATION_FAILED: "France Travail rejected authentication. Check the client credentials and application access to the job-offers API.",
+  FRANCE_TRAVAIL_API_ACCESS_DENIED: "France Travail denied API access. Check that the application is authorized for the job-offers API.",
+  FRANCE_TRAVAIL_REQUEST_REJECTED: "France Travail rejected the synchronization request.",
+  FRANCE_TRAVAIL_CONFIGURATION_INVALID: "France Travail synchronization configuration is invalid.",
+  FRANCE_TRAVAIL_CREDENTIALS_INVALID: "France Travail credentials could not be read or validated.",
+  FRANCE_TRAVAIL_REQUEST_TIMEOUT: "France Travail did not respond before the request deadline.",
+  FRANCE_TRAVAIL_NETWORK_FAILED: "France Travail could not be reached.",
+  FRANCE_TRAVAIL_REDIRECT_REJECTED: "France Travail returned an unexpected redirect. Synchronization stopped safely.",
+  FRANCE_TRAVAIL_RESPONSE_INVALID: "France Travail returned a response the collector could not validate. Previous catalog data is preserved.",
+  FRANCE_TRAVAIL_HTTP_FAILED: "France Travail returned an unsuccessful HTTP status. See the last synchronization run for the status.",
+  FRANCE_TRAVAIL_COVERAGE_INCOMPLETE: "The France Travail view changed or could not be collected completely. Previous catalog data is preserved.",
+  FRANCE_TRAVAIL_DESTINATION_CHECK_FAILED: "An application destination could not be checked. Previous catalog data is preserved.",
+};
 
 export const SourceStatusPanel: React.FC<{ mode?: "page" | "banner" | "hidden"; onChange?: () => void }> = ({ mode = "page", onChange }) => {
   const [status, setStatus] = useState<FranceTravailStatus | null>(null);
@@ -78,6 +92,7 @@ export const SourceStatusPanel: React.FC<{ mode?: "page" | "banner" | "hidden"; 
     <p role={error || (status && status.health !== "healthy") ? "alert" : "status"}>
       {message}
     </p>
+    {status?.lastError && failureMessage[status.lastError] && <p role="alert">{failureMessage[status.lastError]}</p>}
     {retryUnsupported ? <p role="alert">France Travail requested a retry delay that cannot be scheduled safely. Synchronization is paused.</p> :
       rateLimited && <p role="alert">France Travail limits requests until {status?.nextRunAt}. Run now becomes available after that time.</p>}
     {status && <>

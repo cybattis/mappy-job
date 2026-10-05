@@ -1,6 +1,6 @@
 import { readFranceTravailCredentials } from "./france-travail-credentials.js";
 import { setTimeout as delay } from "node:timers/promises";
-import type { Diagnostic } from "./adapter.js";
+import { AdapterFailure, type AdapterFailureDetails, type Diagnostic } from "./adapter.js";
 import type { FranceTravailPage, FranceTravailSearch, FranceTravailTransport } from "./france-travail-adapter.js";
 
 // Fixed credential authority, trusted separately from registry-approved data API hosts.
@@ -25,10 +25,18 @@ export type FranceTravailTransportOptions = {
 
 type FailureCode = "authorization" | "credentials" | "range" | "timeout" | "cancelled" |
   "network" | "redirect" | "body" | "response" | "authentication" | "http" | "configuration";
-class TransportFailure extends Error {
-  constructor(code: FailureCode) { super(`FRANCE_TRAVAIL_TRANSPORT_${code.toUpperCase()}`); }
+class TransportFailure extends AdapterFailure {
+  constructor(code: FailureCode, httpStatus?: number) {
+    const reason: AdapterFailureDetails["reason"] = code === "range" ? "request"
+      : code === "body" || code === "response" ? "invalid-response"
+      : code === "http" && httpStatus === 403 ? "authorization"
+      : code === "http" && httpStatus === 400 ? "request"
+      : code === "http" && httpStatus === 401 ? "authentication" : code;
+    super(reason, httpStatus);
+    this.message = `FRANCE_TRAVAIL_TRANSPORT_${code.toUpperCase()}`;
+  }
 }
-const failure = (code: FailureCode): Error => new TransportFailure(code);
+const failure = (code: FailureCode, httpStatus?: number): Error => new TransportFailure(code, httpStatus);
 const object = (value: unknown): value is Record<string, unknown> =>
   value !== null && typeof value === "object" && !Array.isArray(value);
 const cancelBody = (response: Response): void => { void response.body?.cancel().catch(() => {}); };
@@ -55,9 +63,9 @@ async function readJson(response: Response, limit: number, signal: AbortSignal):
   const length = response.headers.get("content-length");
   if (length !== null && (!/^\d+$/.test(length) || Number(length) > limit)) {
     cancelBody(response);
-    throw failure("body");
+    throw failure("body", response.status);
   }
-  if (!response.body) throw failure("body");
+  if (!response.body) throw failure("body", response.status);
   const reader = response.body.getReader();
   const chunks: Uint8Array[] = [];
   let size = 0;
@@ -69,7 +77,7 @@ async function readJson(response: Response, limit: number, signal: AbortSignal):
       const { done, value } = await reader.read();
       if (done) break;
       size += value.byteLength;
-      if (size > limit) throw failure("body");
+      if (size > limit) throw failure("body", response.status);
       chunks.push(value);
     }
     signal.throwIfAborted();
@@ -79,7 +87,7 @@ async function readJson(response: Response, limit: number, signal: AbortSignal):
     return JSON.parse(new TextDecoder("utf-8", { fatal: true }).decode(bytes));
   } catch {
     cancel();
-    throw failure("body");
+    throw failure("body", response.status);
   } finally {
     signal.removeEventListener("abort", cancel);
     reader.releaseLock();
@@ -133,7 +141,7 @@ export function createFranceTravailTransport(options: FranceTravailTransportOpti
           if (response.redirected || (response.url !== "" && response.url !== url) ||
             (response.status >= 300 && response.status < 400)) {
             cancelBody(response);
-            throw failure("redirect");
+            throw failure("redirect", response.status);
           }
           if (response.status === 429 || (response.status >= 500 && response.status <= 599)) {
             retryMs = retryDelay(response.headers.get("retry-after"), attempt);
@@ -143,9 +151,9 @@ export function createFranceTravailTransport(options: FranceTravailTransportOpti
               emit({ code: "rate-limit", attempt: attempt + 1,
                 ...(hint !== undefined && hint > 86_400 ? { retryAfterUnsupported: true as const }
                   : { retryAfterSeconds: hint ?? retryMs / 1_000 }) });
-              if (hint !== undefined && hint > MAX_RETRY_DELAY_MS / 1_000) throw failure("http");
+              if (hint !== undefined && hint > MAX_RETRY_DELAY_MS / 1_000) throw failure("http", response.status);
             }
-            if (attempt === retryLimit) throw failure("http");
+            if (attempt === retryLimit) throw failure("http", response.status);
             return undefined;
           }
           return decode(response, controller.signal, limit);
@@ -157,7 +165,7 @@ export function createFranceTravailTransport(options: FranceTravailTransportOpti
         if (outerSignal?.aborted) throw failure("cancelled");
         // Only our allowlisted codes escape, never upstream messages, headers or causes.
         if (error instanceof TransportFailure) throw error;
-        throw failure("response");
+        throw failure("response", response?.status);
       } finally {
         clearTimeout(timer);
         controller.signal.removeEventListener("abort", rejectAbort);
@@ -182,13 +190,13 @@ export function createFranceTravailTransport(options: FranceTravailTransportOpti
         body: new URLSearchParams({ grant_type: "client_credentials", client_id: credentials.clientId,
           client_secret: credentials.clientSecret, scope: SCOPE }).toString() };
     }, TOKEN_BODY_LIMIT, async (response, requestSignal, limit) => {
-      if (response.status !== 200) { cancelBody(response); throw failure("authentication"); }
+      if (response.status !== 200) { cancelBody(response); throw failure("authentication", response.status); }
       const body = await readJson(response, limit, requestSignal);
       if (!object(body) || typeof body.access_token !== "string" ||
         !/^[A-Za-z0-9._~+\/-]+=*$/.test(body.access_token) || body.access_token.length > 8_192 ||
         typeof body.token_type !== "string" || body.token_type.toLowerCase() !== "bearer" ||
         typeof body.expires_in !== "number" || !Number.isFinite(body.expires_in) ||
-        body.expires_in <= 0 || body.expires_in > 86_400) throw failure("authentication");
+        body.expires_in <= 0 || body.expires_in > 86_400) throw failure("authentication", response.status);
       return { value: body.access_token, expiresAt: Date.now() + body.expires_in * 1_000 };
     }, signal);
   }
@@ -207,7 +215,7 @@ export function createFranceTravailTransport(options: FranceTravailTransportOpti
         }, signal);
         if (page.status !== 401) return page;
         token = null;
-        if (refresh === 1) throw failure("authentication");
+        if (refresh === 1) throw failure("authentication", 401);
         await authenticate(signal);
       }
       throw failure("authentication");
@@ -217,9 +225,9 @@ export function createFranceTravailTransport(options: FranceTravailTransportOpti
     }
   }
   const searchPage = async (response: Response, signal: AbortSignal, limit: number): Promise<FranceTravailPage> => {
-    if (![200, 206, 204].includes(response.status)) { cancelBody(response); throw failure("http"); }
+    if (![200, 206, 204].includes(response.status)) { cancelBody(response); throw failure("http", response.status); }
     const contentRange = response.headers.get("content-range");
-    if (contentRange !== null && contentRange.length > 100) { cancelBody(response); throw failure("response"); }
+    if (contentRange !== null && contentRange.length > 100) { cancelBody(response); throw failure("response", response?.status); }
     if (response.status === 204) { cancelBody(response); return { status: 204, contentRange }; }
     return { status: response.status, contentRange, body: await readJson(response, limit, signal) };
   };
@@ -256,7 +264,7 @@ export function createFranceTravailTransport(options: FranceTravailTransportOpti
     if (typeof id !== "string" || !/^[A-Za-z0-9]{1,128}$/.test(id)) throw failure("range");
     return dataRequest(`${DATA_API_URL}/offres/${id}`, signal, async (response, requestSignal, limit) => {
       if (response.status === 204) { cancelBody(response); return { status: 204, contentRange: null }; }
-      if (response.status !== 200) { cancelBody(response); throw failure("http"); }
+      if (response.status !== 200) { cancelBody(response); throw failure("http", response.status); }
       return { status: 200, contentRange: null, body: await readJson(response, limit, requestSignal) };
     });
   };
@@ -264,9 +272,9 @@ export function createFranceTravailTransport(options: FranceTravailTransportOpti
     if (!["metiers", "typesContrats"].includes(kind)) throw failure("range");
     const page = await dataRequest(`${DATA_API_URL}/referentiel/${kind}`, signal,
       async (response, requestSignal, limit) => {
-        if (response.status !== 200) { cancelBody(response); throw failure("http"); }
+        if (response.status !== 200) { cancelBody(response); throw failure("http", response.status); }
         const body = await readJson(response, limit, requestSignal);
-        if (!Array.isArray(body) || body.length > 10_000) throw failure("response");
+        if (!Array.isArray(body) || body.length > 10_000) throw failure("response", response?.status);
         return { status: 200, contentRange: null, body };
       });
     return page.body;

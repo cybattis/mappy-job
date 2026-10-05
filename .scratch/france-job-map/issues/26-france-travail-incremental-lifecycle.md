@@ -57,3 +57,16 @@ database tests and the combined HTTP/React journey prove purge, stale hiding,
 incomplete-run isolation, suppression and restart persistence. `git diff --check`
 passes. See [the runnable journey](../../../docs/first-slice-owner-journey.md).
 No live Source requests or owner database mutation were used for this proof.
+
+## Comments
+
+2026-10-05 synchronization failure follow-up: fixed terminal HTTP 206 and
+headerless empty HTTP 204 handling without weakening range, partition, matching
+traversal or deletion evidence. Validated Source-neutral failure reasons and
+optional HTTP status now survive ingestion into receipts and operation reports;
+the dedicated page explains fixed errors. Permanent authentication, authorization,
+request and response failures stop after one attempt. Temporary failures retain
+bounded retries and durable Source delay handling. The complete owner gate passes
+typecheck, build, 785 tests across 49 files, disposable restart and credential
+exclusion checks. The owner's localhost is unreachable from this workspace;
+the original live failure cause remains unconfirmed.
