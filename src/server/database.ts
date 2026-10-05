@@ -8,6 +8,10 @@ type DefaultedJsonColumn = ColumnType<unknown, string | undefined, string>;
 type NullableJsonColumn = ColumnType<unknown, string | null, string | null>;
 
 export type DatabaseSchema = {
+  source_operation_state: {
+    source_key: string; operation_key: string; report: JsonColumn; last_error: string | null;
+    next_run_at: NullableTimestamp; updated_at: Timestamp;
+  };
   source_registry: {
     source_key: string;
     display_name: string;

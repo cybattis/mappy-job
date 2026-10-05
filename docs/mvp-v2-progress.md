@@ -116,6 +116,48 @@ nonblocking large-chunk warning. No live full synchronization, owner database
 mutation, credential exposure, or physical-browser proof is claimed. Owner
 migration-lock work remains separate.
 
+## France Travail lifecycle and first-slice verification (2026-10-05)
+
+Issues [26](../.scratch/france-job-map/issues/26-france-travail-incremental-lifecycle.md)
+and [27](../.scratch/france-job-map/issues/27-first-slice-owner-journey-verification.md)
+are resolved. The application now runs startup catch-up, 15-minute incremental
+collection and daily complete reconciliation through the same manager as manual
+CLI and HTTP Run now. PostgreSQL advisory locking spans collection, publication
+and retry backoff. Migration 005 persists bounded reports and scheduling state.
+Source approval, credentials, API and application domains remain mandatory.
+
+Incremental publication selects records from the committed checkpoint with a
+one-second overlap; the checked API's creation-date filters require a validated
+nationwide traversal. It never advances full freshness or proves absence deletion.
+Complete missing records require positive detail evidence. Expiry and withdrawal
+purge bodies, destinations, location projections and derived publication dates,
+while preserving minimal identity/history and explicit owner suppression. Stale
+listings stay hidden until complete recovery. Source status and its persistent
+banner clear selected Apply links when evidence changes.
+
+Retryable failures receive at most three retries with exponential backoff and
+jitter. Longer supported Source hints defer collection without a blocking wait;
+the deadline also guards manual attempts and survives restart. Hints beyond the
+supported 24-hour range pause collection for operator review. Failed recovery
+retains degradation until successful complete commit. Default manual and scheduled
+recovery select complete collection; explicit incremental collection cannot erase
+that failure state.
+
+`pnpm test:owner-journey` passes typecheck, production build, **754 tests across
+48 files**, disposable Compose startup/restart and credential-exclusion proofs.
+Focused adapter/transport, manager, lifecycle and UI regressions pass; independent
+review found no remaining blockers; `git diff --check` passes. The combined real
+PostGIS/HTTP/React journey proves canonical/provenance values, safe Apply evidence,
+replay and failure isolation, stale hiding, purge, suppression, full recovery,
+verified backup restoration and persisted restart state. See
+[the one-command journey](first-slice-owner-journey.md).
+
+No live Source collection, owner database mutation or physical-browser proof is
+claimed. Vite's large-chunk warning remains nonblocking. Existing owner migration
+locking work remains uncommitted and separate; its test expectations were updated
+for migration 005. Existing sample atlas and offline La bonne alternance groundwork
+are preserved without later production feature expansion.
+
 ## Verified slice
 
 Baseline: `c5b4d9e`. This slice removes terms gates and adds regressions for missing,

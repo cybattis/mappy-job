@@ -4,6 +4,7 @@ import * as fs from "node:fs/promises";
 import * as os from "node:os";
 
 import { createServer } from "./create-server.js";
+import type { FranceTravailStatus, OperationReport } from "../../modules/local-operations/france-travail-operations.js";
 
 const readiness = {
   overall: "ready" as const,
@@ -14,6 +15,42 @@ const readiness = {
 };
 
 describe("HTTP shell", () => {
+  it("requires same-origin local JSON for Source runs and sanitizes operational errors", async () => {
+    const status: FranceTravailStatus = { sourceKey: "france-travail", health: "stale", running: false,
+      lastCompleteAt: null, nextFreshnessDeadline: null, nextRunAt: null,
+      counts: { available: 0, stale: 1, withdrawn: 0, suppressed: 0 }, lastError: null, lastRun: null };
+    const report: OperationReport = { runId: "local-one", mode: "manual", scope: "complete", startedAt: "2026-10-05T00:00:00Z",
+      completedAt: "2026-10-05T00:00:01Z", baseCheckpoint: null, checkpoint: "2026-10-05T00:00:00Z", attempts: 1,
+      retries: 0, rateLimits: 0, retryAfterSeconds: null, coverage: null, partitions: { expected: 1, completed: 1 },
+      complete: true, committed: true, status: "completed", counts: { fetched: 1, accepted: 1, updated: 1, quarantined: 0, withdrawn: 0 }, ingestionRunId: null };
+    const operations = { status: vi.fn(async () => status), runNow: vi.fn(async () => report) };
+    const origin = "http://127.0.0.1:3080";
+    const app = await createServer({ allowedOrigins: [origin] }, async () => readiness, undefined, undefined, operations);
+    const headers = { host: "127.0.0.1:3080", origin, "content-type": "application/json" };
+    try {
+      expect((await app.inject({ url: "/api/sources/france-travail/status", headers })).json()).toEqual(status);
+      for (const bad of [{ host: "remote.example", origin }, { host: headers.host, origin: "https://remote.example" },
+        { host: headers.host }, { ...headers, origin: "http://localhost:3080" }]) {
+        expect((await app.inject({ method: "POST", url: "/api/sources/france-travail/run-now", headers: bad, payload: {} })).statusCode).toBe(403);
+      }
+      expect(operations.runNow).not.toHaveBeenCalled();
+      expect((await app.inject({ method: "POST", url: "/api/sources/france-travail/run-now", headers,
+        payload: { runId: "https://private.example/?token=secret" } })).statusCode).toBe(400);
+      const result = await app.inject({ method: "POST", url: "/api/sources/france-travail/run-now", headers,
+        payload: { runId: "local-one", scope: "complete" } });
+      expect(result.json()).toEqual(report);
+      expect(operations.runNow).toHaveBeenCalledWith({ runId: "local-one", scope: "complete", mode: "manual" });
+      operations.runNow.mockRejectedValue(new Error("Source busy"));
+      expect((await app.inject({ method: "POST", url: "/api/sources/france-travail/run-now", headers, payload: {} })).statusCode).toBe(409);
+      operations.runNow.mockRejectedValue(new Error("private-token raw-provider-body"));
+      const failure = await app.inject({ method: "POST", url: "/api/sources/france-travail/run-now", headers, payload: {} });
+      expect(failure.statusCode).toBe(503);
+      expect(failure.json()).toEqual({ error: "Source synchronization unavailable" });
+      operations.status.mockRejectedValue(new Error("private-token raw-provider-body"));
+      expect((await app.inject({ url: "/api/sources/france-travail/status", headers })).json()).toEqual({ error: "Local service unavailable" });
+    } finally { await app.close(); }
+  });
+
   it("returns browser-visible readiness on local requests", async () => {
     const app = await createServer({ allowedOrigins: ["http://127.0.0.1:3080"] }, async () => readiness);
 

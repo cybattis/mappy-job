@@ -1,0 +1,259 @@
+import { mkdtemp, rm } from "node:fs/promises";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { sql } from "kysely";
+import { afterAll, beforeAll, beforeEach, expect, it, vi } from "vitest";
+import { createDatabase } from "../../server/database.js";
+import { runMigrations } from "../../server/commands/migrate.js";
+import { startIsolatedPostgis, type IsolatedDatabase } from "../../test/postgis-harness.js";
+import { createFranceTravailReplay } from "../../test/france-travail-replay.js";
+import { createFranceTravailOperations } from "./france-travail-operations.js";
+import { up as operationsUp, down as operationsDown } from "../../server/migrations/005-source-operation-state.js";
+import { withFranceTravailLock } from "../source-ingestion/france-travail-lock.js";
+
+let isolated: IsolatedDatabase;
+let database: ReturnType<typeof createDatabase>;
+let directory: string;
+const destinations = { resolve: async () => ["93.184.216.34"], head: async () => ({ status: 200 }) };
+let clock: Date;
+beforeAll(async () => {
+  isolated = await startIsolatedPostgis(); database = createDatabase(isolated.connectionString);
+  directory = await mkdtemp(join(tmpdir(), "ft-operations-"));
+  await runMigrations(isolated.connectionString, directory, { create: isolated.createBackup, verify: isolated.verifyBackup });
+}, 60_000);
+beforeEach(async () => {
+  await sql`truncate source_operation_state, job_listing, employment_opportunity, ingestion_run, source_sync_state cascade`.execute(database);
+  await database.updateTable("source_registry").set({ permission_status: "approved" }).where("source_key", "=", "france-travail").execute();
+  clock = new Date(Date.now() + 60_000);
+});
+afterAll(async () => { await database?.destroy(); await isolated?.stop(); if (directory) await rm(directory, { recursive: true, force: true }); });
+const manager = (replay: ReturnType<typeof createFranceTravailReplay>, extra = {}) => createFranceTravailOperations({
+  database, env: replay.env, fetch: replay.fetch, destinationDependencies: destinations, now: () => clock, ...extra,
+});
+
+it("starts complete on clean state, persists status and operation-key replay without requests", async () => {
+  const replay = createFranceTravailReplay(1); const operations = manager(replay);
+  const result = await operations.runNow({ runId: "owner-run" });
+  expect(result).toMatchObject({ mode: "manual", scope: "complete", status: "completed", complete: true, committed: true, attempts: 1, retries: 0 });
+  expect(result.coverage?.records).toBe(1);
+  const calls = replay.calls.length;
+  expect(await manager(replay).runNow({ runId: "owner-run" })).toEqual(result);
+  expect(replay.calls).toHaveLength(calls);
+  expect(await operations.status()).toMatchObject({ health: "healthy", running: false, counts: { available: 1 }, lastRun: result, lastError: null });
+  expect((await operations.status()).nextRunAt).toBe(new Date(clock.getTime() + 900_000).toISOString());
+});
+it("scheduled cadence resumes persisted due time and incremental does not refresh full reconciliation", async () => {
+  const replay = createFranceTravailReplay(1); const operations = manager(replay);
+  expect((await operations.tick())?.scope).toBe("complete");
+  const initial = (await operations.status()).lastCompleteAt;
+  expect(await manager(replay).tick()).toBeNull();
+  clock = new Date(clock.getTime() + 900_001);
+  expect((await manager(replay).tick())?.scope).toBe("incremental");
+  expect((await operations.status()).lastCompleteAt).toBe(initial);
+  clock = new Date(clock.getTime() + 86_400_000);
+  expect((await manager(replay).tick())?.scope).toBe("complete");
+});
+it("exhausts exactly three retries with bounded exponential positive jitter and persists restart cooldown", async () => {
+  const replay = createFranceTravailReplay(1); const waits: number[] = []; const fetch = vi.fn(async () => { throw new Error("SECRET provider error"); });
+  const operations = manager(replay, { fetch, random: () => 0.5, sleep: async (milliseconds: number) => { waits.push(milliseconds); } });
+  const result = await operations.runNow({ runId: "retry-run" });
+  expect(result).toMatchObject({ status: "failed", committed: false, attempts: 4, retries: 3 });
+  expect(waits).toEqual([301, 551, 1051]);
+  expect(fetch).toHaveBeenCalledTimes(4);
+  expect(await manager(replay).tick()).toBeNull();
+  const persisted = await database.selectFrom("source_operation_state").selectAll().executeTakeFirstOrThrow();
+  expect(JSON.stringify(persisted)).not.toContain("SECRET");
+  expect(persisted.last_error).toBe("FRANCE_TRAVAIL_SYNCHRONIZATION_FAILED");
+});
+it("honors bounded rate-limit hints without transport retry multiplication", async () => {
+  const replay = createFranceTravailReplay(1); const waits: number[] = [];
+  const fetch = vi.fn(async () => new Response(null, { status: 429, headers: { "retry-after": "2" } }));
+  const result = await manager(replay, { fetch, random: () => 1, sleep: async (milliseconds: number) => { waits.push(milliseconds); } }).runNow({ runId: "quota-run" });
+  expect(result).toMatchObject({ attempts: 4, retries: 3, rateLimits: 4, retryAfterSeconds: 2 });
+  expect(waits).toEqual([2000, 2000, 2000]);
+  expect(fetch).toHaveBeenCalledTimes(4);
+});
+it("never retries denial or missing credentials", async () => {
+  const replay = createFranceTravailReplay(1); const sleep = vi.fn();
+  await database.updateTable("source_registry").set({ permission_status: "paused" }).where("source_key", "=", "france-travail").execute();
+  expect((await manager(replay, { sleep }).runNow({ runId: "denied" })).attempts).toBe(1);
+  expect((await manager(replay).status()).health).toBe("denied");
+  await database.updateTable("source_registry").set({ permission_status: "approved" }).where("source_key", "=", "france-travail").execute();
+  expect((await manager(replay, { env: {}, sleep }).runNow({ runId: "unconfigured" })).attempts).toBe(1);
+  expect((await manager(replay, { env: {} }).status()).health).toBe("unconfigured");
+  expect(sleep).not.toHaveBeenCalled(); expect(replay.calls).toEqual([]);
+});
+it("advisory lock protects separate managers and stale running reports become interrupted", async () => {
+  const replay = createFranceTravailReplay(1); let release!: () => void;
+  let ready!: () => void; const entered = new Promise<void>((resolve) => { ready = resolve; });
+  const held = withFranceTravailLock(database, async () => { ready(); await new Promise<void>((resolve) => { release = resolve; }); });
+  await entered;
+  expect((await manager(replay).status()).running).toBe(true);
+  await expect(manager(replay).runNow()).rejects.toThrow(/busy/i);
+  expect(await manager(replay).tick()).toBeNull();
+  release(); await held;
+  const result = await manager(replay).runNow({ runId: "interrupted" });
+  await database.updateTable("source_operation_state").set({ report: JSON.stringify({ ...result, status: "running", completedAt: null }) }).execute();
+  expect(await manager(replay).status()).toMatchObject({ running: false, health: "degraded", lastError: "FRANCE_TRAVAIL_INTERRUPTED", lastRun: { status: "failed", committed: false } });
+});
+it("stop cancels backoff while preserving canonical state and reports one bounded attempt", async () => {
+  const replay = createFranceTravailReplay(1); let entered!: () => void;
+  const waiting = new Promise<void>((resolve) => { entered = resolve; });
+  const operations = manager(replay, { fetch: async () => { throw new Error("transient"); }, sleep: async (_milliseconds: number, signal: AbortSignal) => {
+    entered(); await new Promise<void>((_resolve, reject) => signal.addEventListener("abort", () => reject(new Error("cancelled")), { once: true }));
+  } });
+  const run = operations.runNow({ runId: "cancelled" }); await waiting; await operations.stop();
+  expect(await run).toMatchObject({ status: "failed", attempts: 1, retries: 0 });
+  expect((await operations.status()).lastError).toBe("FRANCE_TRAVAIL_CANCELLED");
+  expect(await database.selectFrom("job_listing").selectAll().execute()).toEqual([]);
+});
+it("closed persisted report validation prevents malformed JSON and unknown error data crossing status", async () => {
+  const replay = createFranceTravailReplay(1); await manager(replay).runNow({ runId: "malformed-report" });
+  // Deliberately inject untrusted JSON through the storage boundary.
+  await database.updateTable("source_operation_state").set({ report: JSON.stringify({ secret: "RAW_SECRET", status: "running" }) }).execute();
+  const status = await manager(replay).status();
+  expect(status).toMatchObject({ health: "degraded", lastRun: null, lastError: "FRANCE_TRAVAIL_INVALID_OPERATION_STATE" });
+  expect(JSON.stringify(status)).not.toContain("RAW_SECRET");
+});
+it("failure diagnostics expire after 24 hours while minimal successful aggregate remains", async () => {
+  const replay = createFranceTravailReplay(1); await manager(replay).runNow({ runId: "retained-report" });
+  await database.updateTable("source_operation_state").set({ last_error: "FRANCE_TRAVAIL_SYNCHRONIZATION_FAILED",
+    updated_at: new Date(clock.getTime() - 86_400_001) }).execute();
+  expect((await manager(replay).status()).lastError).toBeNull();
+  expect((await manager(replay).status()).lastRun?.runId).toBe("retained-report");
+});
+it("full deadline has priority over successful incremental cadence", async () => {
+  const replay = createFranceTravailReplay(1); const operations = manager(replay);
+  await operations.runNow({ runId: "first-full" });
+  const last = (await operations.status()).lastCompleteAt!;
+  clock = new Date(Date.parse(last) + 86_400_000 - 60_000);
+  await operations.runNow({ runId: "near-deadline", scope: "incremental" });
+  expect((await operations.status()).nextRunAt).toBe(new Date(Date.parse(last) + 86_400_000).toISOString());
+  clock = new Date(Date.parse(last) + 86_400_001);
+  expect((await operations.tick())?.scope).toBe("complete");
+});
+it("start catches missed startup deadline once and stop awaits the canceled background operation", async () => {
+  const replay = createFranceTravailReplay(1); let entered!: () => void;
+  const collecting = new Promise<void>((resolve) => { entered = resolve; });
+  const fetch = vi.fn(async () => { entered(); return new Promise<Response>(() => undefined); });
+  const operations = manager(replay, { fetch });
+  operations.start(); operations.start(); await collecting;
+  expect((await operations.status()).running).toBe(true);
+  await operations.stop();
+  expect(fetch).toHaveBeenCalledTimes(1);
+  expect(await operations.status()).toMatchObject({ running: false, lastError: "FRANCE_TRAVAIL_CANCELLED", lastRun: { mode: "scheduled", scope: "complete", status: "failed" } });
+});
+
+it("operation-state migration rollback preserves canonical listings and immutable Source receipts", async () => {
+  const replay = createFranceTravailReplay(1); await manager(replay).runNow({ runId: "rollback-state" });
+  const listings = await database.selectFrom("job_listing").selectAll().execute();
+  const receipts = await database.selectFrom("ingestion_run").selectAll().execute();
+  const source = await database.selectFrom("source_sync_state").selectAll().execute();
+  await operationsDown(database); await operationsUp(database);
+  expect(await database.selectFrom("source_operation_state").selectAll().execute()).toEqual([]);
+  expect(await database.selectFrom("job_listing").selectAll().execute()).toEqual(listings);
+  expect(await database.selectFrom("ingestion_run").selectAll().execute()).toEqual(receipts);
+  expect(await database.selectFrom("source_sync_state").selectAll().execute()).toEqual(source);
+});
+
+it("older committed operation replay uses immutable receipts after a newer operation without Source requests", async () => {
+  const replay = createFranceTravailReplay(1); const operations = manager(replay);
+  const first = await operations.runNow({ runId: "older-operation" });
+  await operations.runNow({ runId: "newer-operation" });
+  const calls = replay.calls.length;
+  expect(await operations.runNow({ runId: "older-operation" })).toMatchObject({ runId: first.runId,
+    checkpoint: first.checkpoint, counts: first.counts, ingestionRunId: first.ingestionRunId, committed: true });
+  expect(replay.calls).toHaveLength(calls);
+  await expect(operations.runNow({ runId: "older-operation", scope: "incremental" })).rejects.toThrow("FRANCE_TRAVAIL_OPERATION_CONFLICT");
+  await expect(operations.runNow({ runId: "newer-operation", mode: "scheduled" })).rejects.toThrow("FRANCE_TRAVAIL_OPERATION_CONFLICT");
+  await database.updateTable("source_registry").set({ permission_status: "revoked" }).where("source_key", "=", "france-travail").execute();
+  await expect(operations.runNow({ runId: "older-operation" })).rejects.toThrow("FRANCE_TRAVAIL_SYNCHRONIZATION_DENIED");
+  await expect(operations.runNow({ runId: "newer-operation" })).rejects.toThrow("FRANCE_TRAVAIL_SYNCHRONIZATION_DENIED");
+  expect(replay.calls).toHaveLength(calls);
+});
+it("future complete timestamps never report healthy", async () => {
+  const replay = createFranceTravailReplay(1); await manager(replay).runNow({ runId: "future-time" });
+  await database.updateTable("source_sync_state").set({ last_complete_at: new Date(clock.getTime() + 60_000) }).execute();
+  expect(await manager(replay).status()).toMatchObject({ health: "stale", counts: { stale: 1, available: 0 } });
+});
+
+it("preserves degradation throughout held recovery and clears only after complete commit", async () => {
+  const replay = createFranceTravailReplay(1); const operations = manager(replay);
+  await operations.runNow({ runId: "healthy-before-failure", scope: "complete" });
+  await manager(replay, { fetch: async () => { throw new Error("transient"); }, sleep: async () => undefined }).runNow({ runId: "failed-fresh" });
+  expect((await operations.status()).health).toBe("degraded");
+  let entered!: () => void; let release!: () => void;
+  const waiting = new Promise<void>((resolve) => { entered = resolve; });
+  const gate = new Promise<void>((resolve) => { release = resolve; });
+  const recovering = manager(replay, { fetch: async (...args: Parameters<typeof fetch>) => { entered(); await gate; return replay.fetch(...args); } });
+  const run = recovering.runNow({ runId: "held-recovery" });
+  await waiting;
+  expect(await operations.status()).toMatchObject({ health: "degraded", running: true, lastError: "FRANCE_TRAVAIL_SYNCHRONIZATION_FAILED" });
+  release(); expect(await run).toMatchObject({ committed: true, scope: "complete" });
+  expect(await operations.status()).toMatchObject({ health: "healthy", lastError: null });
+  await manager(replay, { fetch: async () => { throw new Error("transient"); }, sleep: async () => undefined }).runNow({ runId: "failed-before-incremental" });
+  await operations.runNow({ runId: "incremental-recovery", scope: "incremental" });
+  expect((await operations.status()).health).toBe("degraded");
+});
+it("defers a supported long rate-limit hint durably without early manual or startup requests", async () => {
+  const replay = createFranceTravailReplay(1); await manager(replay).runNow({ runId: "quota-base", scope: "complete" });
+  const before = await database.selectFrom("source_sync_state").selectAll().execute();
+  const listings = await database.selectFrom("job_listing").selectAll().execute();
+  const fetch = vi.fn(async () => new Response(null, { status: 429, headers: { "retry-after": "999" } }));
+  const sleep = vi.fn();
+  const limited = manager(replay, { fetch, sleep });
+  expect(await limited.runNow({ runId: "deferred-quota" })).toMatchObject({ attempts: 1, retries: 0, rateLimits: 1, retryAfterSeconds: 999, status: "failed" });
+  expect(sleep).not.toHaveBeenCalled(); expect(fetch).toHaveBeenCalledTimes(1);
+  expect(await limited.status()).toMatchObject({ health: "degraded", lastError: "FRANCE_TRAVAIL_RATE_LIMITED", nextRunAt: new Date(clock.getTime() + 999_000).toISOString() });
+  const restarted = manager(replay, { fetch, sleep });
+  expect(await restarted.tick()).toBeNull();
+  await expect(restarted.runNow({ runId: "manual-too-early" })).rejects.toThrow("FRANCE_TRAVAIL_RATE_LIMITED");
+  expect(fetch).toHaveBeenCalledTimes(1);
+  expect(await database.selectFrom("source_sync_state").selectAll().execute()).toEqual(before);
+  expect(await database.selectFrom("job_listing").selectAll().execute()).toEqual(listings);
+});
+it("unsupported Retry-After never claims a truncated deadline or loses its durable safety block", async () => {
+  const replay = createFranceTravailReplay(1); const fetch = vi.fn(async () => new Response(null, { status: 429, headers: { "retry-after": "999999" } }));
+  const sleep = vi.fn(); const operations = manager(replay, { fetch, sleep });
+  expect(await operations.runNow({ runId: "unsupported-quota" })).toMatchObject({ attempts: 1, retries: 0, retryAfterSeconds: null, retryAfterUnsupported: true, status: "failed" });
+  expect(await operations.status()).toMatchObject({ nextRunAt: null, lastError: "FRANCE_TRAVAIL_RATE_LIMIT_UNSUPPORTED" });
+  clock = new Date(clock.getTime() + 86_400_001);
+  const restarted = manager(replay, { fetch, sleep });
+  expect(await restarted.tick()).toBeNull();
+  expect((await restarted.status()).lastError).toBe("FRANCE_TRAVAIL_RATE_LIMIT_UNSUPPORTED");
+  await expect(restarted.runNow({ runId: "unsupported-manual" })).rejects.toThrow("FRANCE_TRAVAIL_RATE_LIMIT_UNSUPPORTED");
+  expect(fetch).toHaveBeenCalledTimes(1); expect(sleep).not.toHaveBeenCalled();
+});
+it("removed maintained gateway or API domain reports denied before scheduling", async () => {
+  const replay = createFranceTravailReplay(1); const operations = manager(replay);
+  const entry = await database.selectFrom("source_registry").selectAll().where("source_key", "=", "france-travail").executeTakeFirstOrThrow();
+  for (const removed of ["api.francetravail.io", "candidat.francetravail.fr"]) {
+    await database.updateTable("source_registry").set({ permitted_domains: entry.permitted_domains.split(",").map((domain) => domain.trim()).filter((domain) => domain !== removed).join(", ") }).where("source_key", "=", "france-travail").execute();
+    expect((await operations.status()).health).toBe("denied");
+    expect(await operations.tick()).toBeNull();
+  }
+  await database.updateTable("source_registry").set({ permitted_domains: entry.permitted_domains }).where("source_key", "=", "france-travail").execute();
+  expect(replay.calls).toEqual([]);
+});
+it("honored short hint does not extend backoff for later hint-free failures", async () => {
+  const replay = createFranceTravailReplay(1); let calls = 0; const waits: number[] = [];
+  const fetch = vi.fn(async () => { if (calls++ === 0) return new Response(null, { status: 429, headers: { "retry-after": "2" } }); throw new Error("transient"); });
+  await manager(replay, { fetch, random: () => 0.5, sleep: async (milliseconds: number) => { waits.push(milliseconds); } }).runNow({ runId: "short-then-transient" });
+  expect(waits).toEqual([2000, 551, 1051]); expect(fetch).toHaveBeenCalledTimes(4);
+});
+it("exactly 24-hour hint remains supported with its full durable deadline", async () => {
+  const replay = createFranceTravailReplay(1); const fetch = vi.fn(async () => new Response(null, { status: 429, headers: { "retry-after": "86400" } }));
+  const result = await manager(replay, { fetch }).runNow({ runId: "day-quota" });
+  expect(result).toMatchObject({ retryAfterSeconds: 86400, attempts: 1, status: "failed" });
+  expect(result.retryAfterUnsupported).toBeUndefined();
+  expect((await manager(replay).status()).nextRunAt).toBe(new Date(clock.getTime() + 86_400_000).toISOString());
+  expect(fetch).toHaveBeenCalledTimes(1);
+});
+
+it("scheduled recovery chooses complete after failure cooldown while a full view remains fresh", async () => {
+  const replay = createFranceTravailReplay(1); await manager(replay).runNow({ runId: "scheduled-base", scope: "complete" });
+  await manager(replay, { fetch: async () => { throw new Error("transient"); }, sleep: async () => undefined }).runNow({ runId: "scheduled-degraded" });
+  clock = new Date(clock.getTime() + 900_001);
+  expect((await manager(replay).tick())?.scope).toBe("complete");
+  expect((await manager(replay).status()).lastError).toBeNull();
+});

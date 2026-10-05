@@ -1,0 +1,45 @@
+# First-slice owner journey
+
+Run the complete repeatable acceptance proof from the repository root:
+
+```sh
+pnpm test:owner-journey
+```
+
+The command requires Node 24+, pnpm, Docker with Compose, and unused local ports 3097 and 3098. It typechecks and builds the application, runs the complete module/database/HTTP/UI suite, then runs the disposable Compose foundation and credential-exclusion proofs. Those scripts own and clean up their containers, volumes, temporary files, and proof images. The command disables automatic Source synchronization in the Compose proofs and disables Compose's implicit `.env` discovery. France Travail HTTP responses, credentials, DNS answers, and destination checks in the acceptance journey are authored fixtures. No real Source API or application destination is contacted, and the owner's database and credentials are not selected.
+
+For a focused repeat of the new owner journey after building the application, run `pnpm test:first-slice-journey`. The nationwide 3,201-record collector proof remains available as `pnpm test:france-travail-journey` and also runs in the complete suite.
+
+## Starting the real local application
+
+Supply backend credentials in a private environment file using the variable names documented in `.env.example`, then run:
+
+```sh
+docker compose --project-name mappy-job-first-slice --env-file /absolute/path/to/private.env up --build
+```
+
+A new project starts with a clean private database and backup volume. Startup applies migrations only after a verified backup and starts the France Travail scheduler when credentials and Source approval permit it. Open `http://127.0.0.1:3081` (or the configured `APP_PORT`). Source status remains visible across the sample atlas, catalog, and offline preview. The first scheduled job collects a complete view; the catalog becomes usable after successful validated publication. Inspect the last complete reconciliation, freshness deadline, counts, and run details before selecting **Verified catalog**. **Run now** uses the same synchronization boundary and chooses complete reconciliation when due.
+
+This live startup writes the project's configured database and contacts the France Travail API and permitted application destinations. It is documented for the owner to run; the repeatable acceptance proof does not run it. Keep `FRANCE_TRAVAIL_SYNC_ENABLED` enabled for live collection. Setting it to `false` disables automatic scheduling; explicit manual synchronization remains available when credentials and Source approval permit it. Mounted credentials use the `_FILE` alternatives documented in `.env.example` with a local Compose override.
+
+## What the acceptance journey proves
+
+The small first-slice journey starts an isolated real PostGIS database, applies the production migrations with verified backup hooks, serves the built client and real HTTP endpoints, and invokes the production operations manager and Source Ingestion interface. It verifies four exact authored listings, stable identities, content hashes, original and normalized values, normalization provenance, commune precision (including Réunion), supplied official application URLs, checked destinations, curated details, omitted contacts, and attribution.
+
+The browser component journey inspects a France Travail Job Listing, its dates, license and location disclosure, and its permitted `Apply on candidat.francetravail.fr` link with a separate browsing context and `noopener noreferrer`. It asserts factual Source evidence without a claim that jobs were verified live.
+
+Replaying a completed operation leaves canonical state and ingestion receipts unchanged and makes no upstream requests. An incremental update selects a recently updated authored record, advances the committed checkpoint, preserves complete-reconciliation freshness, and retains unseen identities. Malformed identity, incomplete collection, and an unexpected provider exception preserve canonical records and checkpoint; failed operation status contains only sanitized error codes.
+
+Successful full reconciliation confirms a deleted record through a detail response and immediately removes its stored body, normalized values, destinations, and location projection. The stable minimal tombstone remains. A missed complete-reconciliation deadline marks remaining available listings stale, hides them from list/detail, and causes the mounted persistent status poll to clear a selected Apply link. Incremental collection does not restore stale visibility. Full recovery publishes only validated listings and preserves explicit owner suppression; a listing without a supplied application destination remains suppressed.
+
+A verified post-recovery backup restores canonical and checkpoint evidence without fixture credentials, raw provider exception text, or omitted contact data. Restarting PostgreSQL, the HTTP server, and the operations manager preserves canonical state, committed checkpoint, operation report, and scheduling cooldown. The separate Compose proof verifies real application-process restart and private database networking. The credential-exclusion proof scans actual builder context, served browser assets, HTTP responses, database, application logs, and decoded backups with credential sentinels.
+
+## Limits
+
+Authored replay is implementation evidence, not evidence of a live nationwide France Travail run. Two matching traversals prove stable observed coverage; the API supplies no atomic snapshot token. Mutable, inconsistent, malformed, or unsplittable views fail closed. Explicit absence is confirmed through detail retrieval before withdrawal.
+
+The API exposes creation-date partition filters, without an update-date filter in the checked contract. Incremental collection therefore validates the nationwide view before selecting records updated since the committed checkpoint. It does not refresh the complete-reconciliation clock or infer deletions from unseen records.
+
+Scheduling checks once per minute, collects incremental changes every 15 minutes, and prioritizes complete reconciliation at startup and the 24-hour deadline. Failed recovery triggers complete collection. One advisory lock spans retrieval, publication, and bounded retry backoff. Retryable failures receive at most three additional attempts with exponential backoff and jitter. Source retry delays longer than two seconds defer future collection without a blocking wait; that deadline survives restart and also guards Run now. Delays beyond the supported 24-hour range pause synchronization for operator review rather than retrying before the Source permits it.
+
+This slice preserves the existing sample atlas and offline La bonne alternance groundwork. It adds no geography, full search, live map interaction, live La bonne alternance synchronization, or broad operations dashboard. Existing feature evidence outside this slice remains governed by its own tickets.

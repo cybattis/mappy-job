@@ -16,7 +16,7 @@ when every criterion passes. Partial code and historical comments are not closur
 ## Remaining work
 
 <!-- backlog:start -->
-12 open issues; 72 unchecked acceptance criteria; 3 closed issues.
+10 open issues; 57 unchecked acceptance criteria; 5 closed issues.
 
 Counts reflect recorded acceptance, not a fresh implementation audit. Follow each issue link for all remaining criteria and verification gaps.
 
@@ -24,14 +24,12 @@ Counts reflect recorded acceptance, not a fresh implementation audit. Follow eac
 
 | Issue | Status | Unchecked / total | Dependencies |
 | --- | --- | --- | --- |
-| [27: First-slice owner journey verification](.scratch/france-job-map/issues/27-first-slice-owner-journey-verification.md) | in-progress; foundation/offline-preview journey passes, France Travail acceptance still blocked | 7 / 7 | 26/France Travail incremental lifecycle. |
 | [28: La bonne alternance Source synchronization](.scratch/france-job-map/issues/28-la-bonne-alternance-source-sync.md) | in-progress (post-MVP); offline export/atomic-ingestion groundwork only, no production synchronization | 5 / 5 | 23/Local runtime foundation, 24/Fixture Source through trustworthy catalog. Independent of France Travail availability. |
 
 ### Pending
 
 | Issue | Status | Unchecked / total | Dependencies |
 | --- | --- | --- | --- |
-| [26: France Travail incremental lifecycle](.scratch/france-job-map/issues/26-france-travail-incremental-lifecycle.md) | ready-for-agent | 8 / 8 | 25/France Travail complete synchronization. |
 | [29: France geography reference and location resolution](.scratch/france-job-map/issues/29-geography-reference-and-geocoding.md) | ready-for-agent (post-MVP) | 6 / 6 | 24/Fixture Source through trustworthy catalog. Issue 30 consumes the resulting location claims. |
 | [30: Real catalog search, filters, and geographic results](.scratch/france-job-map/issues/30-real-search-and-facets.md) | ready-for-agent (post-MVP) | 6 / 6 | 24/Fixture Source through trustworthy catalog, 29/France geography reference and location resolution. Live Source population can follow 25 and 28 independently. |
 | [31: Real search and map interaction](.scratch/france-job-map/issues/31-search-map-ui.md) | ready-for-agent (post-MVP) | 7 / 7 | 30/Real catalog search, filters, and geographic results; 32/Deterministic ranking for sort controls; 33/Grouping for grouped markers and review drawer. |
@@ -49,6 +47,8 @@ Counts reflect recorded acceptance, not a fresh implementation audit. Follow eac
 | [23: Local runtime foundation](.scratch/france-job-map/issues/23-local-runtime-foundation.md) | resolved | 0 / 7 | None (can start immediately). |
 | [24: Fixture Source through trustworthy catalog](.scratch/france-job-map/issues/24-fixture-source-through-trustworthy-catalog.md) | resolved | 0 / 7 | 23/Local runtime foundation. |
 | [25: France Travail complete synchronization](.scratch/france-job-map/issues/25-france-travail-complete-synchronization.md) | resolved; complete synchronization and trustworthy catalog journey verified with sanitized replay | 0 / 7 | 24/Fixture Source through trustworthy catalog. |
+| [26: France Travail incremental lifecycle](.scratch/france-job-map/issues/26-france-travail-incremental-lifecycle.md) | resolved; scheduled lifecycle, Source status and combined owner journey verified | 0 / 8 | 25/France Travail complete synchronization. |
+| [27: First-slice owner journey verification](.scratch/france-job-map/issues/27-first-slice-owner-journey-verification.md) | resolved; repeatable combined owner journey and all required gates pass | 0 / 7 | 26/France Travail incremental lifecycle. |
 <!-- backlog:end -->
 
 ## Scope map

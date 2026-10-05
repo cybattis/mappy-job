@@ -1,0 +1,93 @@
+import React, { useCallback, useEffect, useRef, useState } from "react";
+import type { FranceTravailStatus } from "../modules/local-operations/france-travail-operations.js";
+
+const date = (value: string | null) => value ?? "Not yet recorded";
+const healthMessage: Record<FranceTravailStatus["health"], string> = {
+  healthy: "France Travail synchronization is healthy.",
+  degraded: "France Travail synchronization failed or is incomplete. Available listings may exclude recent changes.",
+  stale: "France Travail freshness deadline has passed. Stale listings are excluded from the catalog.",
+  unconfigured: "France Travail credentials are not configured. Sample and offline datasets remain available.",
+  denied: "France Travail Source approval or permitted domains do not allow synchronization.",
+};
+
+export const SourceStatusPanel: React.FC<{ onChange?: () => void }> = ({ onChange }) => {
+  const [status, setStatus] = useState<FranceTravailStatus | null>(null);
+  const [error, setError] = useState<string | null>(null);
+  const [submitting, setSubmitting] = useState(false);
+  const fingerprint = useRef<string | null>(null);
+  const active = useRef(true);
+  const requestSequence = useRef(0);
+  const submittingRef = useRef(false);
+  const refresh = useCallback(async (signal?: AbortSignal) => {
+    const sequence = ++requestSequence.current;
+    try {
+      const response = await fetch("/api/sources/france-travail/status", { credentials: "same-origin", signal });
+      if (!response.ok) throw new Error("Status unavailable");
+      const next = await response.json() as FranceTravailStatus;
+      if (!active.current || signal?.aborted || sequence !== requestSequence.current) return;
+      const key = JSON.stringify([next.health, next.lastCompleteAt, next.lastRun, next.counts]);
+      if (fingerprint.current !== null && fingerprint.current !== key) onChange?.();
+      fingerprint.current = key;
+      setStatus(next);
+      setError(null);
+    } catch {
+      if (active.current && !signal?.aborted && sequence === requestSequence.current) {
+        if (fingerprint.current !== "unavailable") onChange?.();
+        fingerprint.current = "unavailable";
+        setError("France Travail status is unavailable. Freshness cannot be confirmed.");
+      }
+    }
+  }, [onChange]);
+  useEffect(() => {
+    active.current = true;
+    const controller = new AbortController();
+    void refresh(controller.signal);
+    const timer = window.setInterval(() => void refresh(controller.signal), 30_000);
+    return () => { active.current = false; controller.abort(); window.clearInterval(timer); };
+  }, [refresh]);
+  const retryUnsupported = status?.lastError === "FRANCE_TRAVAIL_RATE_LIMIT_UNSUPPORTED" || status?.lastRun?.retryAfterUnsupported === true;
+  const rateLimited = status?.lastError === "FRANCE_TRAVAIL_RATE_LIMITED" && status.nextRunAt !== null &&
+    Date.parse(status.nextRunAt) > Date.now();
+  const runBlocked = !status || status.running || status.health === "unconfigured" || status.health === "denied" || retryUnsupported || rateLimited;
+  const run = async () => {
+    if (submittingRef.current || runBlocked) return;
+    submittingRef.current = true;
+    setSubmitting(true);
+    try {
+      const response = await fetch("/api/sources/france-travail/run-now", {
+        method: "POST", credentials: "same-origin", headers: { "Content-Type": "application/json" }, body: "{}",
+      });
+      if (!response.ok) throw new Error("Run unavailable");
+      await refresh();
+    } catch {
+      if (active.current) setError("France Travail synchronization could not be started. Check Source status and try again.");
+    } finally {
+      submittingRef.current = false;
+      if (active.current) setSubmitting(false);
+    }
+  };
+  return <section className="source-status" aria-labelledby="source-status-heading">
+    <h2 id="source-status-heading">France Travail Source status</h2>
+    <p role={error || (status && status.health !== "healthy") ? "alert" : "status"}>
+      {error ?? (status ? healthMessage[status.health] : "Checking France Travail Source status…")}
+    </p>
+    {retryUnsupported ? <p role="alert">France Travail requested a retry delay that cannot be scheduled safely. Synchronization is paused.</p> :
+      rateLimited && <p role="alert">France Travail limits requests until {status?.nextRunAt}. Run now becomes available after that time.</p>}
+    {status && <>
+      <dl>
+        <dt>Health</dt><dd>{status.health}{status.running ? " · Synchronization running" : ""}</dd>
+        <dt>Last complete reconciliation</dt><dd>{date(status.lastCompleteAt)}</dd>
+        <dt>Next freshness deadline</dt><dd>{date(status.nextFreshnessDeadline)}</dd>
+        <dt>Next scheduled run</dt><dd>{date(status.nextRunAt)}</dd>
+        <dt>Job Listings</dt><dd>{status.counts.available} available · {status.counts.stale} stale · {status.counts.withdrawn} withdrawn · {status.counts.suppressed} suppressed</dd>
+        <dt>Last sanitized error</dt><dd>{status.lastError ?? "None recorded"}</dd>
+      </dl>
+      {status.lastRun && <details><summary>Last synchronization run</summary><dl>
+        {Object.entries(status.lastRun).map(([key, value]) => <React.Fragment key={key}><dt>{key}</dt><dd>{value === null ? "Not recorded" : typeof value === "object" ? JSON.stringify(value) : String(value)}</dd></React.Fragment>)}
+      </dl></details>}
+    </>}
+    <button type="button" disabled={submitting || runBlocked} onClick={() => void run()}>
+      {submitting || status?.running ? "Synchronization running" : "Run now"}
+    </button>
+  </section>;
+};

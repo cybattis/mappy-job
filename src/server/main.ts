@@ -7,10 +7,13 @@ import { createFixturePreview } from "../modules/catalog/read-fixture-preview.js
 import { checkReadiness } from "../modules/local-operations/readiness.js";
 import { buildLiveReadinessDependencies } from "../modules/local-operations/create-readiness-provider.js";
 import { pruneFailedRuns } from "../modules/source-ingestion/failed-runs.js";
+import { createFranceTravailOperations } from "../modules/local-operations/france-travail-operations.js";
 
 export const startApp = async () => {
   const config = loadConfig();
   const db = createDatabase(config.DATABASE_URL);
+  const sourceOperations = createFranceTravailOperations({ database: db });
+  if (config.FRANCE_TRAVAIL_SYNC_ENABLED) sourceOperations.start();
   let maintenance: Promise<void> | undefined;
   const pruneFailures = () => {
     if (!maintenance) maintenance = pruneFailedRuns(db)
@@ -34,10 +37,11 @@ export const startApp = async () => {
   const app = await createServer({ allowedOrigins, staticRoot }, readinessProvider, createCatalog(db, {
     "france-travail": config.FRANCE_TRAVAIL_ACCEPTED_TERMS_VERSION,
     "la-bonne-alternance": config.LA_BONNE_ALTERNANCE_ACCEPTED_TERMS_VERSION,
-  }), createFixturePreview(db));
+  }), createFixturePreview(db), sourceOperations);
 
   const close = async () => {
     clearInterval(maintenanceTimer);
+    await sourceOperations.stop();
     await maintenance;
     await app.close();
     await db.destroy();

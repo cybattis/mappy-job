@@ -4,13 +4,54 @@
 
 **Blocked by:** 25/France Travail complete synchronization.
 
-**Status:** ready-for-agent
+**Status:** resolved; scheduled lifecycle, Source status and combined owner journey verified
 
-- [ ] Scheduler catches a missed freshness deadline at startup, runs France Travail incremental collection from the committed checkpoint, and performs complete nationwide reconciliation at least every 24 hours while an advisory lock prevents concurrent jobs.
-- [ ] Manual `Run now` and automatic scheduling use the same Source Ingestion interface, preserve idempotency, and report run identity, mode, checkpoint, timings, counts, partition coverage, retries, rate limits, completeness, commit result, and sanitized errors.
-- [ ] Explicit Source closure, expiry, deletion, or absence from a successful complete view marks a Job Listing Withdrawn; partial or failed collection never proves withdrawal.
-- [ ] France Travail Job Listings become Stale and disappear from visible catalog results after 24 hours without successful complete reconciliation; Source recovery may return validated listings to Available unless suppression forbids it.
-- [ ] Withdrawal immediately removes body, contact, and public projection data while retaining only permitted minimal lifecycle tombstone evidence.
-- [ ] System status shows last successful complete reconciliation, next freshness deadline, health, counts, last sanitized error, and `Run now`; persistent banner reports failed, degraded, or stale Source state.
-- [ ] Three bounded retries use exponential backoff, jitter, and Source retry/rate-limit hints; exhaustion marks Source degraded without an infinite retry loop or damage to prior committed state.
-- [ ] Module-interface tests, database integration tests, and a runnable owner journey prove incremental updates, complete-view withdrawals, failed-run preservation, stale hiding, recovery, status reporting, and concurrency protection.
+- [x] Scheduler catches a missed freshness deadline at startup, runs France Travail incremental collection from the committed checkpoint, and performs complete nationwide reconciliation at least every 24 hours while an advisory lock prevents concurrent jobs.
+- [x] Manual `Run now` and automatic scheduling use the same Source Ingestion interface, preserve idempotency, and report run identity, mode, checkpoint, timings, counts, partition coverage, retries, rate limits, completeness, commit result, and sanitized errors.
+- [x] Explicit Source closure, expiry, deletion, or absence from a successful complete view marks a Job Listing Withdrawn; partial or failed collection never proves withdrawal.
+- [x] France Travail Job Listings become Stale and disappear from visible catalog results after 24 hours without successful complete reconciliation; Source recovery may return validated listings to Available unless suppression forbids it.
+- [x] Withdrawal immediately removes body, contact, and public projection data while retaining only permitted minimal lifecycle tombstone evidence.
+- [x] System status shows last successful complete reconciliation, next freshness deadline, health, counts, last sanitized error, and `Run now`; persistent banner reports failed, degraded, or stale Source state.
+- [x] Three bounded retries use exponential backoff, jitter, and Source retry/rate-limit hints; exhaustion marks Source degraded without an infinite retry loop or damage to prior committed state.
+- [x] Module-interface tests, database integration tests, and a runnable owner journey prove incremental updates, complete-view withdrawals, failed-run preservation, stale hiding, recovery, status reporting, and concurrency protection.
+
+## Completion evidence (2026-10-05)
+
+The application runs one scheduler with immediate startup catch-up, a 15-minute
+incremental cadence and complete reconciliation at the 24-hour deadline. Manual
+CLI, HTTP Run now and scheduling use the same operations manager and atomic
+Source Ingestion boundary. A reserved PostgreSQL advisory lock covers collection,
+publication and backoff across processes. Migration 005 persists reports and
+scheduling deadlines without credentials or raw provider payloads.
+
+Incremental selection uses the committed checkpoint with a one-second overlap.
+The checked API contract has creation-date partition filters, so the adapter
+validates a nationwide view before selecting changed records locally. Incremental
+collection preserves the complete-reconciliation clock and never infers deletion
+from unseen identities. Complete withdrawal requires positive detail evidence;
+known expiry also withdraws independently of collection. Shared withdrawal removes
+body, normalization, destinations and location projection, and recomputes the
+opportunity publication date, retaining stable identity, membership and minimal lifecycle
+history. Explicit owner suppression survives withdrawal and reappearance.
+
+Source status exposes closed, validated reports and fixed error codes. The banner
+remains visible across views; changed Source evidence clears selected catalog
+detail and Apply links. Failed recovery remains degraded until complete commit.
+Default manual and scheduled recovery select complete reconciliation. Credentials,
+Source approval, API domain and maintained application gateway remain required.
+
+Retryable failures receive an initial attempt and at most three retries, with
+exponential backoff and jitter. Supported Source delays longer than two seconds
+defer collection durably, including manual attempts and restart. Delays beyond
+24 hours pause synchronization for operator review instead of truncating the
+Source minimum. Failure cooldown never advances a checkpoint or withdraws prior
+committed records; stale catalog hiding remains effective during degradation.
+
+`pnpm test:owner-journey` passes typecheck, production build, **754 tests across
+48 files**, disposable Compose startup/restart and credential-exclusion proofs.
+Focused manager tests cover catch-up, distributed locking, bounded retry,
+deferred hints, replay conflicts, recovery and corrupt persisted state. Lifecycle
+database tests and the combined HTTP/React journey prove purge, stale hiding,
+incomplete-run isolation, suppression and restart persistence. `git diff --check`
+passes. See [the runnable journey](../../../docs/first-slice-owner-journey.md).
+No live Source requests or owner database mutation were used for this proof.

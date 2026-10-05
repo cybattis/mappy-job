@@ -4,16 +4,16 @@ import { expect, expectTypeOf, it, vi } from "vitest";
 import { createDatabase, type DatabaseSchema } from "../database.js";
 import { up, down } from "./002-canonical-catalog.js";
 import { up as stagingUp } from "./003-source-staging.js";
-import { up as destinationsUp } from "./004-france-travail-destinations.js";
+import { up as operationsUp } from "./005-source-operation-state.js";
 import { AppMigrationProvider } from "./provider.js";
 import { currentSchemaMigration, currentSchemaVersion } from "./version.js";
 
-it("registers ordered migrations with France Travail destinations as current supported schema", async () => {
+it("registers ordered migrations with Source operation state as current supported schema", async () => {
   const migrations = await new AppMigrationProvider().getMigrations();
-  expect(Object.keys(migrations)).toEqual(["001_runtime_foundation", "002_canonical_catalog", "003_source_staging", "004_france_travail_destinations"]);
+  expect(Object.keys(migrations)).toEqual(["001_runtime_foundation", "002_canonical_catalog", "003_source_staging", "004_france_travail_destinations", "005_source_operation_state"]);
   expect(migrations["002_canonical_catalog"]?.up).toBe(up);
-  expect(migrations[currentSchemaMigration]?.up).toBe(destinationsUp);
-  expect(currentSchemaVersion).toBe(4);
+  expect(migrations[currentSchemaMigration]?.up).toBe(operationsUp);
+  expect(currentSchemaVersion).toBe(5);
   await expect(down()).rejects.toThrow("Forward-only migrations cannot be rolled back");
 });
 

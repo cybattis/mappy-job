@@ -4,6 +4,7 @@ import * as fs from "node:fs";
 import type { Readiness } from "../../modules/local-operations/readiness.js";
 import type { Catalog } from "../../modules/catalog/read-catalog.js";
 import type { FixturePreview } from "../../modules/catalog/read-fixture-preview.js";
+import type { createFranceTravailOperations } from "../../modules/local-operations/france-travail-operations.js";
 
 export type HttpConfig = {
   allowedOrigins: string[];
@@ -28,9 +29,15 @@ export const createServer = async (
   config: HttpConfig,
   readiness: ReadinessProvider,
   catalog?: Catalog,
-  fixturePreview?: FixturePreview
+  fixturePreview?: FixturePreview,
+  sourceOperations?: Pick<ReturnType<typeof createFranceTravailOperations>, "status" | "runNow">
 ): Promise<FastifyInstance> => {
   const app = Fastify({ logger: false });
+  app.setErrorHandler((_error, _request, reply) => {
+    const statusCode = _error !== null && typeof _error === "object" && "statusCode" in _error ? _error.statusCode : undefined;
+    const invalidRequest = typeof statusCode === "number" && statusCode >= 400 && statusCode < 500;
+    reply.code(invalidRequest ? 400 : 503).send({ error: invalidRequest ? "Invalid local request" : "Local service unavailable" });
+  });
 
   app.addHook("onRequest", async (request, reply) => {
     if (!isLocalRequest(request, config.allowedOrigins)) {
@@ -42,6 +49,32 @@ export const createServer = async (
     const result = await readiness();
     return reply.code(result.overall === "ready" ? 200 : 503).send(result);
   });
+
+  if (sourceOperations) {
+    app.get("/api/sources/france-travail/status", async (_request, reply) => {
+      reply.header("Cache-Control", "no-store");
+      return sourceOperations.status();
+    });
+    app.post<{ Body: { scope?: "complete" | "incremental"; runId?: string } }>("/api/sources/france-travail/run-now", async (request, reply) => {
+      reply.header("Cache-Control", "no-store");
+      // A local form or cross-origin request must never start credentialed work.
+      if (request.headers.origin !== `http://${request.headers.host}` ||
+        !config.allowedOrigins.includes(request.headers.origin) ||
+        request.headers["content-type"]?.split(";")[0].trim().toLowerCase() !== "application/json")
+        return reply.code(403).send({ error: "Local JSON request required" });
+      const body = request.body;
+      if (body === null || typeof body !== "object" || Array.isArray(body) ||
+        Object.keys(body).some((key) => key !== "scope" && key !== "runId") ||
+        (body.scope !== undefined && body.scope !== "complete" && body.scope !== "incremental") ||
+        (body.runId !== undefined && (typeof body.runId !== "string" || !/^[A-Za-z0-9][A-Za-z0-9._:-]{0,239}$/.test(body.runId))))
+        return reply.code(400).send({ error: "Invalid Source run request" });
+      try { return await sourceOperations.runNow({ ...body, mode: "manual" }); }
+      catch (error) {
+        const busy = error instanceof Error && (error.message === "FRANCE_TRAVAIL_BUSY" || error.message === "Source busy");
+        return reply.code(busy ? 409 : 503).send({ error: busy ? "Source busy" : "Source synchronization unavailable" });
+      }
+    });
+  }
 
   if (catalog) {
     app.get<{ Querystring: { limit?: string; cursor?: string } }>("/api/opportunities", async (request, reply) => {

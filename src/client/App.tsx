@@ -1,20 +1,24 @@
-import React, { useEffect, useRef, useState } from "react";
+import React, { useCallback, useEffect, useRef, useState } from "react";
 import { Map as MapLibre, Marker, NavigationControl } from "maplibre-gl";
 import { sampleJobs, type SampleJob } from "./sample-jobs.js";
 import { CatalogPanel } from "./CatalogPanel.js";
+import { SourceStatusPanel } from "./SourceStatusPanel.js";
 import { FixturePreview } from "./FixturePreview.js";
 
 const styleUrl = "https://data.geopf.fr/annexes/ressources/vectorTiles/styles/PLAN.IGN/standard.json";
 
 export const App: React.FC = () => {
   const [view, setView] = useState<"sample" | "catalog" | "fixture">("sample");
+  const [catalogRevision, setCatalogRevision] = useState(0);
+  const refreshCatalog = useCallback(() => setCatalogRevision((value) => value + 1), []);
   return <>
+    <SourceStatusPanel onChange={refreshCatalog} />
     <nav className="source-nav" aria-label="Explore datasets">
       <button type="button" aria-pressed={view === "sample"} onClick={() => setView("sample")}>Sample atlas</button>
       <button type="button" aria-pressed={view === "catalog"} onClick={() => setView("catalog")}>Verified catalog</button>
       <button type="button" aria-pressed={view === "fixture"} onClick={() => setView("fixture")}>Offline fixture preview</button>
     </nav>
-    {view === "catalog" ? <CatalogPanel /> : view === "fixture" ? <FixturePreview /> : <SampleAtlas />}
+    {view === "catalog" ? <CatalogPanel key={catalogRevision} /> : view === "fixture" ? <FixturePreview /> : <SampleAtlas />}
   </>;
 };
 

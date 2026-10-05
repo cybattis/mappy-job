@@ -6,7 +6,7 @@ import { buildLiveReadinessDependencies } from "./create-readiness-provider.js";
 
 describe("buildLiveReadinessDependencies", () => {
   for (const [migration, expectedVersion] of [
-    ["004_france_travail_destinations", 4], ["003_source_staging", 0], ["002_canonical_catalog", 0], ["001_runtime_foundation", 0], ["999_unknown", 0],
+    ["005_source_operation_state", 5], ["004_france_travail_destinations", 0], ["003_source_staging", 0], ["002_canonical_catalog", 0], ["001_runtime_foundation", 0], ["999_unknown", 0],
   ] as const) {
     it(`recognizes only the supported schema ledger entry (${migration})`, async () => {
       const db = createDatabase("postgres://localhost/unused");
@@ -45,7 +45,7 @@ describe("buildLiveReadinessDependencies", () => {
       const deps = buildLiveReadinessDependencies({
         db,
         config: {
-          APP_HOST: "127.0.0.1", APP_PORT: 3080,
+          APP_HOST: "127.0.0.1", APP_PORT: 3080, FRANCE_TRAVAIL_SYNC_ENABLED: false,
           DATABASE_URL: "postgres://localhost/unused", BACKUP_DIR: "./backups",
         },
       });
@@ -65,7 +65,7 @@ describe("buildLiveReadinessDependencies", () => {
       const deps = buildLiveReadinessDependencies({
         db,
         config: {
-          APP_HOST: "127.0.0.1", APP_PORT: 3080,
+          APP_HOST: "127.0.0.1", APP_PORT: 3080, FRANCE_TRAVAIL_SYNC_ENABLED: false,
           DATABASE_URL: "postgres://localhost/unused", BACKUP_DIR: "./backups",
           FRANCE_TRAVAIL_ACCEPTED_TERMS_VERSION: "old-version",
           LA_BONNE_ALTERNANCE_ACCEPTED_TERMS_VERSION: "fixture-terms-v1",
@@ -105,7 +105,7 @@ describe("buildLiveReadinessDependencies", () => {
   it("inspects credentials from environment without returning secret values", async () => {
     const deps = buildLiveReadinessDependencies({
       config: {
-        APP_HOST: "127.0.0.1",
+        APP_HOST: "127.0.0.1", FRANCE_TRAVAIL_SYNC_ENABLED: false,
         APP_PORT: 3080,
         DATABASE_URL: "postgres://localhost/test",
         BACKUP_DIR: "./backups",
@@ -128,7 +128,7 @@ describe("buildLiveReadinessDependencies", () => {
   it("marks missing credentials when environment variables are unset", async () => {
     const deps = buildLiveReadinessDependencies({
       config: {
-        APP_HOST: "127.0.0.1",
+        APP_HOST: "127.0.0.1", FRANCE_TRAVAIL_SYNC_ENABLED: false,
         APP_PORT: 3080,
         DATABASE_URL: "postgres://localhost/test",
         BACKUP_DIR: "./backups",

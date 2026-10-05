@@ -8,6 +8,7 @@ const environmentSchema = z.object({
   BACKUP_DIR: z.string().min(1).default("./backups"),
   FRANCE_TRAVAIL_CLIENT_ID: z.string().optional(),
   FRANCE_TRAVAIL_CLIENT_SECRET: z.string().optional(),
+  FRANCE_TRAVAIL_SYNC_ENABLED: z.enum(["true", "false"]).default("true").transform((value) => value === "true"),
   LA_BONNE_ALTERNANCE_API_KEY: z.string().optional(),
   FRANCE_TRAVAIL_ACCEPTED_TERMS_VERSION: z.string().optional(),
   LA_BONNE_ALTERNANCE_ACCEPTED_TERMS_VERSION: z.string().optional(),

@@ -10,6 +10,8 @@ const mapState = vi.hoisted(() => ({
   failInit: false,
 }));
 
+vi.mock("./SourceStatusPanel.js", () => ({ SourceStatusPanel: () => <aside aria-label="France Travail Source status">Source status</aside> }));
+
 vi.mock("maplibre-gl", () => ({
   Map: class {
     constructor() { if (mapState.failInit) throw new Error("WebGL unavailable"); }
@@ -62,6 +64,7 @@ describe("sample map MVP", () => {
     expect(container.querySelectorAll(".job-list li")).toHaveLength(5);
     expect(container.textContent).toContain("SYNTHETIC DATA");
     expect(container.textContent).toContain("NOT LIVE JOBS");
+    expect(container.querySelector('[aria-label="France Travail Source status"]')).not.toBeNull();
     expect(container.querySelectorAll(".sample-label")).toHaveLength(5);
     expect(fetchSpy).not.toHaveBeenCalled();
   });
@@ -120,7 +123,9 @@ describe("sample map MVP", () => {
     vi.stubGlobal("fetch", fetchMock);
     await act(async () => root.render(<App />));
     expect(fetchMock).not.toHaveBeenCalled();
+    const persistentStatus = container.querySelector('[aria-label="France Travail Source status"]');
     await act(async () => container.querySelectorAll<HTMLButtonElement>(".source-nav button")[1].click());
+    expect(container.querySelector('[aria-label="France Travail Source status"]')).toBe(persistentStatus);
     expect(fetchMock).toHaveBeenCalledWith("/api/opportunities?limit=20", expect.objectContaining({ credentials: "same-origin" }));
     const job = container.querySelector<HTMLButtonElement>(".job-list button");
     expect(job?.textContent).toContain("Technician");
@@ -198,7 +203,9 @@ describe("sample map MVP", () => {
     vi.stubGlobal("fetch", fetchMock);
     await act(async () => root.render(<App />));
     expect(fetchMock).not.toHaveBeenCalled();
+    const persistentStatus = container.querySelector('[aria-label="France Travail Source status"]');
     await act(async () => container.querySelectorAll<HTMLButtonElement>(".source-nav button")[2].click());
+    expect(container.querySelector('[aria-label="France Travail Source status"]')).toBe(persistentStatus);
     expect(fetchMock).toHaveBeenCalledWith("/api/fixture-preview", expect.objectContaining({ credentials: "same-origin" }));
     expect(container.textContent).toContain("Synthetic engineer");
     expect(container.textContent).toContain("Not verified live jobs");

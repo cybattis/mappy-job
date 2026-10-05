@@ -28,7 +28,7 @@ describe("PostGIS Integration Test Harness", () => {
           create: isolated.createBackup,
           verify: isolated.verifyBackup,
         });
-        expect(migrationResult.applied).toEqual(["001_runtime_foundation", "002_canonical_catalog", "003_source_staging", "004_france_travail_destinations"]);
+        expect(migrationResult.applied).toEqual(["001_runtime_foundation", "002_canonical_catalog", "003_source_staging", "004_france_travail_destinations", "005_source_operation_state"]);
 
         const db = createDatabase(isolated.connectionString);
         try {
@@ -75,7 +75,7 @@ describe("PostGIS Integration Test Harness", () => {
             .executeTakeFirstOrThrow()).id).toBe(listingId);
 
           const config = {
-            APP_HOST: "127.0.0.1",
+            APP_HOST: "127.0.0.1", FRANCE_TRAVAIL_SYNC_ENABLED: false,
             APP_PORT: 3082,
             DATABASE_URL: isolated.connectionString,
             BACKUP_DIR: tmpBackupDir,
@@ -142,7 +142,7 @@ describe("PostGIS Integration Test Harness", () => {
       const migrated = await runMigrations(isolated.connectionString, backupDir, {
         create: isolated.createBackup, verify: isolated.verifyBackup,
       });
-      expect(migrated.applied).toEqual(["003_source_staging", "004_france_travail_destinations"]);
+      expect(migrated.applied).toEqual(["003_source_staging", "004_france_travail_destinations", "005_source_operation_state"]);
       expect(migrated.backup).toBeTruthy();
       expect((await db.selectFrom("source_registry").select("display_name")
         .where("source_key", "=", "france-travail").executeTakeFirstOrThrow()).display_name)

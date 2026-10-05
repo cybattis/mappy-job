@@ -3,6 +3,7 @@ set -euo pipefail
 
 APP_PORT="${APP_PORT:-3081}"
 export APP_PORT
+export FRANCE_TRAVAIL_SYNC_ENABLED=false
 
 # Every invocation owns disposable volumes; never select the owner's Compose project.
 readonly JOURNEY_PROJECT="mappy-job-journey-$$-${RANDOM}"
