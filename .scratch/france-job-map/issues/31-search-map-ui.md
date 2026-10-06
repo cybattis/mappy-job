@@ -32,3 +32,12 @@ The last criterion remains unchecked: the owner must confirm synchronized
 real-data journeys, including the actual browser zoom setting. Automated
 authored-data proof does not replace that confirmation. Follow the
 [owner acceptance steps](../../../docs/real-search-journey.md).
+
+Owner live synchronization on 2026-10-06 reported `date-filter-count` with
+479,518 unfiltered results and 479,517 date-filtered results, before any records
+were prepared. The collector now permits at most three fresh query pairs before
+each traversal, accepts only exactly matching counts, and retains the matched
+samples for the existing identity/content proofs. Persistent gaps still fail
+without publication. Verification: 52 collector tests and 11 production
+synchronization tests against isolated PostGIS pass, plus typecheck and server
+build. Live recovery and owner real-data acceptance remain unconfirmed.

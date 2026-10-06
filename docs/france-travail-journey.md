@@ -27,6 +27,13 @@ buckets. Each partition must conserve its
 parent's unique identities and record hashes. Adjacent-second buckets remain
 intact during categorical partitioning so fractional timestamps are not lost.
 Two full traversals must return exactly the same identity and content hashes.
+Before each traversal, the unfiltered search and the full creation-date range
+must report exactly the same count. When those separate requests disagree, the
+collector retries at most two fresh query pairs before failing with
+`date-filter-count`. Only the matched pair's count and record samples enter the
+coverage proof; discarded pairs emit no observations. This allows a transient
+provider update between requests to settle without treating a persistent
+date-filter exclusion as complete coverage.
 The committed receipt retains the sanitized collection manifest, approved policy
 fingerprint, traversal count, verified partition count, record count, and a
 deterministic digest of the complete identity/content evidence.

@@ -151,8 +151,14 @@ export async function* collectExhaustiveFranceTravail(
   };
   const bounds = { minCreationDate: MIN_DATE, maxCreationDate: MAX_DATE };
   for (const walk of [1, 2]) {
-    const root = await search({});
-    const bounded = await search(bounds);
+    let root = await search({});
+    let bounded = await search(bounds);
+    // Separate requests may straddle a provider update. Retry at most two fresh
+    // pairs before traversal, retaining only the matched pair's count and samples.
+    for (let retry = 0; bounded.total !== root.total && retry < 2; retry++) {
+      root = await search({});
+      bounded = await search(bounds);
+    }
     if (bounded.total !== root.total) return fail("date-filter-count", root.total, bounded.total);
     const node = yield* visit(bounds, bounded, walk);
     index.prove(walk, node, root.total, root.rows);

@@ -146,6 +146,71 @@ describe("exhaustive France Travail traversal", () => {
     transport.search = async (parameters, signal) => parameters.minCreationDate ? makePage([]) : search(parameters, signal);
     await expect(collect()).rejects.toThrow();
   });
+  it.each([
+    [1, "higher"], [1, "lower"], [2, "higher"], [2, "lower"],
+  ] as const)("retries a transient %s-walk %s root count using fresh samples", async (walk, direction) => {
+    const input = [row("A"), row("B")];
+    const { collect, transport } = fixture(input);
+    const search = transport.search!;
+    const calls: FranceTravailSearch[] = [];
+    let roots = 0;
+    transport.search = async (parameters, signal) => {
+      calls.push(parameters);
+      if (!parameters.minCreationDate && ++roots === walk) {
+        const stale = { ...input[0], intitule: "Discarded old content" };
+        return makePage(direction === "higher" ? [stale, input[1], row("DISCARDED")] : [stale]);
+      }
+      return search(parameters, signal);
+    };
+    const events = await collect();
+    expect(events.filter(event => event.kind === "observation")).toHaveLength(2);
+    expect(events.at(-1)).toMatchObject({ kind: "manifest", manifest: { complete: true, coverage: { passes: 2, records: 2 } } });
+    expect(calls).toHaveLength(6);
+    expect(roots).toBe(3);
+  });
+  it("accepts matching counts on the third fresh pair before traversal", async () => {
+    const { collect, transport } = fixture([row("A")]);
+    const search = transport.search!;
+    let roots = 0;
+    transport.search = async (parameters, signal) =>
+      !parameters.minCreationDate && ++roots <= 2 ? makePage([row("STALE"), row("DISCARDED")]) : search(parameters, signal);
+    const events = await collect();
+    expect(events.filter(event => event.kind === "observation")).toHaveLength(1);
+    expect(events.at(-1)).toMatchObject({ kind: "manifest", manifest: { coverage: { passes: 2, records: 1 } } });
+    expect(roots).toBe(4);
+  });
+  it("rejects three mismatched pairs with latest counts before emitting records", async () => {
+    const { adapter, transport, details } = fixture([], ["PREVIOUS"]);
+    let calls = 0;
+    transport.search = async parameters => {
+      calls++;
+      const count = parameters.minCreationDate ? 0 : 4 - Math.ceil(calls / 2);
+      return makePage(Array.from({ length: count }, (_, index) => row(`ID${index}`)));
+    };
+    const iterator = adapter.collect({ runId: "mismatch", mode: "dry-run", checkpoint: null })[Symbol.asyncIterator]();
+    await expect(iterator.next()).rejects.toMatchObject({
+      coverage: { check: "date-filter-count", expected: 1, observed: 0 },
+    });
+    expect(calls).toBe(6);
+    expect(details).toEqual([]);
+  });
+  it("honors cancellation during root comparison without another pair", async () => {
+    const { adapter, transport } = fixture([row("A")]);
+    const search = transport.search!;
+    const controller = new AbortController();
+    let calls = 0;
+    transport.search = async (parameters, signal) => {
+      calls++;
+      if (parameters.minCreationDate) {
+        controller.abort();
+        return makePage([]);
+      }
+      return search(parameters, signal);
+    };
+    const iterator = adapter.collect({ runId: "cancel-mismatch", mode: "dry-run", checkpoint: null, signal: controller.signal })[Symbol.asyncIterator]();
+    await expect(iterator.next()).rejects.toThrow();
+    expect(calls).toBe(2);
+  });
   it("rejects count drift during final root recheck", async () => {
     const { collect, transport } = fixture([row("A")]);
     let roots = 0;

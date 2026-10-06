@@ -138,6 +138,30 @@ it("uses environment credentials without exposing them in committed receipts", a
   }
 });
 
+it("recovers a transient root count mismatch and commits only matched traversal records", async () => {
+  const replay = createFranceTravailReplay(2);
+  let roots = 0;
+  const fetch: typeof globalThis.fetch = async (input, init) => {
+    const response = await replay.fetch(input, init);
+    const url = new URL(String(input));
+    if (url.pathname.endsWith("/offres/search") && !url.searchParams.has("minCreationDate") && ++roots === 1) {
+      return Response.json({ resultats: [{ ...replay.records[0], id: "DISCARDED", intitule: "Discarded old content" }] }, {
+        status: 200, headers: { "content-range": "offres 0-0/1" },
+      });
+    }
+    return response;
+  };
+  const report = await run(replay, "root-count-recovered", replay.env, fetch);
+  expect(report).toMatchObject({ complete: true, counts: { fetched: 2, accepted: 2 } });
+  expect(roots).toBe(3);
+  expect(replay.calls.filter(call => new URL(call).pathname.endsWith("/offres/search"))).toHaveLength(6);
+  const persisted = await snapshot();
+  expect(persisted.listings).toHaveLength(2);
+  expect(JSON.stringify(persisted)).not.toContain("DISCARDED");
+  expect(JSON.stringify(persisted)).not.toContain("Discarded old content");
+  expect(await database.selectFrom("ingestion_run").selectAll().where("status", "=", "failed").execute()).toEqual([]);
+});
+
 it("uses mounted credential files through production OAuth without exposing paths or values", async () => {
   const replay = createFranceTravailReplay(1);
   const id = join(directory, "synthetic-client-id"); const secret = join(directory, "synthetic-client-secret");
