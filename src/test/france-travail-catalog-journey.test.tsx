@@ -25,6 +25,7 @@ it("synchronizes nationwide FT beyond offset cap, browses real HTTP, replays and
   const container = document.createElement("div");
   document.body.append(container);
   const root = createRoot(container);
+  let rootUnmounted = false;
   const nativeFetch = globalThis.fetch;
   const replay = createFranceTravailReplay();
   const destinations: string[] = [];
@@ -106,6 +107,10 @@ it("synchronizes nationwide FT beyond offset cap, browses real HTTP, replays and
     expect(apply.rel).toBe("noopener noreferrer");
     expect(apply.target).toBe("_blank");
 
+    // UI assertions are complete; stop its freshness timer before the long backend-only checks.
+    await act(async () => root.unmount());
+    rootUnmounted = true;
+
     const second = await synchronize("ft-journey-unchanged");
     expect(second).toMatchObject({ complete: true, counts: { updated: 0, withdrawn: 0 } });
     const stable = await snapshot();
@@ -141,7 +146,7 @@ it("synchronizes nationwide FT beyond offset cap, browses real HTTP, replays and
     }
     await sql`drop trigger fail_ft_journey_history on change_log; drop function fail_ft_journey_history()`.execute(database);
   } finally {
-    await act(async () => root.unmount());
+    if (!rootUnmounted) await act(async () => root.unmount());
     container.remove(); vi.unstubAllGlobals();
     await app.close(); await database.destroy(); await isolated.stop();
     await rm(directory, { recursive: true, force: true });

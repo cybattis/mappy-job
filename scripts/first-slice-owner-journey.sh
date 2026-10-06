@@ -13,6 +13,10 @@ export FRANCE_TRAVAIL_CLIENT_SECRET=""
 export LA_BONNE_ALTERNANCE_API_KEY=""
 unset FRANCE_TRAVAIL_CLIENT_ID_FILE FRANCE_TRAVAIL_CLIENT_SECRET_FILE
 
+# Install the browser revision required by the lockfile before expensive proofs.
+# Playwright reuses an existing installation; first setup needs network access.
+pnpm exec playwright install chromium
+
 pnpm typecheck
 pnpm build
 pnpm test

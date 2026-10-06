@@ -111,11 +111,15 @@ Run `pnpm typecheck`, `pnpm build`, and `pnpm test`. The existing
 `pnpm test:owner-journey` also runs Chromium, Compose restart/private-network and credential
 exclusion checks. All database proof containers and volumes are disposable.
 
-Install Chromium once with `pnpm exec playwright install chromium`, and its OS
-dependencies using your system's supported setup. Then run `pnpm build:client`
-and `pnpm test:browser`. Playwright starts a real isolated PostGIS database,
-production migrations and HTTP routes, and ingests authored Source records.
-Install the browser prerequisites before running the full owner command. External
+The owner command installs the required Chromium revision before running the
+other checks and reuses its cached installation. First setup needs network
+access. For standalone browser checks, run `pnpm exec playwright install chromium`,
+then `pnpm build:client` and `pnpm test:browser`. If Playwright reports missing
+Linux libraries, run `pnpm exec playwright install-deps chromium` using your
+system's supported administrative setup. Playwright starts a real isolated
+PostGIS database, production migrations and HTTP routes, and ingests authored
+Source records.
+The owner command downloads browsers without installing system packages. External
 requests are blocked; a tile-free style exercises real MapLibre without
 contacting IGN, OSM or job hosts. This is implementation proof, not a live Source
 population claim. Browser checks cover desktop map/card focus, explicit pan,
