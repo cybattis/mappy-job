@@ -4,14 +4,31 @@
 
 **Blocked by:** 30/Real catalog search, filters, and geographic results; 32/Deterministic ranking for sort controls; 33/Grouping for grouped markers and review drawer.
 
-**Status:** ready-for-agent (post-MVP)
+**Status:** in-progress (post-MVP)
 
-- [ ] Render ranked real-result cards beside sticky synchronized map on desktop; default to list on narrow viewport with sticky `List | Map` switch. Marker selection scrolls/highlights card; card selection focuses marker.
-- [ ] Show `Search this area` after pan/zoom; activation creates explicit map-center Search Anchor and keeps radius. Changing viewport alone never mutates query/results.
-- [ ] Show active-filter chips and Apply/Clear all controls in desktop side sheet or narrow bottom sheet; ensure keyboard/focus, 200% zoom, and reduced motion remain usable.
-- [ ] Cluster markers at viewport/zoom; fan out coincident points without invented coordinates. Load 50 results then `Load 50 more`, not endless scrolling.
-- [ ] Fully remote section begins open when allowed; broad-location section begins collapsed with count and explanation. Preserve search/list/detail when tiles fail and show clear map warning. Keep IGN PLAN.IGN attribution and caching visible, with manual OSM Standard fallback only; no silent provider switch.
-- [ ] Provide separate Possible Duplicate utility drawer with evidence and reasoned Merge/Keep separate once issue 33 supplies review actions; do not auto-merge based on visual proximity.
+- [x] Render ranked real-result cards beside sticky synchronized map on desktop; default to list on narrow viewport with sticky `List | Map` switch. Marker selection scrolls/highlights card; card selection focuses marker.
+- [x] Show `Search this area` after pan/zoom; activation creates explicit map-center Search Anchor and keeps radius. Changing viewport alone never mutates query/results.
+- [x] Show active-filter chips and Apply/Clear all controls in desktop side sheet or narrow bottom sheet; ensure keyboard/focus, 200% zoom, and reduced motion remain usable.
+- [x] Cluster markers at viewport/zoom; fan out coincident points without invented coordinates. Load 50 results then `Load 50 more`, not endless scrolling.
+- [x] Fully remote section begins open when allowed; broad-location section begins collapsed with count and explanation. Preserve search/list/detail when tiles fail and show clear map warning. Keep IGN PLAN.IGN attribution and caching visible, with manual OSM Standard fallback only; no silent provider switch.
+- [x] Provide separate Possible Duplicate utility drawer with evidence and reasoned Merge/Keep separate once issue 33 supplies review actions; do not auto-merge based on visual proximity.
 - [ ] Responsive UI and integration tests cover marker/list sync, filters, pan-before-search, pagination, clusters, coincident markers, review flow, offline tiles, keyboard use, and 390 px view. Owner confirms real-data journeys.
 
 **Scope:** [spec: Search and Map Interaction](../spec.md#search-and-map-interaction). Visual reference: [Atlas prototype](../prototypes/search-map-prototype.html); decision ticket 10.
+
+## Verification and remaining acceptance
+
+`src/client/RealSearchPanel.test.tsx` and the Source lifecycle journey cover
+explicit search, facets, stale evidence, details, focus and review behavior.
+Three Chromium journeys in `e2e/discovery.spec.ts` use isolated PostGIS,
+production migrations/HTTP and authored Source records. They prove desktop
+marker/card focus, pan without query mutation, explicit map-center search,
+coincident marker offsets, 50-result pagination, 390 px list layout, focus
+trapping/restoration, offline map/list/detail behavior, reasoned duplicate
+review, and HTTP validation/origin boundaries. Native Chromium CSS zoom at 200%
+and a separate 640 px reflow case provide automated enlarged-layout proof.
+
+The last criterion remains unchecked: the owner must confirm synchronized
+real-data journeys, including the actual browser zoom setting. Automated
+authored-data proof does not replace that confirmation. Follow the
+[owner acceptance steps](../../../docs/real-search-journey.md).

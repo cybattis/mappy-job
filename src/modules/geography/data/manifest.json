@@ -1,0 +1,131 @@
+{
+  "version": "cog-2026-postal-2026-09-08-adminexpress-cog-2026-v1-f0deb1360292",
+  "transformationVersion": "geography-v1",
+  "postalDataUpdatedAt": "2026-09-08T02:02:08.295Z",
+  "retrievedAt": "2026-10-05T17:00:15.721271+00:00",
+  "sources": [
+    {
+      "url": "https://www.insee.fr/fr/statistiques/fichier/8740222/v_commune_2026.csv",
+      "sha256": "7be1153de3a63df48fa0ca77f8490c8a0c5c9c4eb12f5cec1ca7f70b0237b1d3",
+      "bytes": 3565935
+    },
+    {
+      "url": "https://www.insee.fr/fr/statistiques/fichier/8740222/v_departement_2026.csv",
+      "sha256": "513900ca23edc682ef9b912d7bfc317129eac3a7d71ff19bc22b40ea4838e6eb",
+      "bytes": 6076
+    },
+    {
+      "url": "https://www.insee.fr/fr/statistiques/fichier/8740222/v_region_2026.csv",
+      "sha256": "d903566d9c0d263389d279baea6761917b7460749a07bec8ba37dd8f2ff7d98a",
+      "bytes": 1245
+    },
+    {
+      "url": "https://data.geopf.fr/wfs/ows?service=WFS&version=2.0.0&request=GetFeature&typeNames=ADMINEXPRESS-COG.2026%3Achef_lieu_de_commune&outputFormat=application%2Fjson&srsName=EPSG%3A4326&count=5000&startIndex=0&sortBy=code_insee_de_la_commune",
+      "sha256": "e8f1f7206a5f852de8e132acef458132b1559b2775cbf5ecb2719c240cd799c5",
+      "bytes": 2680630
+    },
+    {
+      "url": "https://data.geopf.fr/wfs/ows?service=WFS&version=2.0.0&request=GetFeature&typeNames=ADMINEXPRESS-COG.2026%3Achef_lieu_de_commune&outputFormat=application%2Fjson&srsName=EPSG%3A4326&count=5000&startIndex=5000&sortBy=code_insee_de_la_commune",
+      "sha256": "927af2943959a32cada3b8b35c6cfc91fb95e6b8b928b7a280971b4cb1783384",
+      "bytes": 2693852
+    },
+    {
+      "url": "https://data.geopf.fr/wfs/ows?service=WFS&version=2.0.0&request=GetFeature&typeNames=ADMINEXPRESS-COG.2026%3Achef_lieu_de_commune&outputFormat=application%2Fjson&srsName=EPSG%3A4326&count=5000&startIndex=10000&sortBy=code_insee_de_la_commune",
+      "sha256": "7c422c91faab0ee3343e5c2ace9030c056837f5843fa96e364c20a9ad9d96ecd",
+      "bytes": 2675034
+    },
+    {
+      "url": "https://data.geopf.fr/wfs/ows?service=WFS&version=2.0.0&request=GetFeature&typeNames=ADMINEXPRESS-COG.2026%3Achef_lieu_de_commune&outputFormat=application%2Fjson&srsName=EPSG%3A4326&count=5000&startIndex=15000&sortBy=code_insee_de_la_commune",
+      "sha256": "00d4cbf7dae982ea647dab7b16a5c75fb7cc1fc854e7855abe645058ba0dad2a",
+      "bytes": 2693413
+    },
+    {
+      "url": "https://data.geopf.fr/wfs/ows?service=WFS&version=2.0.0&request=GetFeature&typeNames=ADMINEXPRESS-COG.2026%3Achef_lieu_de_commune&outputFormat=application%2Fjson&srsName=EPSG%3A4326&count=5000&startIndex=20000&sortBy=code_insee_de_la_commune",
+      "sha256": "72170902055c15d3ec81cddcdb97bc7df65f8b37b392540b45fbf4343e480135",
+      "bytes": 2678510
+    },
+    {
+      "url": "https://data.geopf.fr/wfs/ows?service=WFS&version=2.0.0&request=GetFeature&typeNames=ADMINEXPRESS-COG.2026%3Achef_lieu_de_commune&outputFormat=application%2Fjson&srsName=EPSG%3A4326&count=5000&startIndex=25000&sortBy=code_insee_de_la_commune",
+      "sha256": "3a2519a220d21237863300736ea2cb46d70df24e726ebae30fbb08e1f96cdf09",
+      "bytes": 2682137
+    },
+    {
+      "url": "https://data.geopf.fr/wfs/ows?service=WFS&version=2.0.0&request=GetFeature&typeNames=ADMINEXPRESS-COG.2026%3Achef_lieu_de_commune&outputFormat=application%2Fjson&srsName=EPSG%3A4326&count=5000&startIndex=30000&sortBy=code_insee_de_la_commune",
+      "sha256": "568b1c2efba51cdc336ff0d7bbf25a44ae1b8c0d4b89e99538611329c0beec84",
+      "bytes": 2615788
+    },
+    {
+      "url": "https://data.geopf.fr/wfs/ows?service=WFS&version=2.0.0&request=GetFeature&typeNames=ADMINEXPRESS-COG.2026%3Achef_lieu_d_arrondissement_municipal&outputFormat=application%2Fjson&srsName=EPSG%3A4326&count=5000&startIndex=0&sortBy=code_insee_de_l_arrondissement_municipal",
+      "sha256": "17b2e269f8fcfa06f7274e119f06490a205562e72eaec342d3324604563e178e",
+      "bytes": 30712
+    },
+    {
+      "url": "https://data.geopf.fr/wfs/ows?service=WFS&version=2.0.0&request=GetFeature&typeNames=ADMINEXPRESS-COG.2026%3Acommune&outputFormat=application%2Fjson&srsName=EPSG%3A4326&count=2&startIndex=0&CQL_FILTER=code_insee%3D%2755039%27",
+      "sha256": "cfe90b7922ec02df39dca4a4ed12642104f1d0338743b2b2c493d17530d74a41",
+      "bytes": 7045
+    },
+    {
+      "url": "https://data.geopf.fr/wfs/ows?service=WFS&version=2.0.0&request=GetFeature&typeNames=ADMINEXPRESS-COG.2026%3Acommune&outputFormat=application%2Fjson&srsName=EPSG%3A4326&count=2&startIndex=0&CQL_FILTER=code_insee%3D%2755050%27",
+      "sha256": "70777e4bef5cef7aca7b07a7a9d2b6a0770a6b85388431531e9004e3016769a1",
+      "bytes": 6895
+    },
+    {
+      "url": "https://data.geopf.fr/wfs/ows?service=WFS&version=2.0.0&request=GetFeature&typeNames=ADMINEXPRESS-COG.2026%3Acommune&outputFormat=application%2Fjson&srsName=EPSG%3A4326&count=2&startIndex=0&CQL_FILTER=code_insee%3D%2755139%27",
+      "sha256": "92fc14a97916ae6393e587f0014115ebbf7e75120177b2c94a3fca26dc39b2e3",
+      "bytes": 8363
+    },
+    {
+      "url": "https://data.geopf.fr/wfs/ows?service=WFS&version=2.0.0&request=GetFeature&typeNames=ADMINEXPRESS-COG.2026%3Acommune&outputFormat=application%2Fjson&srsName=EPSG%3A4326&count=2&startIndex=0&CQL_FILTER=code_insee%3D%2755189%27",
+      "sha256": "e40be09e2e5c83c599a35d8ddf74c6593e69606cd387beaeb047181039d95e3c",
+      "bytes": 9224
+    },
+    {
+      "url": "https://data.geopf.fr/wfs/ows?service=WFS&version=2.0.0&request=GetFeature&typeNames=ADMINEXPRESS-COG.2026%3Acommune&outputFormat=application%2Fjson&srsName=EPSG%3A4326&count=2&startIndex=0&CQL_FILTER=code_insee%3D%2755239%27",
+      "sha256": "665ab282d5043f8d17cfd5fbb53bf87813454846f405375c79785307d46f3347",
+      "bytes": 8872
+    },
+    {
+      "url": "https://data.geopf.fr/wfs/ows?service=WFS&version=2.0.0&request=GetFeature&typeNames=ADMINEXPRESS-COG.2026%3Acommune&outputFormat=application%2Fjson&srsName=EPSG%3A4326&count=2&startIndex=0&CQL_FILTER=code_insee%3D%2755307%27",
+      "sha256": "8a1aba03bdd65926368fbab704b54a0f117e66f2c01b2692d694dddba97a7e75",
+      "bytes": 8189
+    },
+    {
+      "url": "https://data.laposte.fr/data-fair/api/v1/datasets/laposte-hexasmal",
+      "sha256": "6a4d7c5e2f433598e8c392b08787c3275429b549dee3e0b5168797d422360b11",
+      "bytes": 11197
+    },
+    {
+      "url": "https://data.laposte.fr/data-fair/api/v1/datasets/laposte-hexasmal/raw",
+      "sha256": "f921ac020ca3b9efebd8f0d01782555fb70d63d1ae36535109c67e4a74bd6e22",
+      "bytes": 1555485
+    },
+    {
+      "url": "https://data.laposte.fr/data-fair/api/v1/datasets/laposte-hexasmal",
+      "sha256": "6a4d7c5e2f433598e8c392b08787c3275429b549dee3e0b5168797d422360b11",
+      "bytes": 11197
+    }
+  ],
+  "communes": 34920,
+  "postalPairs": 35359,
+  "overseas": {
+    "971": 32,
+    "972": 34,
+    "973": 22,
+    "974": 24,
+    "976": 17
+  },
+  "ignoredIgnIdentities": [
+    "97501",
+    "97502"
+  ],
+  "polygonRepresentativePoints": [
+    "55039",
+    "55050",
+    "55139",
+    "55189",
+    "55239",
+    "55307"
+  ],
+  "payloadSha256": "f0deb136029250ab08e8654ba1a090592ff3be408b97d141dab76d2b3d2542ef",
+  "attribution": "INSEE COG 2026; La Poste postal mappings 2026-09-08; IGN ADMIN EXPRESS COG 2026. Commune points are approximate."
+}

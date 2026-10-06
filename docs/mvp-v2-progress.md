@@ -380,6 +380,39 @@ no `.env`, real credentials, or live upstream calls. Bounds cover prepared evide
 not total heap or transaction duration; final per-row canonical writes can still
 cause contention near the cap, and upstream adapters own retrieval timeouts.
 
+## Geography, real search and map implementation
+
+Tickets 29–31 now have a nationwide pinned INSEE/La Poste/IGN reference,
+evidence-preserving claim resolution, bounded geocoding queue/cache, PostGIS
+radius search, the official ROME hierarchy/appellations, one-member facet
+qualification, deterministic pages/ranking, and a real search/map UI. The UI
+keeps synthetic samples separate, labels approximate communes, preserves Source
+differences, and provides a separate reasoned Possible Duplicate review sheet.
+Tickets 29, 30, 32 and 33 are resolved from recorded implementation proof.
+Ticket 31 retains its explicit owner-confirmation criterion; the remaining
+discovery backlog stays open.
+
+Verified proof: typecheck/build, **831 Vitest tests across 53 files**, three
+Chromium journeys against isolated PostGIS and production HTTP, Compose
+startup/restart/private networking, and credential exclusion from
+assets/HTTP/database/logs/decoded backups. The final three-member retention
+regression subsequently passed with the complete focused geography/search/
+grouping/lifecycle gate: **41 tests across four files**, plus typecheck and server
+build. Grouping retains identity/hashed agreement through withdrawal and anchor
+deletion, validates changed reappearance claims, and respects Keep separate.
+Source direct preference requires positive publisher/job URL evidence; unknown
+domain ownership gets no preference. Primary selection considers every
+qualifying section without combining member fields. Historical publication
+dates survive withdrawal/reappearance.
+
+The reference refresh records La Poste `dataUpdatedAt` instead of crediting a
+mutable download with a fixed edition. The manifest pins the source byte hashes
+and content hash and includes every covered overseas commune. Refresh/rebuild,
+geocoder limits and owner acceptance steps are in the
+[real search journey](real-search-journey.md). No live Source population was
+added or claimed by this work. Ticket 31 still requires owner confirmation of
+real-data journeys, including native browser zoom.
+
 ## Remaining implementation blockers
 
 - Live transport: LBA authenticated retrieval and live ingestion/staging/finalization

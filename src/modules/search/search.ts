@@ -1,0 +1,440 @@
+import { createHash } from "node:crypto";
+import { sql, type Kysely, type RawBuilder } from "kysely";
+import type { DatabaseSchema } from "../../server/database.js";
+import { catalogVisibleListing } from "../catalog/read-catalog.js";
+import { evaluateSourcePermission } from "../source-ingestion/permission.js";
+import {
+  searchRequestSchema,
+  SEARCH_SECTIONS,
+  type SearchCard,
+  type SearchRequest,
+  type SearchResponse,
+  type SearchSection,
+} from "./types.js";
+export * from "./types.js";
+
+type Cursor = {
+  fingerprint: string;
+  generation: string;
+  version: string;
+  cutoff: string;
+  section: SearchSection;
+  last: [number, number, number, number, string] | null;
+};
+const cursorSchema = searchRequestSchema.pick({ section: true });
+const decodeCursor = (value: string): Cursor => {
+  try {
+    const parsed = JSON.parse(Buffer.from(value, "base64url").toString("utf8"));
+    if (
+      !parsed ||
+      Object.keys(parsed).sort().join(",") !==
+        "cutoff,fingerprint,generation,last,section,version" ||
+      !/^[a-f0-9]{64}$/.test(parsed.fingerprint) ||
+      !/^\d+$/.test(parsed.generation) ||
+      typeof parsed.version !== "string" ||
+      !cursorSchema.safeParse({ section: parsed.section }).success ||
+      !parsed.section ||
+      typeof parsed.cutoff !== "string" ||
+      new Date(parsed.cutoff).toISOString() !== parsed.cutoff ||
+      Date.parse(parsed.cutoff) > Date.now() ||
+      Date.now() - Date.parse(parsed.cutoff) > 15 * 60 * 1000 ||
+      (parsed.last !== null &&
+        (!Array.isArray(parsed.last) ||
+          parsed.last.length !== 5 ||
+          !parsed.last
+            .slice(0, 4)
+            .every(
+              (part: unknown) =>
+                typeof part === "number" && Number.isFinite(part),
+            ) ||
+          typeof parsed.last[4] !== "string" ||
+          !/^[0-9a-f-]{36}$/.test(parsed.last[4])))
+    )
+      throw new Error();
+    return parsed as Cursor;
+  } catch {
+    throw new RangeError("Invalid or expired search cursor");
+  }
+};
+const encodeCursor = (cursor: Cursor): string =>
+  Buffer.from(JSON.stringify(cursor)).toString("base64url");
+const timestamp = (value: Date | string | null): string | null =>
+  value === null ? null : new Date(value).toISOString();
+type RankedRow = {
+  id: string;
+  listing_id: string;
+  original_values: Record<string, unknown>;
+  published_at: Date | null;
+  updated_at: Date | null;
+  source_key: string;
+  display_name: string;
+  members: number;
+  sources: number;
+  qualifying_members: number;
+  destination_checked_at: Date;
+  label: string | null;
+  precision: string | null;
+  latitude: number | null;
+  longitude: number | null;
+  distance: number | null;
+  tier: number;
+  k1: number;
+  k2: number;
+  k3: number;
+  k4: number;
+};
+
+export const createSearch = (
+  database: Kysely<DatabaseSchema>,
+  options: { includeFixture?: boolean } = {},
+) => ({
+  async rebuild(): Promise<void> {
+    await sql`select search_rebuild_projection()`.execute(database);
+  },
+  async categories(): Promise<
+    { code: string; label: string; parentCode: string | null }[]
+  > {
+    const result = await sql<{
+      code: string;
+      label: string;
+      parentCode: string | null;
+    }>`select code,label,parent_code as "parentCode" from occupation_reference order by code`.execute(
+      database,
+    );
+    return result.rows;
+  },
+  async search(untrusted: SearchRequest): Promise<SearchResponse> {
+    const validation = searchRequestSchema.safeParse(untrusted);
+    if (!validation.success) throw new RangeError("Invalid search request");
+    const input = validation.data;
+    if (input.sort === "nearest" && !input.anchor)
+      throw new RangeError("Nearest requires a Search Anchor");
+    if (input.radiusKm && !input.anchor)
+      throw new RangeError("Radius requires a Search Anchor");
+    if (input.sources?.includes("fixture") && !options.includeFixture)
+      throw new RangeError("Invalid search Source");
+    return database
+      .transaction()
+      .setIsolationLevel("repeatable read")
+      .execute(async (db) => {
+        const state = (
+          await sql<{
+            version: string;
+            generation: string;
+          }>`select version,generation::text from search_projection_state where singleton`.execute(
+            db,
+          )
+        ).rows[0];
+        if (!state) throw new Error("Search projection unavailable");
+        const query = (
+          await sql<{
+            text: string;
+            meaningful: boolean;
+          }>`select search_normalize(${input.text ?? ""}) as text,
+        numnode(plainto_tsquery('french',search_normalize(${input.text ?? ""})))>0 as meaningful`.execute(
+            db,
+          )
+        ).rows[0];
+        const hasFacet =
+          [
+            input.categories,
+            input.contracts,
+            input.workLocationModes,
+            input.sources,
+          ].some((values) => !!values?.length) || input.ageDays !== undefined;
+        if (!query.meaningful && !input.anchor && !hasFacet)
+          throw new RangeError(
+            "Search requires meaningful text, location, category, or filter",
+          );
+        const categories = [...new Set(input.categories ?? [])].sort();
+        const concreteCategories = categories.filter(
+          (code) => code !== "unspecified",
+        );
+        if (concreteCategories.length) {
+          const count = (
+            await sql<{
+              count: number;
+            }>`select count(*)::integer as count from occupation_reference where code=any(${concreteCategories}::text[])`.execute(
+              db,
+            )
+          ).rows[0].count;
+          if (count !== concreteCategories.length)
+            throw new RangeError("Unknown Occupation Category");
+        }
+        let anchor: SearchResponse["anchor"] = null;
+        if (input.anchor?.kind === "map")
+          anchor = {
+            ...input.anchor,
+            referenceVersion: null,
+            pointMethod: "explicit-map-center",
+          };
+        if (input.anchor?.kind === "commune") {
+          const row = (
+            await sql<{
+              latitude: number;
+              longitude: number;
+              reference_version: string;
+              point_method: string;
+            }>`
+          select c.latitude,c.longitude,c.reference_version,c.point_method from geography_commune c
+          where c.code=${input.anchor.communeCode} and exists (select 1 from geography_postal p
+            where p.postal_code=${input.anchor.postalCode} and (p.commune_code=c.code or p.commune_code in
+              (select child.code from geography_commune child where child.parent_code=c.code)))`.execute(
+              db,
+            )
+          ).rows[0];
+          if (!row || row.latitude === null || row.longitude === null)
+            throw new RangeError("Unknown commune/postal Search Anchor");
+          anchor = {
+            ...input.anchor,
+            latitude: row.latitude,
+            longitude: row.longitude,
+            referenceVersion: row.reference_version,
+            pointMethod: row.point_method,
+          };
+        }
+        const sort =
+          input.sort ??
+          (query.meaningful ? "best-match" : anchor ? "nearest" : "newest");
+        const canonical = {
+          text: query.text,
+          anchor: input.anchor ?? null,
+          radiusKm: anchor ? (input.radiusKm ?? 10) : null,
+          categories,
+          contracts: [...new Set(input.contracts ?? [])].sort(),
+          workLocationModes: [...new Set(input.workLocationModes ?? [])].sort(),
+          ageDays: input.ageDays ?? null,
+          sources: [...new Set(input.sources ?? [])].sort(),
+          sort,
+        };
+        const fingerprint = createHash("sha256")
+          .update(JSON.stringify(canonical))
+          .digest("hex");
+        const cursor = input.cursor ? decodeCursor(input.cursor) : null;
+        if (
+          cursor &&
+          (cursor.fingerprint !== fingerprint ||
+            cursor.generation !== state.generation ||
+            cursor.version !== state.version ||
+            input.section !== cursor.section)
+        )
+          throw new RangeError("Search changed; restart pagination");
+        const cutoff = cursor?.cutoff ?? new Date().toISOString();
+        const registries = await db
+          .selectFrom("source_registry")
+          .selectAll()
+          .execute();
+        const sourceKeys = registries
+          .filter((source) =>
+            source.source_key === "fixture"
+              ? options.includeFixture &&
+                source.permission_status === "offline-fixture"
+              : evaluateSourcePermission(source) === "permitted",
+          )
+          .map((source) => source.source_key);
+        const clauses: RawBuilder<unknown>[] = [
+          catalogVisibleListing(sourceKeys),
+          sql`not o.suppressed`,
+        ];
+        if (query.meaningful)
+          clauses.push(
+            sql`p.document @@ plainto_tsquery('french',${query.text})`,
+          );
+        if (categories.length)
+          clauses.push(sql`(exists(select 1 from occupation_ancestor a where a.ancestor_code=any(${concreteCategories}::text[])
+        and a.descendant_code=any(p.occupation_codes)) or (${categories.includes("unspecified")} and
+          not exists(select 1 from occupation_reference r where r.code=any(p.occupation_codes))))`);
+        if (input.contracts?.length)
+          clauses.push(sql`p.contract_group=any(${input.contracts}::text[])`);
+        if (input.workLocationModes?.length)
+          clauses.push(
+            sql`p.work_location_mode=any(${input.workLocationModes}::text[])`,
+          );
+        if (input.sources?.length)
+          clauses.push(sql`j.source_key=any(${input.sources}::text[])`);
+        if (input.ageDays !== undefined)
+          clauses.push(
+            sql`j.published_at between ${cutoff}::timestamptz-${input.ageDays}*interval '1 day' and ${cutoff}::timestamptz`,
+          );
+        const point = anchor
+          ? sql`ST_SetSRID(ST_MakePoint(${anchor.longitude},${anchor.latitude}),4326)::geography`
+          : sql`null::geography`;
+        const tier = query.meaningful
+          ? sql`case when strpos(' '||p.title||' ',' '||${query.text}||' ')>0 or
+        strpos(' '||p.occupation_text||' ',' '||${query.text}||' ')>0 then 3
+        when p.heading_document @@ plainto_tsquery('french',${query.text}) then 2 else 1 end`
+          : sql`0`;
+        const qualified = sql`with matches as (
+        select o.id,j.id as listing_id,j.original_values,j.published_at,p.updated_at,j.source_key,s.display_name,
+          p.work_location_mode,${tier} as tier,coalesce(loc.precision,broad_loc.precision) as precision,loc.latitude,loc.longitude,coalesce(loc.original_evidence,broad_loc.original_evidence)->>'label' as label,
+          loc.distance,loc.in_radius,
+          -- A publisher name alone does not prove ownership of an arbitrary
+          -- application domain. Only the maintained France Travail job URL
+          -- contract currently supplies positive direct-publisher evidence.
+          (search_normalize(j.upstream_publisher_name)='france travail' and exists (
+            select 1 from application_destination direct where direct.job_listing_id=j.id
+              and direct.check_status='valid' and direct.last_checked_at between now()-interval '24 hours' and now()
+              and direct.domain='candidat.francetravail.fr'
+              and direct.domain=any(regexp_split_to_array(s.permitted_domains, '\\s*,\\s*'))
+              and j.upstream_listing_id ~ '^[A-Za-z0-9]+$'
+              and direct.url='https://candidat.francetravail.fr/offres/recherche/detail/'||j.upstream_listing_id
+          )) as direct_publisher_application,
+          (nullif(btrim(j.original_values->>'description'),'') is not null
+            and nullif(btrim(j.original_values->>'employerName'),'') is not null
+            and j.published_at is not null and p.updated_at is not null) as complete_source_listing,
+          case when p.work_location_mode='fully-remote' then 'remote'
+            when loc.point_geography is not null then 'local' else 'broad' end as section,
+          coalesce(o.earliest_published_at,(select min(current.published_at) from job_listing current join opportunity_membership all_members
+            on all_members.job_listing_id=current.id where all_members.opportunity_id=o.id and current.lifecycle='available'),'0001-01-01'::timestamptz) as recency,
+          (select max(last_checked_at) from application_destination where job_listing_id=j.id and check_status='valid'
+            and last_checked_at between now()-interval '24 hours' and now()
+            and domain=any(regexp_split_to_array(s.permitted_domains, '\\s*,\\s*'))
+            and url like 'https://' || domain || '/%' and url !~ '[[:space:]\\\\@?#]'
+            and (j.source_key<>'france-travail' or url='https://candidat.francetravail.fr/offres/recherche/detail/'||j.source_listing_id)) as destination_checked_at,
+          (select count(*)::integer from opportunity_membership all_members where all_members.opportunity_id=o.id) as members,
+          (select count(distinct current.source_key)::integer from opportunity_membership all_members join job_listing current
+            on current.id=all_members.job_listing_id where all_members.opportunity_id=o.id and current.lifecycle='available') as sources
+        from opportunity_membership m join employment_opportunity o on o.id=m.opportunity_id
+          join job_listing j on j.id=m.job_listing_id join source_registry s on s.source_key=j.source_key
+          join source_sync_state sync on sync.source_key=j.source_key join listing_search_projection p on p.listing_id=j.id
+          left join lateral (select l.*,
+            case when ${!!anchor} then ST_Distance(l.point_geography,${point}) else null end as distance,
+            case when ${!!anchor} then ST_DWithin(l.point_geography,${point},${(input.radiusKm ?? 10) * 1000}) else true end as in_radius
+            from location_claim l where l.job_listing_id=j.id and l.precision in ('point','address','street','locality','commune')
+              and l.point_geography is not null
+            order by case when ${!!anchor} then ST_Distance(l.point_geography,${point}) else l.ordinal::double precision end,l.ordinal limit 1) loc on true
+          left join lateral (select original_evidence,precision from location_claim l where l.job_listing_id=j.id
+            order by ordinal limit 1) broad_loc on loc.id is null
+        where ${sql.join(clauses, sql` and `)}
+      ), qualifying as (select * from matches where work_location_mode='fully-remote' or not ${!!anchor} or
+        in_radius or section='broad'), chosen as (
+        select *, count(*) over(partition by id)::integer as qualifying_members,
+          row_number() over(partition by id order by
+            direct_publisher_application desc nulls last,complete_source_listing desc,
+            updated_at desc nulls last,listing_id) as choice from qualifying
+      ), cards as (select * from chosen where choice=1)`;
+        const totals = (
+          await sql<{
+            section: SearchSection;
+            total: number;
+          }>`${qualified} select section,count(*)::integer as total from cards group by section`.execute(
+            db,
+          )
+        ).rows;
+        const response: SearchResponse = {
+          queryFingerprint: fingerprint,
+          cutoff,
+          projectionVersion: state.version,
+          anchor,
+          sort,
+          sections: {
+            local: { items: [], total: 0, nextCursor: null },
+            remote: { items: [], total: 0, nextCursor: null },
+            broad: { items: [], total: 0, nextCursor: null },
+          },
+          suggestions: [],
+        };
+        for (const total of totals)
+          response.sections[total.section].total = total.total;
+        let budget = input.limit ?? 50;
+        for (const section of SEARCH_SECTIONS) {
+          if (input.section && input.section !== section) continue;
+          const limit = input.section ? (input.limit ?? 50) : budget;
+          const distance = sql`coalesce(distance+case when precision='commune' then 25 else 0 end,1000000000)`;
+          const recency = sql`-extract(epoch from recency)::double precision`;
+          const relevance = sql`-tier::double precision`;
+          const zero = sql`0::double precision`;
+          const keys =
+            section !== "local"
+              ? [relevance, recency, zero, zero]
+              : sort === "newest"
+                ? [recency, relevance, distance, zero]
+                : sort === "nearest"
+                  ? [
+                      sql`coalesce(distance,1000000000)`,
+                      relevance,
+                      sql`case when precision='commune' then 25::double precision else 0::double precision end`,
+                      recency,
+                    ]
+                  : [relevance, distance, recency, zero];
+          const last = cursor?.last;
+          const page = (
+            await sql<RankedRow>`${qualified}, ranked as (select *,${keys[0]} as k1,${keys[1]} as k2,${keys[2]} as k3,${keys[3]} as k4 from cards where section=${section})
+          select * from ranked where ${last ? sql`(k1,k2,k3,k4,id)>(${last[0]},${last[1]},${last[2]},${last[3]},${last[4]}::uuid)` : sql`true`}
+          order by k1,k2,k3,k4,id limit ${limit + 1}`.execute(db)
+          ).rows;
+          const visible = page.slice(0, limit);
+          response.sections[section].items = visible.map((row) => {
+            const reasons: string[] = [];
+            if (query.meaningful)
+              reasons.push(
+                row.tier === 3
+                  ? "Exact title or occupation phrase"
+                  : row.tier === 2
+                    ? "All terms in title or occupation"
+                    : "All terms across searchable fields",
+              );
+            if (section === "remote") reasons.push("Explicitly fully remote");
+            if (section === "broad")
+              reasons.push("Location too broad for a precise radius");
+            if (row.precision === "commune" && section === "local")
+              reasons.push(
+                sort === "nearest"
+                  ? "Commune approximation; tie-break after distance and relevance"
+                  : "Commune approximation; 25 m ordering penalty after relevance",
+              );
+            if (row.distance !== null && section === "local")
+              reasons.push("Distance from selected Search Anchor");
+            reasons.push("Earliest known publication within opportunity");
+            return {
+              id: row.id,
+              listingId: row.listing_id,
+              title: String(row.original_values.title ?? ""),
+              employerName:
+                typeof row.original_values.employerName === "string"
+                  ? row.original_values.employerName
+                  : null,
+              publishedAt: timestamp(row.published_at),
+              updatedAt: timestamp(row.updated_at),
+              source: { key: row.source_key, name: row.display_name },
+              memberCount: row.members,
+              sourceCount: row.sources,
+              qualifyingMemberCount: row.qualifying_members,
+              destinationCheckedAt: timestamp(row.destination_checked_at)!,
+              location: row.precision
+                ? {
+                    label: row.label,
+                    precision: row.precision,
+                    latitude: row.latitude,
+                    longitude: row.longitude,
+                    distanceMeters: row.distance,
+                  }
+                : null,
+              rankingReasons: reasons,
+            };
+          });
+          budget -= visible.length;
+          if (page.length > limit) {
+            const row = visible.at(-1);
+            response.sections[section].nextCursor = encodeCursor({
+              fingerprint,
+              generation: state.generation,
+              version: state.version,
+              cutoff,
+              section,
+              last: row ? [row.k1, row.k2, row.k3, row.k4, row.id] : null,
+            });
+          }
+        }
+        if (query.meaningful && totals.length === 0) {
+          response.suggestions = (
+            await sql<{ label: string }>`select label from occupation_reference
+          where similarity(search_normalize(label),${query.text})>=0.2 order by similarity(search_normalize(label),${query.text}) desc,code limit 3`.execute(
+              db,
+            )
+          ).rows.map((row) => row.label);
+        }
+        return response;
+      });
+  },
+});

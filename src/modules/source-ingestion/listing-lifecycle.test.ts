@@ -60,7 +60,7 @@ it("expiry purges body and public children immediately and retains only stable t
   const opportunity = await database.selectFrom("employment_opportunity")
     .innerJoin("opportunity_membership", "opportunity_membership.opportunity_id", "employment_opportunity.id")
     .select("earliest_published_at").where("job_listing_id", "=", initial.id).executeTakeFirstOrThrow();
-  expect(opportunity.earliest_published_at).toBeNull();
+  expect(opportunity.earliest_published_at?.toISOString()).toBe('2026-01-01T00:00:00.000Z');
   const history = await database.selectFrom("change_log").selectAll().where("job_listing_id", "=", initial.id).execute();
   expect(history.filter((row) => row.action === "listing-withdrawn")).toHaveLength(1);
   expect(await refreshFranceTravailLifecycle(database)).toEqual({ stale: 0, withdrawn: 0 });

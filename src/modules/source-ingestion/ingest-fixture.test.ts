@@ -431,7 +431,7 @@ it("incremental checkpoint progress preserves full-reconciliation freshness time
     .toEqual({ ...before, checkpoint: "two", revision: 2 });
 });
 
-it("opportunity publication aggregate follows approved Source date correction, withdrawal and reinstatement", async () => {
+it("opportunity publication history survives approved Source date correction, withdrawal and reinstatement", async () => {
   await ingest(new FixtureAdapter([batch([listing("one")])]));
   const opportunity = await database.selectFrom("employment_opportunity").selectAll().executeTakeFirstOrThrow();
   await ingest(new FixtureAdapter([{ ...batch([listing("one", { publishedAt: "2025-12-01T00:00:00Z" })], { proposedCheckpoint: null }), previousCheckpoint: "one" }]),
@@ -440,13 +440,13 @@ it("opportunity publication aggregate follows approved Source date correction, w
     .toBe("2025-12-01T00:00:00.000Z");
   await ingest(new FixtureAdapter([{ ...batch([], { proposedCheckpoint: null }), previousCheckpoint: "one" }]),
     { runId: "withdraw-publication", checkpoint: "one", baseRevision: 2 });
-  expect((await database.selectFrom("employment_opportunity").selectAll().executeTakeFirstOrThrow()).earliest_published_at).toBeNull();
+  expect((await database.selectFrom("employment_opportunity").selectAll().executeTakeFirstOrThrow()).earliest_published_at?.toISOString()).toBe("2025-12-01T00:00:00.000Z");
   await ingest(new FixtureAdapter([{ ...batch([listing("one")], { proposedCheckpoint: null }), previousCheckpoint: "one" }]),
     { runId: "reinstate-publication", checkpoint: "one", baseRevision: 3 });
-  expect(await database.selectFrom("employment_opportunity").selectAll().executeTakeFirstOrThrow()).toEqual(opportunity);
+  expect(await database.selectFrom("employment_opportunity").selectAll().executeTakeFirstOrThrow()).toEqual({ ...opportunity, earliest_published_at: new Date("2025-12-01T00:00:00.000Z") });
   await ingest(new FixtureAdapter([{ ...batch([listing("one", { publishedAt: "unknown" })], { proposedCheckpoint: null }), previousCheckpoint: "one" }]),
     { runId: "unknown-publication", checkpoint: "one", baseRevision: 4 });
-  expect((await database.selectFrom("employment_opportunity").selectAll().executeTakeFirstOrThrow()).earliest_published_at).toBeNull();
+  expect((await database.selectFrom("employment_opportunity").selectAll().executeTakeFirstOrThrow()).earliest_published_at?.toISOString()).toBe("2025-12-01T00:00:00.000Z");
 });
 
 it("dry-run report uses one read-only snapshot while concurrent writer commits", async () => {
@@ -548,7 +548,7 @@ it("commits first complete fixture as suppressed listing, opportunity, evidence 
   expect(await database.selectFrom("application_destination").select("check_status").execute())
     .toEqual([{ check_status: "pending" }]);
   expect(await database.selectFrom("location_claim").select(["precision", "latitude", "longitude"]).execute())
-    .toEqual([{ precision: "commune", latitude: 48.8566, longitude: 2.3522 }]);
+    .toEqual([{ precision: "commune", latitude: 48.85637977, longitude: 2.35248592 }]);
   expect(await database.selectFrom("source_sync_state").select(["checkpoint", "revision"]).execute())
     .toEqual([{ checkpoint: "one", revision: 1 }]);
   expect(await database.selectFrom("listing_observation").select("outcome").execute()).toEqual([{ outcome: "accepted" }]);

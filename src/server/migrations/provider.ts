@@ -5,10 +5,13 @@ import * as canonicalCatalog from "./002-canonical-catalog.js";
 import * as sourceStaging from "./003-source-staging.js";
 import * as franceTravailDestinations from "./004-france-travail-destinations.js";
 import * as sourceOperationState from "./005-source-operation-state.js";
+import * as geographyReference from "./006-geography-reference.js";
+import * as searchProjection from "./007-search-projection.js";
 export class AppMigrationProvider implements MigrationProvider {
   async getMigrations(): Promise<Record<string, Migration>> {
     return { "001_runtime_foundation": runtimeFoundation, "002_canonical_catalog": canonicalCatalog,
       "003_source_staging": sourceStaging, "004_france_travail_destinations": franceTravailDestinations,
-      "005_source_operation_state": sourceOperationState };
+      "005_source_operation_state": sourceOperationState,
+      "006_geography_reference": geographyReference, "007_search_projection": searchProjection };
   }
 }

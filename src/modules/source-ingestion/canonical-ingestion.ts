@@ -4,6 +4,8 @@ import type { DatabaseSchema } from "../../server/database.js";
 import type { CollectionAssessment } from "./assess-collection.js";
 import type { PreparedListing, PreparedObservation } from "./prepare-observation.js";
 import { AUTOMATIC_SUPPRESSION_REASONS, withdrawCanonicalListings } from "./listing-lifecycle.js";
+import { writeResolvedLocationClaim } from "../geography/resolve-location.js";
+import { lockGrouping, reconcileGrouping } from "../grouping/grouping.js";
 
 const normalizedDate = (listing: PreparedListing, field: string): string | null =>
   listing.normalization[field]?.status === "known" ? listing.normalization[field].value ?? null : null;
@@ -28,6 +30,7 @@ export async function writeCanonicalObservations(tx: Transaction<DatabaseSchema>
   completeReconciliation?: boolean;
 }): Promise<{ updated: number; withdrawn: number }> {
   const { sourceKey, observations, assessment, runId, started, assertActive } = options;
+  await lockGrouping(tx);
   const counts = { updated: 0, withdrawn: 0 };
   const changedListingIds: string[] = [];
   const state = sourceKey === "france-travail" ? await tx.selectFrom("source_sync_state").select("last_complete_at")
@@ -86,8 +89,7 @@ export async function writeCanonicalObservations(tx: Transaction<DatabaseSchema>
             check_status: check?.result.status === "valid" ? "valid" : check?.result.status === "invalid" ? "invalid" : "pending",
             last_checked_at: check?.checkedAt ?? null, failure_code: check?.result.status === "invalid" ? check.result.code : null }).execute();
         }
-        await tx.insertInto("location_claim").values({ job_listing_id: id, original_evidence: JSON.stringify(originals.location),
-          latitude: originals.location.latitude, longitude: originals.location.longitude, precision: originals.location.precision }).execute();
+        await writeResolvedLocationClaim<DatabaseSchema>(tx, id, originals.location);
         await tx.insertInto("change_log").values({ source_key: sourceKey, job_listing_id: id, opportunity_id: null,
           run_id: runId, origin: "source", action: !existing ? "listing-created" : existing.lifecycle === "withdrawn" ? "listing-reinstated" : "listing-updated", created_at: started }).execute();
         counts.updated += 1;
@@ -137,10 +139,12 @@ export async function writeCanonicalObservations(tx: Transaction<DatabaseSchema>
         eb.and([eb("job_listing.lifecycle", "=", "withdrawn"), eb("job_listing.last_run_id", "=", runId)]),
       ]));
     await tx.updateTable("employment_opportunity").set((eb) => ({
-      earliest_published_at: eb.selectFrom("opportunity_membership as member").innerJoin("job_listing as listing", "listing.id", "member.job_listing_id")
+      earliest_published_at: eb.fn<Date | null>("least", [eb.ref("employment_opportunity.earliest_published_at"),
+        eb.selectFrom("opportunity_membership as member").innerJoin("job_listing as listing", "listing.id", "member.job_listing_id")
         .select((aggregate) => aggregate.fn.min<Date | null>("listing.published_at").as("earliest"))
-        .whereRef("member.opportunity_id", "=", "employment_opportunity.id").where("listing.lifecycle", "!=", "withdrawn"),
+        .whereRef("member.opportunity_id", "=", "employment_opportunity.id")]),
     })).where("id", "in", affectedOpportunities).execute();
   }
+  await reconcileGrouping(tx, started);
   return counts;
 }

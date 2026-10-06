@@ -17,5 +17,5 @@
     "jsx": "react-jsx",
     "types": ["vitest/globals"]
   },
-  "include": ["src/client", "src/**/*.test.ts", "src/**/*.test.tsx", "vite.config.ts"]
+  "include": ["src/client", "src/**/*.test.ts", "src/**/*.test.tsx", "vite.config.ts", "playwright.config.ts", "e2e/**/*.ts"]
 }

@@ -109,7 +109,8 @@ it("atomically ingests approved injected Source snapshot with pending destinatio
   expect(records.listings[0]).toMatchObject({ source_key: "france-travail", source_listing_id: "one",
     lifecycle: "suppressed", suppression_reason: "destination-unchecked", original_values: { title: "Synthetic engineer" } });
   expect(records.destinations[0]).toMatchObject({ check_status: "pending", last_checked_at: null });
-  expect(records.locations[0]).toMatchObject({ latitude: 48.8566, longitude: 2.3522, precision: "commune" });
+  expect(records.locations[0]).toMatchObject({ latitude: 48.85637977, longitude: 2.35248592, precision: "commune",
+    original_evidence: { latitude: 48.8566, longitude: 2.3522 }, transformation_version: "geography-v1" });
   expect(records.locations[0]?.point_geography).not.toBeNull();
   expect(records.memberships).toHaveLength(1);
   expect(records.opportunities).toHaveLength(1);
@@ -154,7 +155,7 @@ it("keeps IDs, children and opportunity stable for equal content; changed conten
     lifecycle: "suppressed", suppression_reason: "destination-unchecked", original_values: { title: "Changed title" } });
   expect(after.memberships).toEqual(initial.memberships);
   expect(after.opportunities).toHaveLength(1);
-  expect(after.opportunities[0]?.earliest_published_at?.toISOString()).toBe("2026-01-04T00:00:00.000Z");
+  expect(after.opportunities[0]?.earliest_published_at).toEqual(initial.opportunities[0]?.earliest_published_at);
   expect(after.destinations[0]).toMatchObject({ check_status: "pending", last_checked_at: null });
   expect(after.state[0]?.last_complete_at).toEqual(initial.state[0]?.last_complete_at);
   expect(after.state[0]?.source_view_updated_at).toEqual(initial.state[0]?.source_view_updated_at);

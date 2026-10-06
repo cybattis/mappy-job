@@ -8,6 +8,10 @@ import { join, resolve } from "node:path";
 import { expect, it, vi } from "vitest";
 import { App } from "../client/App.js";
 import { createCatalog } from "../modules/catalog/read-catalog.js";
+import { createSearch } from "../modules/search/search.js";
+import { listSearchAnchors } from "../modules/geography/resolve-location.js";
+import { geocodingStatus } from "../modules/geography/geocode.js";
+import { listPossibleDuplicates, reviewPossibleDuplicate } from "../modules/grouping/grouping.js";
 import { createFranceTravailOperations } from "../modules/local-operations/france-travail-operations.js";
 import { buildLiveReadinessDependencies } from "../modules/local-operations/create-readiness-provider.js";
 import { checkReadiness } from "../modules/local-operations/readiness.js";
@@ -47,7 +51,12 @@ it("proves first-slice owner synchronization, safe inspection, lifecycle recover
   const server = () => createServer({ allowedOrigins, staticRoot: resolve("dist/client") },
     () => checkReadiness(buildLiveReadinessDependencies({ db: database,
       config: loadConfig({ ...replay.env, DATABASE_URL: isolated.connectionString, BACKUP_DIR: directory }),
-      verifyBackup: isolated.verifyBackup })), createCatalog(database), undefined, operations);
+      verifyBackup: isolated.verifyBackup })), createCatalog(database), undefined, operations, {
+        search: createSearch(database), anchors: query => listSearchAnchors(database, query),
+        geocodingStatus: () => geocodingStatus(database),
+        possibleDuplicates: input => listPossibleDuplicates(database, input),
+        reviewDuplicate: input => reviewPossibleDuplicate(database, input),
+      });
   let app = await server();
   let address = "";
   const container = document.createElement("div"); document.body.append(container);
@@ -76,6 +85,12 @@ it("proves first-slice owner synchronization, safe inspection, lifecycle recover
     await act(async () => root.render(<App />));
     await wait(() => expect(container.querySelector(".source-status dl")).not.toBeNull());
     await act(async () => container.querySelectorAll<HTMLButtonElement>(".source-nav button")[1].click());
+    await act(async () => {
+      const input = container.querySelector<HTMLInputElement>('.search-bar input')!;
+      Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value')!.set!.call(input, 'engineer');
+      input.dispatchEvent(new Event('input', { bubbles: true }));
+    });
+    await act(async () => container.querySelector('form.search-bar')!.dispatchEvent(new Event('submit', { bubbles: true, cancelable: true })));
   };
   try {
     await runMigrations(isolated.connectionString, directory, { create: isolated.createBackup, verify: isolated.verifyBackup });
@@ -118,23 +133,28 @@ it("proves first-slice owner synchronization, safe inspection, lifecycle recover
       expect(JSON.stringify(listing)).not.toContain("Omitted contact");
       expect(initial.destinations.find(row => row.job_listing_id === listing.id)).toMatchObject({ url: input.contact.courriel,
         domain: "candidat.francetravail.fr", check_status: "valid", last_checked_at: expect.any(Date) });
+      const commune = await database.selectFrom('geography_commune').select(['latitude', 'longitude'])
+        .where('code', '=', input.lieuTravail.commune).executeTakeFirstOrThrow();
       expect(initial.locations.find(row => row.job_listing_id === listing.id)).toMatchObject({ precision: "commune",
-        latitude: input.lieuTravail.latitude, longitude: input.lieuTravail.longitude });
+        latitude: commune.latitude, longitude: commune.longitude,
+        original_evidence: expect.objectContaining({ latitude: input.lieuTravail.latitude, longitude: input.lieuTravail.longitude }) });
     }
     const calls = replay.calls.length;
     const receipts = await database.selectFrom("ingestion_run").selectAll().orderBy("id").execute();
     expect(await run("owner-full-first", "complete")).toEqual(first);
     expect(replay.calls).toHaveLength(calls); expect(await snapshot()).toEqual(initial);
     expect(await database.selectFrom("ingestion_run").selectAll().orderBy("id").execute()).toEqual(receipts);
-    vi.stubGlobal("fetch", (input: string | URL | Request, options?: RequestInit) => nativeFetch(new URL(String(input), address), {
-      ...options, headers: { ...Object.fromEntries(new Headers(options?.headers)), ...(options?.method === "POST" ? { Origin: address } : {}) },
-    }));
+    vi.stubGlobal("fetch", (input: string | URL | Request, options?: RequestInit) => {
+      const headers = new Headers(options?.headers);
+      if (options?.method === 'POST') headers.set('Origin', address);
+      return nativeFetch(new URL(String(input), address), { ...options, headers });
+    });
     vi.useFakeTimers({ toFake: ["setInterval", "clearInterval"] });
     await remount();
-    await wait(() => expect(container.querySelector(".job-list button")).not.toBeNull());
-    await act(async () => container.querySelector<HTMLButtonElement>(".job-list button")!.click());
-    await wait(() => expect(container.querySelector(".catalog-apply")).not.toBeNull());
-    const detail = container.querySelector("article")!;
+    await wait(() => expect(container.textContent).toContain("Review Sources and apply"));
+    await act(async () => container.querySelector<HTMLButtonElement>(".review-source")!.click());
+    await wait(() => expect(document.querySelector(".catalog-apply")).not.toBeNull());
+    const detail = document.querySelector('[role="dialog"] article')!;
     for (const wording of ["France Travail", "France Travail listing-database license", "Attribution", "Location Precision", "commune", "prepare-v2", "Contact details"]) expect(detail.textContent).toContain(wording);
     expect(detail.textContent).not.toMatch(/verified live|guaranteed|Omitted contact/i);
     const apply = detail.querySelector<HTMLAnchorElement>(".catalog-apply")!;
@@ -180,17 +200,17 @@ it("proves first-slice owner synchronization, safe inspection, lifecycle recover
     expect(await database.selectFrom("location_claim").selectAll().where("job_listing_id", "=", withdrawn.id).execute()).toEqual([]);
     await database.updateTable("job_listing").set({ lifecycle: "suppressed", suppression_reason: "owner-hide" }).where("source_listing_id", "=", "J00001").execute();
     await remount();
-    await wait(() => expect(container.querySelector(".job-list button")).not.toBeNull());
-    await act(async () => container.querySelector<HTMLButtonElement>(".job-list button")!.click());
-    await wait(() => expect(container.querySelector(".catalog-apply")).not.toBeNull());
+    await wait(() => expect(container.querySelector(".review-source")).not.toBeNull());
+    await act(async () => container.querySelector<HTMLButtonElement>(".review-source")!.click());
+    await wait(() => expect(document.querySelector(".catalog-apply")).not.toBeNull());
     await database.updateTable("source_sync_state").set({ last_complete_at: new Date(Date.now() - 86_400_001) }).where("source_key", "=", "france-travail").execute();
     const stale = await json("/api/sources/france-travail/status");
     expect(stale).toMatchObject({ health: "stale", counts: { available: 0, stale: 2, suppressed: 1, withdrawn: 1 } });
     expect((await json("/api/opportunities")).items).toEqual([]);
-    expect(container.querySelector(".catalog-apply")).not.toBeNull();
+    expect(document.querySelector(".catalog-apply")).not.toBeNull();
     // The mounted status poll must invalidate the selected detail without a page reload.
     await act(async () => { await vi.advanceTimersByTimeAsync(30_000); });
-    await wait(() => expect(container.querySelector(".catalog-apply")).toBeNull());
+    await wait(() => expect(document.querySelector(".catalog-apply")).toBeNull());
     expect(container.querySelector('[role="alert"]')?.textContent).toContain("Stale listings are excluded");
     replay.records[0].dateActualisation = new Date().toISOString();
     const staleUpdate = await run("owner-stale-incremental", "incremental");
@@ -202,13 +222,19 @@ it("proves first-slice owner synchronization, safe inspection, lifecycle recover
     await remount();
     await act(async () => container.querySelectorAll<HTMLButtonElement>(".source-nav button")[3].click());
     expect(window.location.hash).toBe("#france-travail");
-    expect(container.querySelector(".catalog-apply")).toBeNull();
+    expect(document.querySelector(".catalog-apply")).toBeNull();
     const runButton = container.querySelector<HTMLButtonElement>(".source-status button")!;
     await act(async () => runButton.click());
     await wait(() => expect(container.querySelector('[role="alert"]')).toBeNull());
     expect(container.textContent).toContain("Next freshness deadline"); expect(container.textContent).toContain("Last synchronization run");
     await act(async () => container.querySelectorAll<HTMLButtonElement>(".source-nav button")[1].click());
-    await wait(() => expect(container.querySelectorAll(".job-list button")).toHaveLength(1));
+    await act(async () => {
+      const input = container.querySelector<HTMLInputElement>('.search-bar input')!;
+      Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value')!.set!.call(input, 'engineer');
+      input.dispatchEvent(new Event('input', { bubbles: true }));
+    });
+    await act(async () => container.querySelector('form.search-bar')!.dispatchEvent(new Event('submit', { bubbles: true, cancelable: true })));
+    await wait(() => expect(container.querySelectorAll(".search-card")).toHaveLength(1));
     const recovered = await json("/api/sources/france-travail/status");
     expect(recovered).toMatchObject({ health: "healthy", counts: { available: 1, stale: 0, suppressed: 2, withdrawn: 1 },
       lastError: null, lastRun: { mode: "manual", scope: "complete", complete: true, committed: true } });

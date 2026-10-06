@@ -1,2 +1,2 @@
-export const currentSchemaVersion = 5;
-export const currentSchemaMigration = "005_source_operation_state";
+export const currentSchemaVersion = 7;
+export const currentSchemaMigration = "007_search_projection";

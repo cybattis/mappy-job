@@ -16,6 +16,7 @@ unset FRANCE_TRAVAIL_CLIENT_ID_FILE FRANCE_TRAVAIL_CLIENT_SECRET_FILE
 pnpm typecheck
 pnpm build
 pnpm test
+pnpm test:browser
 APP_PORT=3097 pnpm test:journey
 APP_PORT=3098 pnpm test:secrets
 

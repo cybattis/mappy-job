@@ -19,7 +19,7 @@ const sourceLicense = (sourceKey: string): CatalogListing["source"]["license"] =
   }
 };
 const uuid = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
-const eligible = (includeFixture: boolean) => sql<boolean>`exists (
+export const eligible = (includeFixture: boolean) => sql<boolean>`exists (
   select 1 from opportunity_membership m
   join job_listing j on j.id = m.job_listing_id
   join source_registry s on s.source_key = j.source_key
@@ -42,7 +42,7 @@ const eligible = (includeFixture: boolean) => sql<boolean>`exists (
       and d.check_status = 'valid' and d.last_checked_at >= now() - interval '24 hours'
       and d.last_checked_at <= now())
 )`;
-const visibleListing = sql<boolean>`(s.permission_status = 'approved' or (j.source_key = 'fixture' and s.permission_status = 'offline-fixture'))
+export const visibleListing = sql<boolean>`(s.permission_status = 'approved' or (j.source_key = 'fixture' and s.permission_status = 'offline-fixture'))
   and sync.last_complete_at between now() - case when j.source_key = 'la-bonne-alternance'
     then interval '36 hours' else interval '24 hours' end and now()
   and (j.source_key <> 'la-bonne-alternance' or
@@ -63,8 +63,26 @@ const object = (value: unknown): Record<string, unknown> =>
 const text = (value: unknown): string | null => typeof value === "string" ? value : null;
 const timestamp = (value: Date | null): string | null => value?.toISOString() ?? null;
 
+// Search supplies Source keys validated with evaluateSourcePermission. Keep the
+// final public URL check shared with detail; this SQL guard rejects unsafe rows
+// before counting or paging, without performing network checks.
+export const catalogVisibleListing = (sourceKeys: readonly string[]) => sql<boolean>`
+  ${visibleListing} and j.source_key = any(${sourceKeys}::text[])
+  and exists (select 1 from application_destination destination
+    where destination.job_listing_id = j.id and destination.check_status = 'valid'
+      and destination.last_checked_at between now() - interval '24 hours' and now()
+      and destination.domain = any(string_to_array(regexp_replace(s.permitted_domains, '[[:space:]]', '', 'g'), ','))
+      and destination.domain ~ '^[a-z0-9.-]+$'
+      and destination.domain like '%.%'
+      and destination.url like 'https://' || destination.domain || '/%'
+      and length(destination.url) <= 2048
+      and destination.url !~ '[[:space:]\\\\@?#]'
+      and destination.url !~* '(^|/)(\\.|%2e){1,2}(/|$)'
+      and (j.source_key <> 'france-travail' or destination.url =
+        'https://candidat.francetravail.fr/offres/recherche/detail/' || j.source_listing_id))`;
+
 // Never return the raw stored URL: credentials, fragments, or query tokens may exist in bad rows.
-const publicDestination = (raw: string, domain: string): string | null => {
+export const publicDestination = (raw: string, domain: string): string | null => {
   if (raw.length > 2048 || /[\s\\\u0000-\u001f\u007f]/.test(raw) || raw.includes("@") || raw.includes("#")) return null;
   try {
     const parsed = new URL(raw);
@@ -85,7 +103,9 @@ export type CatalogListing = {
   transformationVersion: string; normalizationMetadata: Record<string, unknown>;
   normalized: { workLocationMode: string | null; contractCode: string | null; occupationCodes: string[] };
   location: { label: string | null; communeCode: string | null; postalCode: string | null;
-    latitude: number | null; longitude: number | null; precision: string } | null;
+    latitude: number | null; longitude: number | null; precision: string;
+    referenceVersion?: string; transformationVersion?: string;
+    sourceCoordinates?: { latitude: number | null; longitude: number | null; precision: string | null } } | null;
   applicationDestination: { url: string; domain: string };
 };
 export type CatalogDetail = { id: string; listings: CatalogListing[] };
@@ -140,7 +160,6 @@ export const createCatalog = (db: Database, _acceptedTermsVersions: Readonly<Rec
       .where("m.opportunity_id", "=", id).where(visibleListing).orderBy("j.id", "asc").execute();
     const listings: CatalogListing[] = [];
     for (const row of rows) {
-      if (listings.length === 50) break;
       if (row.source_key === "fixture" && !includeFixture) continue;
       if (row.source_key !== "fixture" && evaluateSourcePermission({
         source_key: row.source_key, display_name: row.display_name, permission_status: row.permission_status,
@@ -163,7 +182,7 @@ export const createCatalog = (db: Database, _acceptedTermsVersions: Readonly<Rec
       const original = object(row.original_values);
       const normalized = object(row.normalized_values);
       const details = listingDetailsSchema.safeParse(original.details);
-      const location = await db.selectFrom("location_claim").select(["precision", "latitude", "longitude", "original_evidence"])
+      const location = await db.selectFrom("location_claim").select(["precision", "latitude", "longitude", "original_evidence", "reference_version", "transformation_version"])
         .where("job_listing_id", "=", row.id).orderBy("ordinal", "asc").executeTakeFirst();
       const evidence = object(location?.original_evidence);
       const metadata = object(row.normalization_metadata);
@@ -190,7 +209,10 @@ export const createCatalog = (db: Database, _acceptedTermsVersions: Readonly<Rec
         occupationCodes: Array.isArray(original.occupationCodes) ? original.occupationCodes.filter((v): v is string => typeof v === "string") : [] },
       location: location ? { label: text(evidence.label), communeCode: text(evidence.communeCode),
         postalCode: text(evidence.postalCode), latitude: location.latitude, longitude: location.longitude,
-        precision: location.precision } : null,
+        precision: location.precision, referenceVersion: location.reference_version, transformationVersion: location.transformation_version,
+        sourceCoordinates: { latitude: typeof evidence.latitude === "number" && Number.isFinite(evidence.latitude) ? evidence.latitude : null,
+          longitude: typeof evidence.longitude === "number" && Number.isFinite(evidence.longitude) ? evidence.longitude : null,
+          precision: text(evidence.precision) } } : null,
       applicationDestination: { url: destination.safeUrl, domain: destination.domain } });
     }
     return listings.length ? { id, listings } : null;

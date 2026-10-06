@@ -8,6 +8,10 @@ import { checkReadiness } from "../modules/local-operations/readiness.js";
 import { buildLiveReadinessDependencies } from "../modules/local-operations/create-readiness-provider.js";
 import { pruneFailedRuns } from "../modules/source-ingestion/failed-runs.js";
 import { createFranceTravailOperations } from "../modules/local-operations/france-travail-operations.js";
+import { createSearch } from "../modules/search/search.js";
+import { listSearchAnchors } from "../modules/geography/resolve-location.js";
+import { drainGeocodingQueue, geocodingStatus } from "../modules/geography/geocode.js";
+import { listPossibleDuplicates, reviewPossibleDuplicate } from "../modules/grouping/grouping.js";
 
 export const startApp = async () => {
   const config = loadConfig();
@@ -15,9 +19,12 @@ export const startApp = async () => {
   const sourceOperations = createFranceTravailOperations({ database: db });
   if (config.FRANCE_TRAVAIL_SYNC_ENABLED) sourceOperations.start();
   let maintenance: Promise<void> | undefined;
+  const maintenanceAbort = new AbortController();
   const pruneFailures = () => {
     if (!maintenance) maintenance = pruneFailedRuns(db)
-      .catch(() => { console.warn("Source failure diagnostic cleanup unavailable"); })
+      .then(() => drainGeocodingQueue(db, { signal: maintenanceAbort.signal }))
+      .then(() => undefined)
+      .catch(() => { console.warn("Source maintenance unavailable"); })
       .finally(() => { maintenance = undefined; });
   };
   pruneFailures();
@@ -37,10 +44,14 @@ export const startApp = async () => {
   const app = await createServer({ allowedOrigins, staticRoot }, readinessProvider, createCatalog(db, {
     "france-travail": config.FRANCE_TRAVAIL_ACCEPTED_TERMS_VERSION,
     "la-bonne-alternance": config.LA_BONNE_ALTERNANCE_ACCEPTED_TERMS_VERSION,
-  }), createFixturePreview(db), sourceOperations);
+  }), createFixturePreview(db), sourceOperations, {
+    search: createSearch(db), anchors: query => listSearchAnchors(db, query), geocodingStatus: () => geocodingStatus(db),
+    possibleDuplicates: input => listPossibleDuplicates(db, input), reviewDuplicate: input => reviewPossibleDuplicate(db, input),
+  });
 
   const close = async () => {
     clearInterval(maintenanceTimer);
+    maintenanceAbort.abort();
     await sourceOperations.stop();
     await maintenance;
     await app.close();

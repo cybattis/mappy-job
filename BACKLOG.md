@@ -24,20 +24,23 @@ France Travail status and controls now have a dedicated page. Synchronization
 accepts valid terminal HTTP 206 pages and headerless empty HTTP 204 responses;
 specific safe failure reasons replace generic errors when evidence is available.
 
-The latest `pnpm test:owner-journey` passes typecheck, build, 785 tests across 49
-files, disposable startup/restart, and credential-exclusion proofs. See the
-[owner journey guide](docs/first-slice-owner-journey.md) for verification and live
-startup commands.
+The latest `pnpm test:owner-journey` passes typecheck, build, 831 tests across 53
+files, three Chromium journeys, disposable startup/restart and credential
+exclusion. The final retention fix subsequently passes 41 focused tests,
+typecheck and server build. See the [real search journey](docs/real-search-journey.md)
+and [owner runtime guide](docs/first-slice-owner-journey.md).
 
 Remaining implementation is tracked in issues 28–37. Issue 28 is in progress
 with offline La bonne alternance groundwork; production synchronization remains
-open. Geography, real search/map interaction, ranking, grouping, extended trust
-controls, operations, and full-discovery acceptance also remain open.
+open. Geography, real search, ranking and grouping are verified in issues 29,
+30, 32 and 33. Real search/map interaction in issue 31 awaits owner confirmation
+of real-data journeys. Extended trust controls, operations and full-discovery
+acceptance remain open.
 
 ## Remaining work
 
 <!-- backlog:start -->
-10 open issues; 57 unchecked acceptance criteria; 5 closed issues.
+6 open issues; 28 unchecked acceptance criteria; 9 closed issues.
 
 Counts reflect recorded acceptance, not a fresh implementation audit. Follow each issue link for all remaining criteria and verification gaps.
 
@@ -46,16 +49,12 @@ Counts reflect recorded acceptance, not a fresh implementation audit. Follow eac
 | Issue | Status | Unchecked / total | Dependencies |
 | --- | --- | --- | --- |
 | [28: La bonne alternance Source synchronization](.scratch/france-job-map/issues/28-la-bonne-alternance-source-sync.md) | in-progress (post-MVP); offline export/atomic-ingestion groundwork only, no production synchronization | 5 / 5 | 23/Local runtime foundation, 24/Fixture Source through trustworthy catalog. Independent of France Travail availability. |
+| [31: Real search and map interaction](.scratch/france-job-map/issues/31-search-map-ui.md) | in-progress (post-MVP) | 1 / 7 | 30/Real catalog search, filters, and geographic results; 32/Deterministic ranking for sort controls; 33/Grouping for grouped markers and review drawer. |
 
 ### Pending
 
 | Issue | Status | Unchecked / total | Dependencies |
 | --- | --- | --- | --- |
-| [29: France geography reference and location resolution](.scratch/france-job-map/issues/29-geography-reference-and-geocoding.md) | ready-for-agent (post-MVP) | 6 / 6 | 24/Fixture Source through trustworthy catalog. Issue 30 consumes the resulting location claims. |
-| [30: Real catalog search, filters, and geographic results](.scratch/france-job-map/issues/30-real-search-and-facets.md) | ready-for-agent (post-MVP) | 6 / 6 | 24/Fixture Source through trustworthy catalog, 29/France geography reference and location resolution. Live Source population can follow 25 and 28 independently. |
-| [31: Real search and map interaction](.scratch/france-job-map/issues/31-search-map-ui.md) | ready-for-agent (post-MVP) | 7 / 7 | 30/Real catalog search, filters, and geographic results; 32/Deterministic ranking for sort controls; 33/Grouping for grouped markers and review drawer. |
-| [32: Deterministic result ranking](.scratch/france-job-map/issues/32-deterministic-result-ranking.md) | ready-for-agent (post-MVP) | 6 / 6 | 30/Real catalog search, filters, and geographic results; 33/Opportunity grouping for group recency. |
-| [33: Opportunity grouping and duplicate review](.scratch/france-job-map/issues/33-opportunity-grouping-and-review.md) | ready-for-agent (post-MVP) | 5 / 5 | 24/Fixture Source through trustworthy catalog. Test cross-Source grouping after 25 and 28; issue 30 consumes group membership. |
 | [34: Listing availability and application-link safety](.scratch/france-job-map/issues/34-availability-and-application-links.md) | ready-for-agent (post-MVP) | 5 / 5 | 24/Fixture Source through trustworthy catalog; 25/France Travail complete synchronization or 28/La bonne alternance Source synchronization for live exercise. Builds on the URL validator from issue 24. |
 | [35: Provenance, detail, and private local corrections](.scratch/france-job-map/issues/35-provenance-and-local-corrections.md) | ready-for-agent (post-MVP) | 6 / 6 | 24/Fixture Source through trustworthy catalog, 33/Opportunity grouping and duplicate review, 34/Listing availability and application-link safety. |
 | [36: Local Source operations, backup restore, and recovery](.scratch/france-job-map/issues/36-local-operations-and-recovery.md) | ready-for-agent (post-MVP) | 6 / 6 | 23/Local runtime foundation, 24/Fixture Source through trustworthy catalog; live Source controls integrate 25, 26, and 28. |
@@ -70,6 +69,10 @@ Counts reflect recorded acceptance, not a fresh implementation audit. Follow eac
 | [25: France Travail complete synchronization](.scratch/france-job-map/issues/25-france-travail-complete-synchronization.md) | resolved; complete synchronization and trustworthy catalog journey verified with sanitized replay | 0 / 7 | 24/Fixture Source through trustworthy catalog. |
 | [26: France Travail incremental lifecycle](.scratch/france-job-map/issues/26-france-travail-incremental-lifecycle.md) | resolved; scheduled lifecycle, Source status and combined owner journey verified | 0 / 8 | 25/France Travail complete synchronization. |
 | [27: First-slice owner journey verification](.scratch/france-job-map/issues/27-first-slice-owner-journey-verification.md) | resolved; repeatable combined owner journey and all required gates pass | 0 / 7 | 26/France Travail incremental lifecycle. |
+| [29: France geography reference and location resolution](.scratch/france-job-map/issues/29-geography-reference-and-geocoding.md) | resolved | 0 / 6 | 24/Fixture Source through trustworthy catalog. Issue 30 consumes the resulting location claims. |
+| [30: Real catalog search, filters, and geographic results](.scratch/france-job-map/issues/30-real-search-and-facets.md) | resolved | 0 / 6 | 24/Fixture Source through trustworthy catalog, 29/France geography reference and location resolution. Live Source population can follow 25 and 28 independently. |
+| [32: Deterministic result ranking](.scratch/france-job-map/issues/32-deterministic-result-ranking.md) | resolved | 0 / 6 | 30/Real catalog search, filters, and geographic results; 33/Opportunity grouping for group recency. |
+| [33: Opportunity grouping and duplicate review](.scratch/france-job-map/issues/33-opportunity-grouping-and-review.md) | resolved | 0 / 5 | 24/Fixture Source through trustworthy catalog. Test cross-Source grouping after 25 and 28; issue 30 consumes group membership. |
 <!-- backlog:end -->
 
 ## Scope map

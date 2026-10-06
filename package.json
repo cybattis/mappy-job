@@ -8,9 +8,9 @@
     "node": ">=24"
   },
   "scripts": {
-    "build": "vite build && tsc -p tsconfig.server.json",
+    "build": "vite build && tsc -p tsconfig.server.json && node scripts/copy-reference-data.mjs",
     "build:client": "vite build",
-    "build:server": "tsc -p tsconfig.server.json",
+    "build:server": "tsc -p tsconfig.server.json && node scripts/copy-reference-data.mjs",
     "dev": "tsx watch src/server/main.ts",
     "migrate": "tsx src/server/commands/migrate.ts",
     "start": "node dist/server/main.js",
@@ -20,10 +20,13 @@
     "test:fixture-journey": "vitest run src/test/fixture-catalog-journey.test.tsx",
     "test:france-travail-journey": "vitest run src/test/france-travail-catalog-journey.test.tsx",
     "test:watch": "vitest",
+    "test:browser": "playwright test",
     "typecheck": "tsc -p tsconfig.json --noEmit && tsc -p tsconfig.server.json --noEmit",
     "backlog": "node scripts/backlog.mjs",
     "backlog:update": "node scripts/backlog.mjs --write",
     "backlog:check": "node scripts/backlog.mjs --check",
+    "geography:bundle": "python3 scripts/build-geography-reference.py",
+    "geography:rebuild": "tsx src/server/commands/rebuild-geography.ts",
     "test:first-slice-journey": "vitest run src/test/first-slice-owner-journey.test.tsx",
     "test:owner-journey": "bash ./scripts/first-slice-owner-journey.sh"
   },
@@ -38,6 +41,7 @@
     "zod": "^4.3.6"
   },
   "devDependencies": {
+    "@playwright/test": "^1.63.0",
     "@types/node": "^24.10.13",
     "@types/pg": "^8.16.0",
     "@types/react": "^19.2.14",

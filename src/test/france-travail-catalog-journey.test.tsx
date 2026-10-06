@@ -62,7 +62,10 @@ it("synchronizes nationwide FT beyond offset cap, browses real HTTP, replays and
     expect(initial.listings).toHaveLength(3201);
     expect(initial.listings.every(row => row.lifecycle === "available")).toBe(true);
     expect(initial.destinations.every(row => row.check_status === "valid")).toBe(true);
-    expect(initial.locations.some(row => row.latitude === -20.8789 && row.longitude === 55.4481)).toBe(true);
+    const reunion = await database.selectFrom('geography_commune').select(['latitude', 'longitude'])
+      .where('code', '=', '97411').executeTakeFirstOrThrow();
+    expect(initial.locations.some(row => row.latitude === reunion.latitude && row.longitude === reunion.longitude
+      && row.precision === 'commune')).toBe(true);
     const beforeReceipts = await receipts();
     expect(beforeReceipts[0]?.manifest).toMatchObject({ code: "complete",
       approval: { status: "approved", fingerprint: expect.stringMatching(/^[0-9a-f]{64}$/) },

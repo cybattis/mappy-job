@@ -8,6 +8,24 @@ type DefaultedJsonColumn = ColumnType<unknown, string | undefined, string>;
 type NullableJsonColumn = ColumnType<unknown, string | null, string | null>;
 
 export type DatabaseSchema = {
+  geography_reference: { singleton: Generated<boolean>; version: string; manifest: JsonColumn; imported_at: Timestamp };
+  geography_commune: { code: string; name: string; parent_code: string | null; department_code: string; region_code: string;
+    latitude: number; longitude: number; reference_version: string; point_method: string;
+    point_geography: ColumnType<string, never, never> };
+  geography_postal: { commune_code: string; postal_code: string };
+  geography_department: { code: string; name: string; region_code: string };
+  geography_region: { code: string; name: string };
+  geocoding_queue: { claim_id: string; evidence_hash: string; reference_version: string; attempts: Generated<number>;
+    state: Generated<"pending" | "completed" | "failed">; next_run_at: ColumnType<Date, Date | string | undefined, Date | string>;
+    last_error: Generated<string | null>; updated_at: ColumnType<Date, Date | string | undefined, Date | string> };
+  geocoding_cache: { cache_key: string; reference_version: string; transformation_version: string; result: JsonColumn; processed_at: Timestamp };
+  occupation_reference: { code: string; label: string; parent_code: string | null; appellations: string[]; release: string };
+  occupation_ancestor: { ancestor_code: string; descendant_code: string };
+  occupation_reference_manifest: { singleton: Generated<boolean>; manifest: JsonColumn };
+  search_projection_state: { singleton: Generated<boolean>; version: string; generation: Generated<string> };
+  listing_search_projection: { listing_id: string; title: string; occupation_text: string; heading: string;
+    heading_document: ColumnType<string, never, never>; document: ColumnType<string, never, never>;
+    contract_group: string; work_location_mode: string; occupation_codes: string[]; updated_at: NullableTimestamp; projection_version: string };
   source_operation_state: {
     source_key: string; operation_key: string; report: JsonColumn; last_error: string | null;
     next_run_at: NullableTimestamp; updated_at: Timestamp;
@@ -74,6 +92,7 @@ export type DatabaseSchema = {
     point_geography: ColumnType<string | null, never, never>;
     precision: "point" | "address" | "street" | "locality" | "commune" |
       "postal-ambiguous" | "department" | "region" | "unknown";
+    commune_code: Generated<string | null>; reference_version: Generated<string>; transformation_version: Generated<string>;
   };
   listing_observation: {
     source_key: string; run_id: string; ordinal: number; job_listing_id: string | null; source_listing_id: string | null;

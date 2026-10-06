@@ -86,8 +86,8 @@ it("hides pending fixture destinations, then exposes only explicitly trusted cur
     publishedAt: "2026-01-01T00:00:00.000Z", transformationVersion: "prepare-v2",
     normalized: { contractCode: "CDI", occupationCodes: ["M1805"], workLocationMode: "on-site" },
     applicationDestination: { url: "https://jobs.example.org/apply/one" },
-    location: { label: "Paris", communeCode: "75056", postalCode: "75001", latitude: 48.8566,
-      longitude: 2.3522, precision: "commune" } }]);
+    location: { label: "Paris", communeCode: "75056", postalCode: "75001", latitude: 48.85637977,
+      longitude: 2.35248592, precision: "commune" } }]);
   const stored = await db.selectFrom("job_listing").select("last_observed_at")
     .where("id", "=", firstId).executeTakeFirstOrThrow();
   const checked = await db.selectFrom("application_destination").select("last_checked_at")

@@ -15,15 +15,8 @@ export async function withdrawCanonicalListings(tx: Transaction<DatabaseSchema>,
     .expression(targets.clearSelect().select(["source_key", "id as job_listing_id",
       sql<string | null>`${runId}::uuid`.as("run_id"), sql<"source" | "system_rule">`${origin}`.as("origin"),
       sql<string>`'listing-withdrawn'`.as("action"), sql<Date>`${at}::timestamptz`.as("created_at")])).execute();
-  const affected = tx.selectFrom("opportunity_membership").select("opportunity_id")
-    .where("job_listing_id", "in", targets);
-  await tx.updateTable("employment_opportunity").set((eb) => ({
-    earliest_published_at: eb.selectFrom("opportunity_membership as member")
-      .innerJoin("job_listing as listing", "listing.id", "member.job_listing_id")
-      .select((aggregate) => aggregate.fn.min<Date | null>("listing.published_at").as("earliest"))
-      .whereRef("member.opportunity_id", "=", "employment_opportunity.id")
-      .where("listing.lifecycle", "!=", "withdrawn").where("listing.id", "not in", targets),
-  })).where("id", "in", affected).execute();
+  // Opportunity publication is historical. Withdrawing a member must not make
+  // an older opportunity look new when the same listing later reappears.
   const result = await tx.updateTable("job_listing").set({ lifecycle: "withdrawn",
     suppression_reason: sql<string | null>`case when suppression_reason = ANY(${[...AUTOMATIC_SUPPRESSION_REASONS]}::text[])
       then null else suppression_reason end`,
