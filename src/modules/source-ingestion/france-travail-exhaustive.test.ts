@@ -337,6 +337,86 @@ it("rejects 204 on later pagination page", async () => {
   await expect(test.collect()).rejects.toMatchObject({reason:"coverage-incomplete"});
 });
 
+describe("short-page recovery", () => {
+  it.each(["unfiltered root", "bounded root", "later page"])("retries the identical %s query and discards incomplete samples", async target => {
+    const input = Array.from({ length: 301 }, (_, index) => row(`ID${index}`, index));
+    const { collect, transport } = fixture(input);
+    const search = transport.search!;
+    const matchingCalls: FranceTravailSearch[] = [];
+    transport.search = async (parameters, signal) => {
+      const page = await search(parameters, signal);
+      const matches = target === "unfiltered root" ? !parameters.minCreationDate
+        : target === "bounded root" ? !!parameters.minCreationDate && !parameters.range
+        : parameters.range === "150-299";
+      if (matches) {
+        matchingCalls.push({ ...parameters });
+        if (matchingCalls.length <= 2) {
+          const first = target === "later page" ? 150 : 0;
+          page.body = { resultats: [row("DISCARDED"), ...input.slice(first + 1, first + 149)] };
+        }
+      }
+      return page;
+    };
+    const events = await collect();
+    const ids = events.flatMap(event => event.kind === "observation" && event.observation.kind === "listing" ? [event.observation.sourceListingId] : []);
+    expect(ids.sort()).toEqual(input.map(record => record.id).sort());
+    expect(events.at(-1)).toMatchObject({ kind: "manifest", manifest: { complete: true, coverage: { passes: 2, records: 301 } } });
+    expect(matchingCalls).toHaveLength(4);
+    expect(matchingCalls.every(parameters => JSON.stringify(parameters) === JSON.stringify(matchingCalls[0]))).toBe(true);
+  });
+  it("fails after three short responses with latest counts and no emitted records", async () => {
+    const { adapter, transport } = fixture([]);
+    let calls = 0;
+    transport.search = async () => {
+      const count = [149, 147, 148][calls++];
+      return { status: 206, contentRange: "offres 0-149/301", body: { resultats: Array.from({ length: count }, (_, index) => row(`ID${index}`)) } };
+    };
+    const iterator = adapter.collect({ runId: "short-exhausted", mode: "dry-run", checkpoint: null })[Symbol.asyncIterator]();
+    await expect(iterator.next()).rejects.toMatchObject({ coverage: { check: "page-length", expected: 150, observed: 148 } });
+    expect(calls).toBe(3);
+  });
+  it("honors cancellation after a short response without retrying", async () => {
+    const { adapter, transport } = fixture([]);
+    const controller = new AbortController();
+    let calls = 0;
+    transport.search = async () => {
+      calls++;
+      controller.abort(new Error("TEST_CANCELLED"));
+      return { status: 200, contentRange: "offres 0-1/2", body: { resultats: [row("A")] } };
+    };
+    const iterator = adapter.collect({ runId: "short-cancelled", mode: "dry-run", checkpoint: null, signal: controller.signal })[Symbol.asyncIterator]();
+    await expect(iterator.next()).rejects.toThrow("TEST_CANCELLED");
+    expect(calls).toBe(1);
+  });
+  it("rejects excess rows immediately without retrying", async () => {
+    const { collect, transport } = fixture([]);
+    let calls = 0;
+    transport.search = async () => {
+      calls++;
+      return { status: 206, contentRange: "offres 0-149/301", body: { resultats: Array.from({ length: 151 }, (_, index) => row(`ID${index}`)) } };
+    };
+    await expect(collect()).rejects.toMatchObject({ coverage: { check: "page-length", expected: 150, observed: 151 } });
+    expect(calls).toBe(1);
+  });
+  it("rejects total drift in a full replacement page", async () => {
+    const input = Array.from({ length: 301 }, (_, index) => row(`ID${index}`, index));
+    const { collect, transport } = fixture(input);
+    const search = transport.search!;
+    let retries = 0;
+    transport.search = async (parameters, signal) => {
+      const page = await search(parameters, signal);
+      if (parameters.range === "150-299") {
+        retries++;
+        if (retries === 1) page.body = { resultats: input.slice(150, 299) };
+        else page.contentRange = "offres 150-299/302";
+      }
+      return page;
+    };
+    await expect(collect()).rejects.toMatchObject({ coverage: { check: "page-total-changed", expected: 301, observed: 302 } });
+    expect(retries).toBe(2);
+  });
+});
+
 describe("safe coverage check diagnostics", () => {
   it("classifies page-length without retaining Source payload", async () => {
     const test = fixture([row("PRIVATEID")]);

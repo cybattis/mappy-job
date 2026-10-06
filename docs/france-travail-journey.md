@@ -34,6 +34,14 @@ collector retries at most two fresh query pairs before failing with
 coverage proof; discarded pairs emit no observations. This allows a transient
 provider update between requests to settle without treating a persistent
 date-filter exclusion as complete coverage.
+If a search response contains fewer rows than its `Content-Range` advertises,
+the collector discards it and requests the identical query again, up to three
+attempts in total. Pagination advances only after a fully validated response;
+short rows are never used as samples or staged observations. Persistent
+shortages fail with `page-length` and the latest expected/observed counts.
+Excess rows, malformed ranges, duplicate identities, and other validation
+failures remain immediate failures. Replacement responses still undergo the
+existing partition and matching-traversal proofs.
 The committed receipt retains the sanitized collection manifest, approved policy
 fingerprint, traversal count, verified partition count, record count, and a
 deterministic digest of the complete identity/content evidence.

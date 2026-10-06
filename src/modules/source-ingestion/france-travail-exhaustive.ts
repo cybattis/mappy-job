@@ -61,10 +61,21 @@ export async function* collectExhaustiveFranceTravail(
 ): AsyncIterable<CollectionEvent> {
   if (!transport.search || !transport.detail || !transport.references) return fail("transport-unavailable");
   const search = async (parameters: FranceTravailSearch): Promise<SearchResult> => {
-    request.signal?.throwIfAborted();
-    const result = parse(await transport.search!(parameters, request.signal), parameters.range);
-    request.signal?.throwIfAborted();
-    return result;
+    for (let attempt = 0; ; attempt++) {
+      request.signal?.throwIfAborted();
+      const page = await transport.search!(parameters, request.signal);
+      request.signal?.throwIfAborted();
+      try {
+        return parse(page, parameters.range);
+      } catch (error) {
+        const coverage = error instanceof AdapterFailure ? error.coverage : undefined;
+        // Discard short responses and refetch the same range before using any
+        // samples or advancing pagination. A persistent gap still fails closed.
+        if (attempt >= 2 || coverage?.check !== "page-length" ||
+            coverage.expected === undefined || coverage.observed === undefined ||
+            coverage.observed >= coverage.expected) throw error;
+      }
+    }
   };
   const refs = new Map<string, readonly string[]>();
   const referenceCodes = async (kind: "metiers" | "typesContrats"): Promise<readonly string[]> => {

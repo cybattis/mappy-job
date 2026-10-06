@@ -162,6 +162,53 @@ it("recovers a transient root count mismatch and commits only matched traversal 
   expect(await database.selectFrom("ingestion_run").selectAll().where("status", "=", "failed").execute()).toEqual([]);
 });
 
+it("recovers 149-row responses advertised as 150 before committing matched records", async () => {
+  const replay = createFranceTravailReplay(150);
+  let roots = 0;
+  const fetch: typeof globalThis.fetch = async (input, init) => {
+    const response = await replay.fetch(input, init);
+    const url = new URL(String(input));
+    if (url.pathname.endsWith("/offres/search") && !url.searchParams.has("minCreationDate") && ++roots <= 2) {
+      return Response.json({ resultats: [{ ...replay.records[0], id: "DISCARDED" }, ...replay.records.slice(1, 149)] }, {
+        status: response.status, headers: response.headers,
+      });
+    }
+    return response;
+  };
+  const report = await run(replay, "short-recovered", replay.env, fetch);
+  expect(report).toMatchObject({ complete: true, counts: { fetched: 150, accepted: 150 } });
+  expect(roots).toBe(4);
+  const persisted = await snapshot();
+  expect(persisted.listings).toHaveLength(150);
+  expect(JSON.stringify(persisted)).not.toContain("DISCARDED");
+  expect(await database.selectFrom("ingestion_run").selectAll().where("status", "=", "failed").execute()).toEqual([]);
+});
+
+it("rolls back staged rows and retains the checkpoint after three persistent short pages", async () => {
+  const replay = createFranceTravailReplay(300);
+  await run(replay, "before-short-failure");
+  const before = await snapshot();
+  let attempts = 0;
+  const fetch: typeof globalThis.fetch = async (input, init) => {
+    const response = await replay.fetch(input, init);
+    const url = new URL(String(input));
+    if (url.pathname.endsWith("/offres/search") && url.searchParams.get("range") === "150-299") {
+      attempts++;
+      return Response.json({ resultats: replay.records.slice(150, 299) }, {
+        status: response.status, headers: response.headers,
+      });
+    }
+    return response;
+  };
+  await expect(run(replay, "short-persistent", replay.env, fetch)).rejects.toThrow("Source ingestion failed");
+  expect(attempts).toBe(3);
+  expect(await snapshot()).toEqual(before);
+  const failed = await database.selectFrom("ingestion_run").selectAll().where("run_key", "=", "short-persistent").executeTakeFirstOrThrow();
+  expect(failed.manifest).toEqual({ code: "ingestion-failed", failure: {
+    reason: "coverage-incomplete", coverage: { check: "page-length", expected: 150, observed: 149 },
+  } });
+});
+
 it("uses mounted credential files through production OAuth without exposing paths or values", async () => {
   const replay = createFranceTravailReplay(1);
   const id = join(directory, "synthetic-client-id"); const secret = join(directory, "synthetic-client-secret");

@@ -41,3 +41,11 @@ samples for the existing identity/content proofs. Persistent gaps still fail
 without publication. Verification: 52 collector tests and 11 production
 synchronization tests against isolated PostGIS pass, plus typecheck and server
 build. Live recovery and owner real-data acceptance remain unconfirmed.
+
+The next owner report identified `page-length` with 150 advertised rows and 149
+returned rows. Each search now permits at most three identical-query attempts
+for a short response, discarding incomplete samples before pagination or
+staging. Persistent shortages still roll back and retain the checkpoint.
+Verification: 59 collector tests and 13 production synchronization tests against
+isolated PostGIS pass, including recovery from 149/150 responses and rollback
+after 150 staged records; typecheck passes. This does not confirm a live run.
