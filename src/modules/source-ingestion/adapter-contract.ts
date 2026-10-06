@@ -1,13 +1,18 @@
 import { z } from "zod";
-import { AdapterFailure, adapterFailureReasons, type AdapterFailureDetails, type CollectionEvent, type CollectionManifest } from "./adapter.js";
+import { AdapterFailure, adapterFailureReasons, coverageFailureChecks, type AdapterFailureDetails, type CollectionEvent, type CollectionManifest } from "./adapter.js";
 
 export const adapterFailureSchema = z.object({
   reason: z.enum(adapterFailureReasons), httpStatus: z.number().int().min(100).max(599).optional(),
-}).strict();
+  coverage: z.object({ check: z.enum(coverageFailureChecks),
+    expected: z.number().int().min(0).max(100_000_000).optional(),
+    observed: z.number().int().min(0).max(100_000_000).optional(),
+  }).strict().optional(),
+}).strict().refine(value => value.coverage === undefined || value.reason === "coverage-incomplete");
 
 export function readAdapterFailure(error: unknown): AdapterFailureDetails | undefined {
   if (!(error instanceof AdapterFailure)) return undefined;
-  const parsed = adapterFailureSchema.safeParse({ reason: error.reason, httpStatus: error.httpStatus });
+  const parsed = adapterFailureSchema.safeParse({ reason: error.reason, httpStatus: error.httpStatus,
+    ...(error.coverage !== undefined ? { coverage: error.coverage } : {}) });
   return parsed.success ? parsed.data : undefined;
 }
 

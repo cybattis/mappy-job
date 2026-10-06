@@ -140,7 +140,9 @@ it("synchronizes nationwide FT beyond offset cap, browses real HTTP, replays and
     for (const row of failed) {
       const collectionFailure = ["ft-journey-collection-failure", "ft-journey-detail-failure"].includes(row.run_key);
       expect(row.manifest).toEqual({ code: "ingestion-failed",
-        ...(collectionFailure ? { failure: { reason: "coverage-incomplete" } } : {}) });
+        ...(collectionFailure ? { failure: { reason: "coverage-incomplete", coverage: {
+          check: row.run_key === "ft-journey-collection-failure" ? "page-format" : "previous-detail-invalid",
+        } } } : {}) });
       expect(JSON.stringify(row)).not.toContain("replay-secret");
       expect(JSON.stringify(row)).not.toContain("intentional journey transaction failure");
     }

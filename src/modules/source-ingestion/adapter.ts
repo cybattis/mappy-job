@@ -82,13 +82,20 @@ export interface SourceAdapter {
 // Source-neutral retrieval failures carry only closed, sanitized evidence.
 export const adapterFailureReasons = ["authentication", "authorization", "credentials", "request", "configuration",
   "timeout", "cancelled", "network", "redirect", "invalid-response", "http", "coverage-incomplete"] as const;
-export type AdapterFailureDetails = { reason: typeof adapterFailureReasons[number]; httpStatus?: number };
+export const coverageFailureChecks = ["page-format", "page-range", "page-length", "invalid-listing", "duplicate-id",
+  "page-total-changed", "date-filter-count", "partition-count", "partition-sample", "record-changed",
+  "traversals-differ", "partition-unsplittable", "reference-invalid", "previous-detail-invalid", "resource-limit",
+  "checkpoint-invalid", "transport-unavailable"] as const;
+export type CoverageFailureDetails = { check: typeof coverageFailureChecks[number]; expected?: number; observed?: number };
+export type AdapterFailureDetails = { reason: typeof adapterFailureReasons[number]; httpStatus?: number; coverage?: CoverageFailureDetails };
 export class AdapterFailure extends Error implements AdapterFailureDetails {
   readonly reason: AdapterFailureDetails["reason"];
   readonly httpStatus?: number;
-  constructor(reason: AdapterFailureDetails["reason"], httpStatus?: number) {
+  readonly coverage?: CoverageFailureDetails;
+  constructor(reason: AdapterFailureDetails["reason"], httpStatus?: number, coverage?: CoverageFailureDetails) {
     super("Source retrieval failed");
     this.reason = reason;
     this.httpStatus = httpStatus;
+    this.coverage = coverage;
   }
 }

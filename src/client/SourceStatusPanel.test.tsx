@@ -74,6 +74,23 @@ describe("persistent France Travail status", () => {
     expect(container.textContent).not.toContain("PRIVATE_PROVIDER_BODY");
   });
 
+  it("explains the failed coverage check and retains safe numeric evidence in the run report", async () => {
+    fetchMock.mockResolvedValue(Response.json({ ...healthy, health: "degraded",
+      lastError: "FRANCE_TRAVAIL_COVERAGE_INCOMPLETE", lastRun: {
+        runId: "coverage-run", mode: "manual", scope: "complete", startedAt: healthy.lastCompleteAt,
+        completedAt: healthy.lastCompleteAt, baseCheckpoint: null, checkpoint: null,
+        attempts: 4, retries: 3, rateLimits: 0, retryAfterSeconds: null, coverage: null,
+        partitions: { expected: 0, completed: 0 }, complete: false, committed: false,
+        status: "failed", counts: { fetched: 0, accepted: 0, quarantined: 0, updated: 0, withdrawn: 0 },
+        ingestionRunId: null, failure: { reason: "coverage-incomplete",
+          coverage: { check: "page-length", expected: 150, observed: 149 } },
+      } }));
+    await act(async () => root.render(<SourceStatusPanel />));
+    expect(container.textContent).toContain("Coverage check: A search page contained a different number of listings");
+    expect(container.querySelector("details")?.textContent).toContain('"expected":150,"observed":149');
+    expect(container.textContent).toContain("Previous catalog data is preserved");
+  });
+
   it.each(["unconfigured", "denied"])("disables Run now when %s", async (health) => {
     current = { ...healthy, health };
     await act(async () => root.render(<SourceStatusPanel />));

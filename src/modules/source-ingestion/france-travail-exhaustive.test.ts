@@ -271,3 +271,114 @@ it("rejects 204 on later pagination page", async () => {
   test.transport.search=async(parameters,signal)=>parameters.range ? {status:204,contentRange:null} : search(parameters,signal);
   await expect(test.collect()).rejects.toMatchObject({reason:"coverage-incomplete"});
 });
+
+describe("safe coverage check diagnostics", () => {
+  it("classifies page-length without retaining Source payload", async () => {
+    const test = fixture([row("PRIVATEID")]);
+    test.transport.search = async () => ({
+      status: 200,
+      contentRange: "offres 0-1/2",
+      body: {
+        resultats: [
+          {
+            ...row("PRIVATEID"),
+            intitule: "Private Source title",
+            description: "Private body",
+          },
+        ],
+      },
+    });
+    let failure: unknown;
+    try {
+      await test.collect();
+    } catch (error) {
+      failure = error;
+    }
+    expect(failure).toMatchObject({
+      reason: "coverage-incomplete",
+      message: "FRANCE_TRAVAIL_INCOMPLETE_COLLECTION",
+      coverage: { check: "page-length", expected: 2, observed: 1 },
+    });
+    expect(JSON.stringify(failure)).not.toMatch(
+      /PRIVATEID|Private Source title|Private body|resultats/,
+    );
+  });
+  it("classifies unfiltered versus date-bound count mismatch", async () => {
+    const test = fixture([row("A")]);
+    const search = test.transport.search!;
+    test.transport.search = async (parameters, signal) =>
+      parameters.minCreationDate ? makePage([]) : search(parameters, signal);
+    await expect(test.collect()).rejects.toMatchObject({
+      coverage: { check: "date-filter-count", expected: 1, observed: 0 },
+    });
+  });
+  it("classifies incomplete categorical membership count", async () => {
+    const test = fixture(
+      Array.from({ length: 3151 }, (_, index) =>
+        row(`ID${index}`, 0, "1", "UNKNOWN"),
+      ),
+    );
+    await expect(test.collect()).rejects.toMatchObject({
+      coverage: { check: "partition-count", expected: 3151, observed: 0 },
+    });
+  });
+  it("classifies changed overlapping record content", async () => {
+    const test = fixture(
+      Array.from({ length: 3201 }, (_, index) => row(`ID${index}`, index)),
+    );
+    const search = test.transport.search!;
+    test.transport.search = async (parameters, signal) => {
+      const page = await search(parameters, signal);
+      if (
+        parameters.minCreationDate &&
+        parameters.minCreationDate !== "0001-01-01T00:00:00Z" &&
+        page.body
+      ) {
+        const body = page.body as { resultats: ReturnType<typeof row>[] };
+        body.resultats = body.resultats.map((record) => ({
+          ...record,
+          intitule: "Private changed title",
+        }));
+      }
+      return page;
+    };
+    await expect(test.collect()).rejects.toMatchObject({
+      coverage: { check: "record-changed" },
+    });
+  });
+  it.each(["identity", "content"])(
+    "classifies equal-count %s difference between full traversals",
+    async (change) => {
+      const input = Array.from({ length: 301 }, (_, index) =>
+        row(`PRIVATEID${index}`, index),
+      );
+      const test = fixture(input),
+        search = test.transport.search!;
+      let roots = 0;
+      test.transport.search = async (parameters, signal) => {
+        if (!parameters.minCreationDate && ++roots === 2)
+          input[250] = {
+            ...input[250],
+            ...(change === "identity"
+              ? { id: "PRIVATEreplacement" }
+              : { intitule: "Private changed title" }),
+          };
+        return search(parameters, signal);
+      };
+      await expect(test.collect()).rejects.toMatchObject({
+        coverage: { check: "traversals-differ", expected: 301, observed: 301 },
+      });
+    },
+  );
+  it("omits unsafe unbounded counts and classifies range geometry", async () => {
+    const test = fixture([]);
+    test.transport.search = async () => ({
+      status: 200,
+      contentRange: "offres 0-0/999999999999999999999",
+      body: { resultats: [row("PRIVATEID")] },
+    });
+    await expect(test.collect()).rejects.toMatchObject({
+      coverage: { check: "page-range" },
+    });
+  });
+});

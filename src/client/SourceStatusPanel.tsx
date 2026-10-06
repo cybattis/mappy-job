@@ -1,5 +1,6 @@
 import React, { useCallback, useEffect, useRef, useState } from "react";
 import type { FranceTravailStatus } from "../modules/local-operations/france-travail-operations.js";
+import type { CoverageFailureDetails } from "../modules/source-ingestion/adapter.js";
 
 const date = (value: string | null) => value ?? "Not yet recorded";
 const healthMessage: Record<FranceTravailStatus["health"], string> = {
@@ -22,6 +23,26 @@ const failureMessage: Record<string, string> = {
   FRANCE_TRAVAIL_HTTP_FAILED: "France Travail returned an unsuccessful HTTP status. See the last synchronization run for the status.",
   FRANCE_TRAVAIL_COVERAGE_INCOMPLETE: "The France Travail view changed or could not be collected completely. Previous catalog data is preserved.",
   FRANCE_TRAVAIL_DESTINATION_CHECK_FAILED: "An application destination could not be checked. Previous catalog data is preserved.",
+};
+
+const coverageMessage: Record<CoverageFailureDetails["check"], string> = {
+  "page-format": "A search page had an invalid response format or missing pagination evidence.",
+  "page-range": "A search page did not match the requested result range.",
+  "page-length": "A search page contained a different number of listings than its pagination header reported.",
+  "invalid-listing": "A listing lacked a valid identity or required title.",
+  "duplicate-id": "A search page repeated the same listing identity.",
+  "page-total-changed": "The result count changed while paging through a search.",
+  "date-filter-count": "The date-filtered search count differed from the nationwide search count.",
+  "partition-count": "The collected unique listings did not match a partition's reported count.",
+  "partition-sample": "A partition did not preserve the listings observed in its parent search.",
+  "record-changed": "The same listing changed between overlapping search pages.",
+  "traversals-differ": "The two nationwide traversals returned different listings or listing content.",
+  "partition-unsplittable": "A search partition remained too large for the API's pagination window after all supported splits.",
+  "reference-invalid": "A partition reference list could not be validated.",
+  "previous-detail-invalid": "A previously stored listing's detail response could not be validated.",
+  "resource-limit": "Collection exceeded its bounded record or storage limit.",
+  "checkpoint-invalid": "The saved synchronization checkpoint could not be validated.",
+  "transport-unavailable": "The exhaustive collector's required retrieval operations were unavailable.",
 };
 
 export const SourceStatusPanel: React.FC<{ mode?: "page" | "banner" | "hidden"; onChange?: () => void }> = ({ mode = "page", onChange }) => {
@@ -93,6 +114,7 @@ export const SourceStatusPanel: React.FC<{ mode?: "page" | "banner" | "hidden"; 
       {message}
     </p>
     {status?.lastError && failureMessage[status.lastError] && <p role="alert">{failureMessage[status.lastError]}</p>}
+    {status?.lastRun?.failure?.coverage && <p role="alert">Coverage check: {coverageMessage[status.lastRun.failure.coverage.check]}</p>}
     {retryUnsupported ? <p role="alert">France Travail requested a retry delay that cannot be scheduled safely. Synchronization is paused.</p> :
       rateLimited && <p role="alert">France Travail limits requests until {status?.nextRunAt}. Run now becomes available after that time.</p>}
     {status && <>

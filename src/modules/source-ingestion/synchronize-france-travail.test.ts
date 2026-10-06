@@ -124,7 +124,7 @@ it("rejects unknown identities and missing required titles without canonical mut
   const failures = await database.selectFrom("ingestion_run").selectAll().where("status", "=", "failed").execute();
   expect(failures).toHaveLength(2);
   for (const row of failures) {
-    expect(row.manifest).toEqual({ code: "ingestion-failed", failure: { reason: "coverage-incomplete" } });
+    expect(row.manifest).toEqual({ code: "ingestion-failed", failure: { reason: "coverage-incomplete", coverage: { check: "invalid-listing" } } });
   }
 });
 

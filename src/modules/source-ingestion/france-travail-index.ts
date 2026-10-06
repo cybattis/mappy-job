@@ -1,4 +1,4 @@
-import { AdapterFailure } from "./adapter.js";
+import { AdapterFailure, type CoverageFailureDetails } from "./adapter.js";
 import { createHash } from "node:crypto";
 import type { CollectionManifest } from "./adapter.js";
 import { DatabaseSync, type StatementSync } from 'node:sqlite';
@@ -8,8 +8,21 @@ import { join } from 'node:path';
 
 const MAX_IDENTITIES = 2_000_000;
 const MAX_BYTES = 8 * 1024 ** 3;
-const fail = (): never => {
-  const error = new AdapterFailure("coverage-incomplete");
+const fail = (
+  check: CoverageFailureDetails["check"],
+  expected?: number,
+  observed?: number,
+): never => {
+  const safeCount = (value: number | undefined) =>
+    value !== undefined &&
+    Number.isSafeInteger(value) &&
+    value >= 0 &&
+    value <= 100_000_000;
+  const error = new AdapterFailure("coverage-incomplete", undefined, {
+    check,
+    ...(safeCount(expected) ? { expected } : {}),
+    ...(safeCount(observed) ? { observed } : {}),
+  });
   error.message = "FRANCE_TRAVAIL_INCOMPLETE_COLLECTION";
   throw error;
 };
@@ -39,15 +52,15 @@ export class FranceTravailIndex {
   }
   node(): number { return ++this.nextNode; }
   private budget(): void {
-    if (this.bytes + statSync(this.path).size > MAX_BYTES) fail();
+    if (this.bytes + statSync(this.path).size > MAX_BYTES) fail("resource-limit");
   }
   add(walk: number, node: number, id: string, hash: string): boolean {
     const previous = this.statement('SELECT hash FROM records WHERE walk=? AND id=?').get(walk,id);
-    if (previous && previous.hash !== hash) fail();
+    if (previous && previous.hash !== hash) fail("record-changed");
     if (!previous) {
       this.bytes += Buffer.byteLength(id) + Buffer.byteLength(hash);
       const count = (this.counts.get(walk) ?? 0) + 1;
-      if (count > MAX_IDENTITIES) fail();
+      if (count > MAX_IDENTITIES) fail("resource-limit", MAX_IDENTITIES, count);
       this.counts.set(walk, count);
       this.statement('INSERT INTO records VALUES(?,?,?)').run(walk,id,hash);
     }
@@ -61,16 +74,18 @@ export class FranceTravailIndex {
     this.budget();
   }
   prove(walk: number,node: number,total: number,samples: ReadonlyMap<string,{hash:string}>): void {
-    if (Number(this.statement('SELECT count(*) AS count FROM members WHERE node=?').get(node)!.count) !== total) fail();
+    const observed = Number(this.statement('SELECT count(*) AS count FROM members WHERE node=?').get(node)!.count);
+    if (observed !== total) fail("partition-count", total, observed);
     for (const [id,{hash}] of samples) {
       const value = this.statement('SELECT hash FROM records JOIN members USING(id) WHERE walk=? AND node=? AND id=?').get(walk,node,id);
-      if (value?.hash !== hash) fail();
+      if (!value) return fail("partition-sample");
+      if (value.hash !== hash) fail("record-changed");
     }
   }
   matchingWalks(): NonNullable<CollectionManifest["coverage"]> {
     const difference = this.statement(`SELECT 1 FROM records a LEFT JOIN records b ON b.walk=2 AND b.id=a.id AND b.hash=a.hash WHERE a.walk=1 AND b.id IS NULL
       UNION ALL SELECT 1 FROM records b LEFT JOIN records a ON a.walk=1 AND a.id=b.id AND a.hash=b.hash WHERE b.walk=2 AND a.id IS NULL LIMIT 1`).get();
-    if (difference) fail();
+    if (difference) fail("traversals-differ", this.counts.get(1) ?? 0, this.counts.get(2) ?? 0);
     const hash = createHash("sha256");
     let records = 0;
     for (const row of this.statement('SELECT id,hash FROM records WHERE walk=2 ORDER BY id').iterate()) {
@@ -85,7 +100,7 @@ export class FranceTravailIndex {
   }
   has(id:string): boolean { return !!this.statement('SELECT 1 FROM records WHERE walk=2 AND id=? UNION ALL SELECT 1 FROM deleted WHERE id=?').get(id,id); }
   deletion(id:string): void {
-    if ((this.counts.get(2) ?? 0) + ++this.deletions > MAX_IDENTITIES) fail();
+    if ((this.counts.get(2) ?? 0) + ++this.deletions > MAX_IDENTITIES) fail("resource-limit", MAX_IDENTITIES, (this.counts.get(2) ?? 0) + this.deletions);
     this.statement('INSERT OR IGNORE INTO deleted VALUES(?)').run(id); this.bytes += Buffer.byteLength(id); this.budget();
   }
   close(): void { try { this.database?.close(); } finally { rmSync(this.directory,{recursive:true,force:true}); } }

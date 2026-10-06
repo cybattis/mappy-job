@@ -32,6 +32,15 @@ docker compose --project-name mappy-job-first-slice --env-file /absolute/path/to
 
 After a failed manual synchronization, inspect **Last sanitized error** and expand **Last synchronization run** on the France Travail page. Authentication and API-access errors identify credential or application-access failures and stop after one attempt. Temporary network, timeout, retryable HTTP and incomplete-coverage failures retain bounded retries. The run's optional `failure` records only a validated reason and HTTP status; provider bodies, credentials and exception text remain excluded. Existing generic failure codes may describe runs made before this fix; retry after rebuilding to obtain current evidence. Failed collection preserves the previously committed catalog and checkpoint.
 
+For `FRANCE_TRAVAIL_COVERAGE_INCOMPLETE`, newer runs also report
+`failure.coverage.check` and optional bounded `expected`/`observed` numbers.
+The page explains whether pagination, date-filter counts, partition membership,
+changing records or differing traversals prevented coverage proof. These details
+contain no listing identities, provider bodies or credentials. Older failed runs
+lack this check: rebuild the existing application service, run synchronization
+again, and share the sanitized run report to diagnose the live cause. A coverage
+failure retains the previous catalog and checkpoint.
+
 ## What the acceptance journey proves
 
 The small first-slice journey starts an isolated real PostGIS database, applies the production migrations with verified backup hooks, serves the built client and real HTTP endpoints, and invokes the production operations manager and Source Ingestion interface. It verifies four exact authored listings, stable identities, content hashes, original and normalized values, normalization provenance, commune precision (including Réunion), supplied official application URLs, checked destinations, curated details, omitted contacts, and attribution.

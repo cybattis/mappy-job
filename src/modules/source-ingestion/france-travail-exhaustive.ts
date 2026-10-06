@@ -1,14 +1,27 @@
 import { FranceTravailIndex } from "./france-travail-index.js";
 import { createHash } from "node:crypto";
-import { AdapterFailure, type CollectionEvent, type CollectionRequest } from "./adapter.js";
+import { AdapterFailure, type CoverageFailureDetails, type CollectionEvent, type CollectionRequest } from "./adapter.js";
 import { franceTravailObservation, type FranceTravailExhaustiveOptions, type FranceTravailPage, type FranceTravailSearch, type FranceTravailTransport } from "./france-travail-adapter.js";
 
 export const FRANCE_TRAVAIL_NATIONWIDE_PARTITION = "nationwide-exhaustive";
 const MIN_DATE = "0001-01-01T00:00:00Z";
 const MAX_DATE = "9999-12-31T23:59:59Z";
 const object = (value: unknown): value is Record<string, unknown> => value !== null && typeof value === "object" && !Array.isArray(value);
-const fail = (): never => {
-  const error = new AdapterFailure("coverage-incomplete");
+const fail = (
+  check: CoverageFailureDetails["check"],
+  expected?: number,
+  observed?: number,
+): never => {
+  const safeCount = (value: number | undefined) =>
+    value !== undefined &&
+    Number.isSafeInteger(value) &&
+    value >= 0 &&
+    value <= 100_000_000;
+  const error = new AdapterFailure("coverage-incomplete", undefined, {
+    check,
+    ...(safeCount(expected) ? { expected } : {}),
+    ...(safeCount(observed) ? { observed } : {}),
+  });
   error.message = "FRANCE_TRAVAIL_INCOMPLETE_COLLECTION";
   throw error;
 };
@@ -24,16 +37,17 @@ function parse(page: FranceTravailPage, range = "0-149"): SearchResult {
   const [requestedFirst, requestedLast] = range.split("-").map(Number);
   if (requestedFirst === 0 && page.status === 204 && (page.contentRange == null || page.contentRange === "*/0") && page.body == null) return { total: 0, rows: new Map() };
   const match = /^offres (0|[1-9]\d*)-(0|[1-9]\d*)\/(0|[1-9]\d*)$/.exec(page.contentRange ?? "");
-  if (!match || !object(page.body) || !Array.isArray(page.body.resultats)) return fail();
+  if (!match || !object(page.body) || !Array.isArray(page.body.resultats)) return fail("page-format");
   const first = Number(match[1]), last = Number(match[2]), total = Number(match[3]);
   if (!Number.isSafeInteger(total) || total < 1 || total > 2_000_000 || first !== requestedFirst ||
-      last !== Math.min(requestedLast, total - 1) || last < first ||
-      (page.status !== 200 && page.status !== 206) || page.body.resultats.length !== last - first + 1) return fail();
+      last !== Math.min(requestedLast, total - 1) || last < first) return fail("page-range");
+  if (page.status !== 200 && page.status !== 206) return fail("page-format");
+  if (page.body.resultats.length !== last - first + 1) return fail("page-length", last - first + 1, page.body.resultats.length);
   const rows: Records = new Map();
   for (const row of page.body.resultats) {
-    if (!object(row) || typeof row.id !== "string" || !/^[A-Za-z0-9]+$/.test(row.id)) return fail();
+    if (!object(row) || typeof row.id !== "string" || !/^[A-Za-z0-9]+$/.test(row.id)) return fail("invalid-listing");
     const hash = createHash("sha256").update(canonical(row)).digest("hex");
-    if (rows.has(row.id)) return fail();
+    if (rows.has(row.id)) return fail("duplicate-id");
     rows.set(row.id, { row, hash });
   }
   return { total, rows };
@@ -45,7 +59,7 @@ const iso = (seconds: number): string => new Date(seconds * 1_000).toISOString()
 export async function* collectExhaustiveFranceTravail(
   transport: FranceTravailTransport, options: FranceTravailExhaustiveOptions, request: CollectionRequest,
 ): AsyncIterable<CollectionEvent> {
-  if (!transport.search || !transport.detail || !transport.references) return fail();
+  if (!transport.search || !transport.detail || !transport.references) return fail("transport-unavailable");
   const search = async (parameters: FranceTravailSearch): Promise<SearchResult> => {
     request.signal?.throwIfAborted();
     const result = parse(await transport.search!(parameters, request.signal), parameters.range);
@@ -58,10 +72,10 @@ export async function* collectExhaustiveFranceTravail(
     if (known) return known;
     request.signal?.throwIfAborted();
     const response = await transport.references!(kind, request.signal);
-    if (!Array.isArray(response) || response.length === 0 || response.length > 10_000) return fail();
+    if (!Array.isArray(response) || response.length === 0 || response.length > 10_000) return fail("reference-invalid");
     const codes: string[] = [];
     for (const entry of response) {
-      if (!object(entry) || typeof entry.code !== "string" || !/^[A-Za-z0-9]+$/.test(entry.code) || codes.includes(entry.code)) return fail();
+      if (!object(entry) || typeof entry.code !== "string" || !/^[A-Za-z0-9]+$/.test(entry.code) || codes.includes(entry.code)) return fail("reference-invalid");
       codes.push(entry.code);
     }
     codes.sort();
@@ -74,7 +88,7 @@ export async function* collectExhaustiveFranceTravail(
   const checkpointTime = request.checkpoint === null ? null : Date.parse(request.checkpoint);
   if (incremental && checkpointTime !== null && !Number.isFinite(checkpointTime)) {
     index.close();
-    return fail();
+    return fail("checkpoint-invalid");
   }
   // Search API has creation-date filters only. Traverse the supported full view, then
   // select changed records locally; incomplete or ambiguous dates never skip validation.
@@ -95,7 +109,7 @@ export async function* collectExhaustiveFranceTravail(
       do {
         for (const [id, evidence] of [...page.rows].sort(([a], [b]) => a.localeCompare(b, "en"))) {
           const observation = franceTravailObservation(evidence.row);
-          if (observation.kind !== "listing") return fail();
+          if (observation.kind !== "listing") return fail("invalid-listing");
           const added = index.add(walk, node, id, evidence.hash);
           if (walk === 1 && added && changedSinceCheckpoint(observation)) {
             observedCount++;
@@ -105,7 +119,7 @@ export async function* collectExhaustiveFranceTravail(
         offset += page.rows.size;
         if (offset >= parent.total) break;
         page = await search({ ...parameters, range: `${offset}-${Math.min(offset + 149, parent.total - 1)}` });
-        if (page.total !== parent.total) return fail();
+        if (page.total !== parent.total) return fail("page-total-changed", parent.total, page.total);
       } while (true);
       index.prove(walk, node, parent.total, parent.rows);
       return node;
@@ -130,7 +144,7 @@ export async function* collectExhaustiveFranceTravail(
     } else if (category === 2) {
       queries = (await referenceCodes("typesContrats")).map(typeContrat => ({ ...parameters, typeContrat }));
       nextCategory = 3;
-    } else return fail();
+    } else return fail("partition-unsplittable");
     for (const query of queries) index.merge(node, yield* visit(query, await search(query), walk, nextCategory));
     index.prove(walk, node, parent.total, parent.rows);
     return node;
@@ -139,7 +153,7 @@ export async function* collectExhaustiveFranceTravail(
   for (const walk of [1, 2]) {
     const root = await search({});
     const bounded = await search(bounds);
-    if (bounded.total !== root.total) return fail();
+    if (bounded.total !== root.total) return fail("date-filter-count", root.total, bounded.total);
     const node = yield* visit(bounds, bounded, walk);
     index.prove(walk, node, root.total, root.rows);
   }
@@ -147,7 +161,7 @@ export async function* collectExhaustiveFranceTravail(
   // Missing previous records require a positive detail result or documented deletion status.
   for await (const id of incremental ? [] : options.previousIds()) {
     request.signal?.throwIfAborted();
-    if (!/^[A-Za-z0-9]+$/.test(id)) return fail();
+    if (!/^[A-Za-z0-9]+$/.test(id)) return fail("previous-detail-invalid");
     if (index.has(id)) continue;
     const detail = await transport.detail(id, request.signal);
     request.signal?.throwIfAborted();
@@ -157,9 +171,9 @@ export async function* collectExhaustiveFranceTravail(
       yield { kind: "observation", observation: { kind: "deleted", sourceListingId: id } };
       continue;
     }
-    if (detail.status !== 200 || !object(detail.body) || detail.body.id !== id) return fail();
+    if (detail.status !== 200 || !object(detail.body) || detail.body.id !== id) return fail("previous-detail-invalid");
     const observation = franceTravailObservation(detail.body);
-    if (observation.kind !== "listing") return fail();
+    if (observation.kind !== "listing") return fail("previous-detail-invalid");
     index.add(2, index.node(), id, createHash("sha256").update(canonical(detail.body)).digest("hex"));
     observedCount++;
     yield { kind: "observation", observation };

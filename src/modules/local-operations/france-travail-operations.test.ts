@@ -115,8 +115,10 @@ it("reports malformed responses distinctly while coverage failures retain bounde
   expect(sleep).not.toHaveBeenCalled();
   replay.fail("collection");
   const coverage = manager(replay, { sleep: async () => undefined });
-  expect(await coverage.runNow({ runId: "incomplete-coverage" })).toMatchObject({ attempts: 4, retries: 3, failure: { reason: "coverage-incomplete" } });
-  expect((await coverage.status()).lastError).toBe("FRANCE_TRAVAIL_COVERAGE_INCOMPLETE");
+  expect(await coverage.runNow({ runId: "incomplete-coverage" })).toMatchObject({ attempts: 4, retries: 3,
+    failure: { reason: "coverage-incomplete", coverage: { check: "page-format" } } });
+  expect(await coverage.status()).toMatchObject({ lastError: "FRANCE_TRAVAIL_COVERAGE_INCOMPLETE",
+    lastRun: { failure: { reason: "coverage-incomplete", coverage: { check: "page-format" } } } });
 });
 it("never retries denial or missing credentials", async () => {
   const replay = createFranceTravailReplay(1); const sleep = vi.fn();
