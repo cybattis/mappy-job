@@ -34,9 +34,13 @@ extra row are likewise retried with the identical query up to three times.
 
 At the owner's request, a remaining one-record count difference permits a
 partial import of validated observed listings. This applies to page lengths,
-root totals, paginated totals, partition counts and traversal counts. Pagination
+root totals, paginated totals and traversal counts. Aggregate partition counts
+can differ by more than one because individual gaps accumulate across pages and
+child partitions. Any aggregate partition count mismatch marks the import
+partial rather than discarding validated observations. Pagination
 advances by the advertised range, keeping valid extra rows and deduplicating
-identical overlaps. Larger count gaps, malformed ranges, invalid identities,
+identical overlaps. Larger per-page or request-total gaps, malformed ranges,
+invalid identities,
 duplicate identities within a page, and conflicting content still fail. Present
 parent samples retain their content validation even during partial collection.
 

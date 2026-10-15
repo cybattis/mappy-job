@@ -119,9 +119,11 @@ describe("exhaustive France Travail traversal", () => {
     const iterator = adapter.collect({runId:"last-abort",mode:"dry-run",checkpoint:null,signal:controller.signal})[Symbol.asyncIterator]();
     await expect(iterator.next()).rejects.toThrow();
   });
-  it("fails closed when reference partitions omit records", async () => {
+  it("reports incomplete coverage when reference partitions omit records", async () => {
     const input = Array.from({ length: 3151 }, (_, index) => row(`ID${index}`, 0, "1", "UNKNOWN"));
-    await expect(fixture(input).collect()).rejects.toThrow("FRANCE_TRAVAIL_INCOMPLETE_COLLECTION");
+    expect((await fixture(input).collect()).at(-1)).toMatchObject({ kind: "manifest", manifest: {
+      complete: false, observedCount: 0, completedPartitions: [], proposedCheckpoint: null,
+    } });
   });
   it("fails closed for an unsplittable overloaded bucket", async () => {
     await expect(fixture(Array.from({ length: 3151 }, (_, index) => row(`ID${index}`))).collect()).rejects.toThrow("FRANCE_TRAVAIL_INCOMPLETE_COLLECTION");
@@ -416,6 +418,45 @@ describe("short-page recovery", () => {
 });
 
 describe("observations with one-record count differences", () => {
+  it.each([-3, 3])("retains observed partition records when aggregate count differs by %s", async difference => {
+    const input = Array.from({ length: 3201 }, (_, index) => row(`ID${index}`, index));
+    const partitionRows = difference < 0 ? input.slice(0, difference)
+      : [...input, ...Array.from({ length: difference }, (_, index) => row(`EXTRA${index}`, 3201 + index))];
+    const { collect, transport, details } = fixture(input, ["PREVIOUS"]);
+    const search = transport.search!;
+    transport.search = async (parameters, signal) => {
+      if (!parameters.minCreationDate || (parameters.minCreationDate === "0001-01-01T00:00:00Z" && parameters.maxCreationDate === "9999-12-31T23:59:59Z"))
+        return search(parameters, signal);
+      return makePage(partitionRows.filter(record => Date.parse(record.dateCreation) >= Date.parse(parameters.minCreationDate!) &&
+        Date.parse(record.dateCreation) <= Date.parse(parameters.maxCreationDate!)), parameters.range);
+    };
+    const events = await collect();
+    const ids = events.flatMap(event => event.kind === "observation" && event.observation.kind === "listing" ? [event.observation.sourceListingId] : []);
+    expect(ids.sort()).toEqual(partitionRows.map(record => record.id).sort());
+    const terminal = events.at(-1);
+    expect(terminal).toMatchObject({ kind: "manifest", manifest: { complete: false, observedCount: partitionRows.length,
+      completedPartitions: [], proposedCheckpoint: null } });
+    if (terminal?.kind !== "manifest") throw new Error("EXPECTED_MANIFEST");
+    expect(terminal.manifest.coverage).toBeUndefined();
+    expect(terminal.manifest.reconciliation).toBeUndefined();
+    expect(details).toEqual([]);
+  });
+  it("rejects changed present samples despite an aggregate deficit of three", async () => {
+    const input = Array.from({ length: 451 }, (_, index) => row(`ID${index}`, index));
+    const { collect, transport } = fixture(input);
+    const search = transport.search!;
+    transport.search = async (parameters, signal) => {
+      const page = await search(parameters, signal);
+      if (parameters.minCreationDate && !parameters.range)
+        page.body = { resultats: [{ ...input[0], intitule: "Changed sample" }, ...input.slice(1, 150)] };
+      if (parameters.range) {
+        const [first, last] = parameters.range.split("-").map(Number);
+        page.body = { resultats: input.slice(first, last) };
+      }
+      return page;
+    };
+    await expect(collect()).rejects.toMatchObject({ coverage: { check: "record-changed" } });
+  });
   it.each([
     ["bounded root", -1], ["bounded root", 1], ["later page", -1], ["later page", 1],
   ] as const)("retains valid rows from %s with difference %s as partial", async (target, difference) => {
@@ -494,7 +535,7 @@ describe("observations with one-record count differences", () => {
     transport.search = async () => ({ status: 200, contentRange: "offres 0-0/1", body: { resultats: [row("A"), row("invalid id")] } });
     await expect(collect()).rejects.toMatchObject({ coverage: { check: "invalid-listing" } });
   });
-  it("rejects a large partition omission after an accepted one-row page discrepancy", async () => {
+  it("keeps a large partition omission incomplete after a one-row page discrepancy", async () => {
     const input = Array.from({ length: 3201 }, (_, index) => row(`ID${index}`, index));
     const { collect, transport } = fixture(input);
     const search = transport.search!;
@@ -507,7 +548,9 @@ describe("observations with one-record count differences", () => {
       }
       return makePage([]);
     };
-    await expect(collect()).rejects.toMatchObject({ coverage: { check: "partition-count", expected: 3201, observed: 0 } });
+    expect((await collect()).at(-1)).toMatchObject({ kind: "manifest", manifest: {
+      complete: false, observedCount: 0, completedPartitions: [], proposedCheckpoint: null,
+    } });
   });
 });
 
@@ -551,15 +594,16 @@ describe("safe coverage check diagnostics", () => {
       coverage: { check: "date-filter-count", expected: 2, observed: 0 },
     });
   });
-  it("classifies incomplete categorical membership count", async () => {
+  it("reports incomplete categorical membership without a coverage proof", async () => {
     const test = fixture(
       Array.from({ length: 3151 }, (_, index) =>
         row(`ID${index}`, 0, "1", "UNKNOWN"),
       ),
     );
-    await expect(test.collect()).rejects.toMatchObject({
-      coverage: { check: "partition-count", expected: 3151, observed: 0 },
-    });
+    const terminal = (await test.collect()).at(-1);
+    expect(terminal).toMatchObject({ kind: "manifest", manifest: { complete: false, observedCount: 0 } });
+    if (terminal?.kind !== "manifest") throw new Error("EXPECTED_MANIFEST");
+    expect(terminal.manifest.coverage).toBeUndefined();
   });
   it("classifies changed overlapping record content", async () => {
     const test = fixture(

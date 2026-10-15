@@ -219,6 +219,45 @@ it("commits observed rows after persistent short pages without withdrawing missi
     counts: { fetched: 299, updated: 299, withdrawn: 0 }, checkpoint: before.state[0]?.checkpoint } });
 });
 
+it("commits observations when three page gaps accumulate without withdrawing missing listings", { timeout: 20_000 }, async () => {
+  const replay = createFranceTravailReplay(451);
+  await run(replay, "before-aggregate-partial");
+  const before = await snapshot();
+  for (const record of replay.records) record.intitule = "Observed aggregate update";
+  const missing = new Set([299, 449, 450].map(index => replay.records[index].id));
+  let shortRequests = 0;
+  const fetch: typeof globalThis.fetch = async (input, init) => {
+    const response = await replay.fetch(input, init);
+    const url = new URL(String(input));
+    const range = url.searchParams.get("range");
+    if (url.pathname.endsWith("/offres/search") && range && ["150-299", "300-449", "450-450"].includes(range)) {
+      shortRequests++;
+      const [first, last] = range.split("-").map(Number);
+      return Response.json({ resultats: replay.records.slice(first, last) }, {
+        status: response.status, headers: response.headers,
+      });
+    }
+    return response;
+  };
+  const report = await run(replay, "aggregate-partial", replay.env, fetch);
+  expect(report).toMatchObject({ status: "incomplete", complete: false, checkpoint: before.state[0]?.checkpoint,
+    revision: (before.state[0]?.revision ?? 0) + 1,
+    counts: { fetched: 448, accepted: 448, updated: 448, withdrawn: 0 } });
+  expect(shortRequests).toBe(9);
+  const after = await snapshot();
+  expect(after.state[0]).toEqual({ ...before.state[0], revision: (before.state[0]?.revision ?? 0) + 1 });
+  expect(after.listings).toHaveLength(451);
+  for (const id of missing) expect(after.listings.find(record => record.source_listing_id === id))
+    .toEqual(before.listings.find(record => record.source_listing_id === id));
+  const receipt = await database.selectFrom("ingestion_run").selectAll().where("id", "=", report.runId!).executeTakeFirstOrThrow();
+  expect(receipt.status).toBe("incomplete");
+  expect(receipt.proposed_checkpoint).toBeNull();
+  const calls = replay.calls.length;
+  expect(await run(replay, "aggregate-partial", replay.env, fetch)).toEqual({ ...report, replayed: true });
+  expect(replay.calls).toHaveLength(calls);
+  expect(await snapshot()).toEqual(after);
+});
+
 it("uses mounted credential files through production OAuth without exposing paths or values", async () => {
   const replay = createFranceTravailReplay(1);
   const id = join(directory, "synthetic-client-id"); const secret = join(directory, "synthetic-client-secret");

@@ -124,8 +124,10 @@ export async function* collectExhaustiveFranceTravail(
     try { index.prove(walk, node, parent.total, parent.rows); return; }
     catch (error) {
       const coverage = error instanceof AdapterFailure ? error.coverage : undefined;
+      // Per-page gaps accumulate across a partition. They prevent completeness,
+      // but do not invalidate the individually validated observations.
       if (coverage?.check === "partition-count" && coverage.expected !== undefined &&
-          coverage.observed !== undefined && Math.abs(coverage.expected - coverage.observed) === 1) partial = true;
+          coverage.observed !== undefined) partial = true;
       else if (coverage?.check !== "partition-sample" || !partial) throw error;
     }
     // Retain content validation for present samples even when counts cannot

@@ -65,3 +65,16 @@ fencing, production synchronization, operations/status UI, and the existing
 3,201-record HTTP/catalog/replay/rollback journey. Typecheck and production build
 pass. Independent review verified that larger omissions and shared-record
 content changes cannot hide behind the one-record exception.
+
+The owner reported another live failure on 2026-10-15 after 30,324 validated
+observations: partition count 29,346 expected versus 29,343 observed. The
+one-record partition limit incorrectly rejected accumulated gaps. Aggregate
+partition count mismatches now mark coverage partial without discarding valid
+observations; present sample hashes, row validation, and resource limits remain
+enforced. Missing listings, checkpoints, and Source freshness remain unchanged.
+Live recovery and owner acceptance are still unconfirmed.
+
+Aggregate-gap verification: 76 collector/index tests and 14 production
+synchronization tests pass, plus typecheck and server build. The production
+regression commits 448 observations after three short pages, preserves the three
+missing listings and prior checkpoint/freshness, and replays without retrieval.
