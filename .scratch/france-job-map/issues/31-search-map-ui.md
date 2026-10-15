@@ -78,3 +78,13 @@ Aggregate-gap verification: 76 collector/index tests and 14 production
 synchronization tests pass, plus typecheck and server build. The production
 regression commits 448 observations after three short pages, preserves the three
 missing listings and prior checkpoint/freshness, and replays without retrieval.
+
+Live-data prerequisite follow-up (2026-10-15): an aggregate-only inspection of
+the owner-authorized live run found 482,727 valid observations with approved
+official original URLs but no accepted application destinations. The adapter
+now uses a Source-supplied exact official origin gateway when contact fields
+omit an approved link, retaining existing URL and active-check boundaries.
+140 mapping/adapter/collector/production tests, typecheck and server build pass;
+one actual supplied gateway passed the existing pinned active check. The live
+container is left running to preserve its ongoing canonical transaction. This
+does not replace owner confirmation of real-data journeys or native browser zoom.

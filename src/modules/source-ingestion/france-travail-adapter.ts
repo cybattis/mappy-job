@@ -60,8 +60,9 @@ export function franceTravailObservation(value: unknown): Observation {
   const partners = Array.isArray(origin.partenaires) ? origin.partenaires : [];
   const firstPartner = object(partners[0]) ? partners[0] : {};
   const partnerName = origin.origine === "2" ? text(firstPartner.nom, 512) : null;
-  const url = franceTravailListingUrl(contact.urlPostulation, sourceListingId) ?? franceTravailListingUrl(contact.courriel, sourceListingId);
-  const originalUrl = franceTravailListingUrl(origin.urlOrigine, sourceListingId) ?? url;
+  const originUrl = franceTravailListingUrl(origin.urlOrigine, sourceListingId);
+  const url = franceTravailListingUrl(contact.urlPostulation, sourceListingId) ?? franceTravailListingUrl(contact.courriel, sourceListingId) ?? originUrl;
+  const originalUrl = originUrl ?? url;
   const values: ListingValues = {
     details: mapFranceTravailDetails(row),
     title, description: multilineText(row.description, 32_768), employerName: text(enterprise.nom, 512),

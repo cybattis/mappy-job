@@ -26,6 +26,21 @@ describe('France Travail approved detail mapping', () => {
     const observation = franceTravailObservation({id:'ABC',intitule:'Job',contact:{[field]:url},origineOffre:{urlOrigine:url},lieuTravail:{commune:'75056',latitude:48,longitude:2}});
     expect(observation).toMatchObject({kind:'listing',values:{originalUrl:url,applicationUrls:[url],location:{precision:'commune'}}});
   });
+  it.each([undefined, {courriel:'recruiter@example.test'}, {urlPostulation:'https://external.test/apply'}])('uses the supplied official origin gateway when contact has no permitted link: %j', contact => {
+    const url = 'https://candidat.francetravail.fr/offres/recherche/detail/ABC';
+    const observation = franceTravailObservation({id:'ABC',intitule:'Job',contact,
+      origineOffre:{urlOrigine:url},lieuTravail:{commune:'75056'}});
+    expect(observation).toMatchObject({kind:'listing',values:{originalUrl:url,applicationUrls:[url]}});
+    expect(prepareObservation(observation,franceTravailPolicy)).toMatchObject({kind:'listing',safety:{status:'pending-active-checks'}});
+  });
+  it.each([
+    'https://partner.example/offers/ABC',
+    'https://candidat.francetravail.fr/offres/recherche/detail/OTHER',
+    'https://candidat.francetravail.fr/offres/recherche/detail/ABC?token=PRIVATE',
+  ])('rejects an unapproved origin gateway %s', urlOrigine => {
+    expect(franceTravailObservation({id:'ABC',intitule:'Job',origineOffre:{urlOrigine}}))
+      .toMatchObject({kind:'listing',values:{originalUrl:null,applicationUrls:[]}});
+  });
   it('preserves multiline description and discloses core URL redaction', () => {
     const description = "First line\nSecond line\r\n\tIndented https://external.test/apply?token=PRIVATE";
     const observation = franceTravailObservation({id:'ABC',intitule:'Job',description,lieuTravail:{commune:'75056'}});

@@ -132,3 +132,21 @@ checkpoint/freshness preservation and strict complete-manifest rejection.
 Production database tests commit 150 valid updates alongside one quarantine,
 preserve the rejected listing, and exclude private rejected content from stored
 evidence. This is sanitized replay evidence, not a live recovery claim.
+
+## Source-supplied origin gateway regression (2026-10-15)
+
+An owner-authorized live replay contained 482,727 validated observations with an
+approved official original URL but no application destination. The adapter had
+only considered contact fields. It now also accepts the Source-supplied
+`origineOffre.urlOrigine` as a fallback when it matches the existing exact
+official host, path and listing ID. No URL is synthesized, no domain is added,
+and pinned DNS/HTTP checks remain required. One actual supplied gateway passed
+the existing active check; no listing URL, payload or credentials were printed.
+
+Five new regressions failed before the fix. **140 tests across four files**,
+typecheck and server build pass. Mapping tests reject partner, mismatched-ID and
+query-bearing origins. Production database tests prove that an origin-only job
+can be published after HTTP 200 and remains suppressed after HTTP 404. The
+existing 300-row partial-import integration test now has the same 20-second
+budget as other large database cases while the live import consumes CPU. This
+does not change partial coverage, freshness, checkpoints or withdrawal policy.

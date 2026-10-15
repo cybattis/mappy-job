@@ -75,6 +75,22 @@ it("denies an unapproved application domain before network", async () => {
   expect(replay.calls).toEqual([]);
 });
 
+it.each([200,404])("checks the supplied origin-only official gateway before publication (HTTP %i)", async status => {
+  const replay = createFranceTravailReplay(1);
+  const gateway = replay.records[0].contact.courriel;
+  replay.records[0].contact.courriel = "";
+  Object.assign(replay.records[0].origineOffre, {urlOrigine:gateway});
+  const head = vi.fn(async () => ({status}));
+  const result = await synchronizeFranceTravail({database,runId:'origin-gateway',env:replay.env,fetch:replay.fetch,
+    destinationDependencies:{...destinations,head}});
+  expect(result).toMatchObject({complete:true,status:'completed',counts:{accepted:1,quarantined:0}});
+  expect(head).toHaveBeenCalledTimes(1);
+  expect(head.mock.calls[0]).toEqual([expect.objectContaining({url:new URL(gateway),hostname:'candidat.francetravail.fr',redirect:'manual'})]);
+  expect(await database.selectFrom('application_destination').select(['url','check_status']).execute())
+    .toEqual([{url:gateway,check_status:status===200?'valid':'invalid'}]);
+  expect((await createCatalog(database).list()).items).toHaveLength(status===200?1:0);
+});
+
 it("rechecks data-domain approval between token acquisition and search", async () => {
   const replay = createFranceTravailReplay(1);
   const before = await snapshot();
@@ -197,7 +213,7 @@ it("recovers 149-row responses advertised as 150 before committing matched recor
   expect(await database.selectFrom("ingestion_run").selectAll().where("status", "=", "failed").execute()).toEqual([]);
 });
 
-it("commits observed rows after persistent short pages without withdrawing missing listings or advancing checkpoint", async () => {
+it("commits observed rows after persistent short pages without withdrawing missing listings or advancing checkpoint", { timeout: 20_000 }, async () => {
   const replay = createFranceTravailReplay(300);
   await run(replay, "before-short-partial");
   const before = await snapshot();

@@ -13,8 +13,12 @@ to Source-supplied HTTPS URLs whose exact path is
 fragments, mismatched IDs, and partner application destinations are not accepted.
 The local [OpenAPI contract](catalog/france-travail.json), schema version 2.01,
 documents `Contact.courriel` as the France Travail listing link for learning how
-to apply. The adapter uses that actual supplied link, or the same exact supplied
-`urlPostulation`, and never invents a destination when evidence is absent.
+to apply. The adapter uses that actual supplied link or the same exact supplied
+`urlPostulation`. If neither contact field has an approved link, it also accepts
+the same exact official gateway supplied in `origineOffre.urlOrigine`. Partner
+origins, mismatched listing IDs and query-bearing URLs remain excluded. It never
+invents a destination when evidence is absent; every accepted gateway still
+requires the existing pinned DNS and active HTTP checks before publication.
 
 Migration `004_france_travail_destinations` extends only the original domain
 string from migration 001. It preserves approval status and every other registry

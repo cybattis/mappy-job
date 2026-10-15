@@ -126,7 +126,10 @@ context. For Compose, use a local override to mount files and replace the defaul
 value environment entries with the file environment entries.
 
 The [v2 Source policy](source-registry-contracts-v2.md) documents the exact
-application gateway and the reversible default-domain upgrade. Full functional
+application gateway and the reversible default-domain upgrade. The application
+action can use the exact Source-supplied official gateway in `origineOffre.urlOrigine`
+when contact fields omit an approved link; no destination is synthesized and
+active application checks remain mandatory. Full functional
 detail includes description, employer, salary, qualifications, training, languages,
 licences, skills, working time, working conditions, accessibility, industry,
 positions, and publisher evidence when supplied. Contact details, external
