@@ -51,10 +51,15 @@ const reportSchema = z.object({
 export type SourceIngestionResult = z.infer<typeof reportSchema> & {
   runId: string | null; status: "completed" | "incomplete" | "dry-run"; complete: boolean; replayed: boolean;
 };
+export type SourceIngestionProgress = {
+  phase: "collecting" | "committing";
+  counts: SourceIngestionResult["counts"];
+};
 export type SourceIngestionOptions = {
   database: Kysely<DatabaseSchema>; adapter: SourceAdapter; request: CollectionRequest;
   policy: PreparationPolicy; baseRevision: number; destinationDependencies?: DestinationDependencies;
   allowPartialObservations?: boolean;
+  onProgress?: (progress: SourceIngestionProgress) => Promise<void>;
 };
 export class SourceIngestionError extends Error {
   readonly failure?: AdapterFailureDetails;
@@ -150,6 +155,9 @@ export async function ingestSource(options: SourceIngestionOptions): Promise<Sou
     const diagnosticCounts = new Map<string, number>();
     let diagnostics = 0;
     let terminal = false;
+    const progress = async (phase: SourceIngestionProgress["phase"]) => options.onProgress?.({ phase,
+      counts: { fetched, accepted, quarantined, updated: 0, withdrawn: 0 } });
+    await progress("collecting");
     for await (const event of adapter.collect({ ...request })) {
       assertActive(request);
       if (!event || typeof event !== "object" || terminal) throw new SourceIngestionError("Invalid source collection events");
@@ -179,6 +187,7 @@ export async function ingestSource(options: SourceIngestionOptions): Promise<Sou
         if (prepared.kind === "listing") { accepted++; failureCounts.accepted++; }
         if (prepared.kind === "rejected") { quarantined++; failureCounts.quarantined++; if (prepared.sourceListingId === null) unidentifiedRejections++; }
         if (prepared.kind === "deleted") deleted.push(prepared.sourceListingId);
+        await progress("collecting");
       } else if (event.kind === "diagnostic") {
         if (++diagnostics > MAX_DIAGNOSTICS) throw new SourceIngestionError("Source ingestion diagnostic limit exceeded");
         const parsed = diagnosticSchema.safeParse(event.diagnostic);
@@ -212,6 +221,7 @@ export async function ingestSource(options: SourceIngestionOptions): Promise<Sou
       throw new SourceIngestionError("Backward source checkpoint");
     }
 
+    await progress("committing");
     return await database.transaction().execute(async (tx): Promise<SourceIngestionResult> => {
       const currentRegistry = assertPermission(await tx.selectFrom("source_registry").selectAll()
         .where("source_key", "=", sourceKey).forUpdate().noWait().executeTakeFirst());

@@ -83,3 +83,32 @@ typecheck and server build pass. The late-page regression completes in one
 collection attempt, checks every destination once, and creates no failed receipt.
 Persistent HTTP limits remain bounded and preserve durable cooldown across
 restart; consumed hints do not delay later unrelated network retries.
+
+Live progress follow-up (2026-10-15): the owner reported attempt 3 displaying
+22,822 fetched for at least ten minutes. The report previously persisted counts
+only after an attempt ended and carried the failed attempt's counts and receipt
+into its retry. A fresh owner-authorized Compose run reproduced the discrepancy:
+the HTTP report remained at zero while its private prepared spool grew from
+5,716 to 116,598 observations. PostgreSQL showed no blocked work. This proves
+stale progress reporting in the fresh run, not the state of the owner's earlier
+run on another runtime.
+
+The operations manager now publishes current-attempt counts and a bounded phase
+and activity timestamp. Core ingestion reports prepared observations and entry
+to atomic commit; successful transport requests report activity during coverage
+validation without exposing request parameters, credentials or record bodies.
+Writes are throttled to five seconds except phase changes and terminal reports.
+The report uses a separate pooled connection so its callback cannot wait on the
+nested reserved synchronization connection. Retries clear counts and receipt
+identity. Existing stored reports remain compatible; canonical commit,
+checkpoint, withdrawal and partial-import policy remain unchanged.
+
+Verification: **252 tests across five files** pass (31 operations, 12 Source
+page, 108 core ingestion, 86 transport, 15 production synchronization), plus
+typecheck and production build. The two new operations regressions failed before
+the fix. Tests observe persisted progress from a second manager while collection
+is held, verify that catalog writes have not occurred, exercise activity during
+the second coverage walk, and prove retry reset and the UI save phase. Live
+collection was explicitly requested by the owner and uses the local private
+environment without printing credentials or listing payloads. It remains active;
+no live complete reconciliation is claimed by this evidence.

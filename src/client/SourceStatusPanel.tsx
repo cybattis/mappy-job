@@ -114,6 +114,12 @@ export const SourceStatusPanel: React.FC<{ mode?: "page" | "banner" | "hidden"; 
       {message}
     </p>
     {status?.lastError && failureMessage[status.lastError] && <p role="alert">{failureMessage[status.lastError]}</p>}
+    {status?.running && status.lastRun?.status === "running" && <p role="status">
+      {status.lastRun.progress?.phase === "committing" ? "Saving validated listings." : "Collecting and validating listings."}
+      {" "}Attempt {status.lastRun.attempts}: {status.lastRun.counts.fetched} fetched, {status.lastRun.counts.accepted} accepted, {status.lastRun.counts.quarantined} quarantined.
+      {status.lastRun.progress ? <> Last activity: {status.lastRun.progress.updatedAt}.</> : " Live progress is unavailable for this run."}
+      {" "}Counts restart on each attempt. Coverage validation can continue without increasing them. Listings are saved when the attempt finishes.
+    </p>}
     {status?.lastRun?.status === "incomplete" && status.lastRun.committed && <p role="status">
       Observed listings were saved with partial coverage. Missing listings were not withdrawn, and Source freshness was not renewed.
     </p>}

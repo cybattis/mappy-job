@@ -42,6 +42,63 @@ it("starts complete on clean state, persists status and operation-key replay wit
   expect(await operations.status()).toMatchObject({ health: "healthy", running: false, counts: { available: 1 }, lastRun: result, lastError: null });
   expect((await operations.status()).nextRunAt).toBe(new Date(clock.getTime() + 900_000).toISOString());
 });
+it("reports current observations before commit and activity during coverage validation", { timeout: 20_000 }, async () => {
+  const replay = createFranceTravailReplay(151);
+  let release!: () => void;
+  let ready!: () => void;
+  const held = new Promise<void>(resolve => { release = resolve; });
+  const entered = new Promise<void>(resolve => { ready = resolve; });
+  let roots = 0;
+  const fetch: typeof globalThis.fetch = async (input, init) => {
+    const url = new URL(String(input));
+    if (url.pathname.endsWith('/offres/search') && !url.searchParams.has('minCreationDate') && ++roots === 2) {
+      clock = new Date(clock.getTime() + 10_000);
+      // Completing the root request reports activity before the next search blocks.
+    } else if (roots === 2 && url.searchParams.has('minCreationDate')) {
+      ready(); await held;
+    }
+    return replay.fetch(input, init);
+  };
+  const head = async () => { clock = new Date(clock.getTime() + 100); return { status: 200 }; };
+  const operations = manager(replay, { fetch, destinationDependencies: { ...destinations, head } });
+  const pending = operations.runNow({ runId: 'live-progress' });
+  try {
+    await entered;
+    const report = (await operations.status()).lastRun!;
+    expect(report).toMatchObject({ status: 'running', committed: false, attempts: 1, ingestionRunId: null,
+      counts: { fetched: 151, accepted: 151, quarantined: 0, updated: 0, withdrawn: 0 },
+      progress: { phase: 'collecting', updatedAt: clock.toISOString() } });
+    expect(await database.selectFrom('job_listing').selectAll().execute()).toEqual([]);
+    expect(await manager(replay).status()).toMatchObject({ running: true, lastRun: report });
+    expect(JSON.stringify(report)).not.toMatch(/replay-secret|replay-client|replay-token/);
+  } finally { release(); await pending; }
+  expect(await operations.status()).toMatchObject({ running: false, lastRun: {
+    status: 'completed', committed: true, counts: { fetched: 151, updated: 151 },
+    progress: { phase: 'committing' },
+  } });
+});
+it("clears previous-attempt counts and receipt while a retry is collecting", async () => {
+  const replay = createFranceTravailReplay(151);
+  let release!: () => void;
+  let ready!: () => void;
+  const held = new Promise<void>(resolve => { release = resolve; });
+  const entered = new Promise<void>(resolve => { ready = resolve; });
+  let failed = false;
+  const fetch: typeof globalThis.fetch = async (input, init) => {
+    const url = new URL(String(input));
+    if (!failed && url.searchParams.get('range') === '150-150') { failed = true; throw new Error('PRIVATE_NETWORK_ERROR'); }
+    if (failed && url.pathname.endsWith('/access_token')) { ready(); await held; }
+    return replay.fetch(input, init);
+  };
+  const operations = manager(replay, { fetch, sleep: async () => undefined });
+  const pending = operations.runNow({ runId: 'retry-progress' });
+  try {
+    await entered;
+    expect((await operations.status()).lastRun).toMatchObject({ attempts: 2, retries: 1, status: 'running',
+      ingestionRunId: null, counts: { fetched: 0, accepted: 0, quarantined: 0, updated: 0, withdrawn: 0 },
+      progress: { phase: 'collecting' } });
+  } finally { release(); await pending; }
+});
 it("scheduled cadence resumes persisted due time and incremental does not refresh full reconciliation", async () => {
   const replay = createFranceTravailReplay(1); const operations = manager(replay);
   expect((await operations.tick())?.scope).toBe("complete");

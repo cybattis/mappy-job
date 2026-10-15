@@ -4,7 +4,7 @@ import { FranceTravailAdapter } from "./france-travail-adapter.js";
 import { createFranceTravailTransport } from "./france-travail-transport.js";
 import { readFranceTravailCredentials } from "./france-travail-credentials.js";
 import { evaluateSourcePermission } from "./permission.js";
-import { ingestSource, SourceIngestionError, type SourceIngestionResult } from "./ingest-source.js";
+import { ingestSource, SourceIngestionError, type SourceIngestionProgress, type SourceIngestionResult } from "./ingest-source.js";
 import { franceTravailPolicy } from "./france-travail-policy.js";
 import type { DestinationDependencies } from "./check-destination.js";
 import { createPinnedDestinationDependencies } from "./pinned-destination-transport.js";
@@ -25,6 +25,7 @@ export type FranceTravailSynchronizationOptions = {
   scope?: "complete" | "incremental";
   transportRetryLimit?: 0 | 2;
   onDiagnostic?: (diagnostic: Diagnostic) => void;
+  onProgress?: (progress: SourceIngestionProgress) => Promise<void>;
 };
 
 // Manual and replay use the same atomic module boundary. No Source mechanics escape the Adapter.
@@ -45,8 +46,15 @@ export async function synchronizeFranceTravail(options: FranceTravailSynchroniza
   // Fail before collection if a configured secret source is invalid; no value enters diagnostics.
   const credentials = readFranceTravailCredentials(options.env);
   if (!credentials.clientId || !credentials.clientSecret) throw new Error("FRANCE_TRAVAIL_CREDENTIALS_REQUIRED");
+  let progress: SourceIngestionProgress = { phase: "collecting",
+    counts: { fetched: 0, accepted: 0, quarantined: 0, updated: 0, withdrawn: 0 } };
+  const emitProgress = async (next = progress) => {
+    progress = { phase: next.phase, counts: { ...next.counts } };
+    await options.onProgress?.({ phase: progress.phase, counts: { ...progress.counts } });
+  };
   const transport = createFranceTravailTransport({ authorize, credentials: () => readFranceTravailCredentials(options.env),
-    fetch: options.fetch, retryLimit: options.transportRetryLimit, onDiagnostic: options.onDiagnostic });
+    fetch: options.fetch, retryLimit: options.transportRetryLimit, onDiagnostic: options.onDiagnostic,
+    onActivity: () => emitProgress() });
   const adapter = new FranceTravailAdapter(transport, {
     scope: options.scope ?? "complete",
     previousIds: async function* () {
@@ -75,6 +83,7 @@ export async function synchronizeFranceTravail(options: FranceTravailSynchroniza
   const state = previous ? undefined : await database.selectFrom("source_sync_state").selectAll()
     .where("source_key", "=", "france-travail").executeTakeFirst();
   return await ingestSource({ database, adapter, policy: franceTravailPolicy, allowPartialObservations: true,
+    onProgress: emitProgress,
     destinationDependencies: options.destinationDependencies ?? createPinnedDestinationDependencies({ signal }),
     baseRevision: previous?.base_revision ?? state?.revision ?? 0,
     request: { runId, mode: options.mode ?? "manual", checkpoint: previous ? previous.base_checkpoint : state?.checkpoint ?? null, signal } });

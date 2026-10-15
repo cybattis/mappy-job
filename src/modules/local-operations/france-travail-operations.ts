@@ -26,6 +26,7 @@ export type OperationReport = {
   status: "running" | "completed" | "incomplete" | "failed";
   failure?: AdapterFailureDetails;
   counts: SourceIngestionResult["counts"]; ingestionRunId: string | null;
+  progress?: { phase: "collecting" | "committing"; updatedAt: string };
 };
 export type FranceTravailStatus = {
   sourceKey: typeof SOURCE; health: "healthy" | "degraded" | "stale" | "unconfigured" | "denied";
@@ -52,6 +53,7 @@ const operationSchema = z.object({
   complete: z.boolean(), committed: z.boolean(), status: z.enum(["running", "completed", "incomplete", "failed"]),
   counts: z.object({ fetched: boundedCount, accepted: boundedCount, quarantined: boundedCount, updated: boundedCount, withdrawn: boundedCount }).strict(),
   ingestionRunId: z.uuid().nullable(),
+  progress: z.object({ phase: z.enum(["collecting", "committing"]), updatedAt: timestamp }).strict().optional(),
   failure: adapterFailureSchema.optional(),
 }).strict();
 const failureCodes: Record<AdapterFailureDetails["reason"], string> = {
@@ -225,6 +227,9 @@ export function createFranceTravailOperations(options: Options) {
       for (let attempt = 1; attempt <= 4; attempt++) {
         report.attempts = attempt; report.retries = attempt - 1;
         delete report.failure;
+        report.counts = emptyCounts(); report.ingestionRunId = null;
+        report.progress = { phase: "collecting", updatedAt: now().toISOString() };
+        let lastProgressWrite = now().getTime();
         let attemptHint: number | null = null;
         let unsupportedHint = false;
         await persist(reserved, report, lastError, null);
@@ -232,6 +237,19 @@ export function createFranceTravailOperations(options: Options) {
           abort.throwIfAborted();
           const result = await synchronizeFranceTravail({ ...options, database: reserved, runId: `${runId}:attempt:${attempt}`,
             mode: report.mode, scope: report.scope, signal: abort, transportRetryLimit: 2,
+            onProgress: async (progress) => {
+              const phaseChanged = progress.phase !== report.progress?.phase;
+              report.counts = { ...progress.counts };
+              report.progress = { phase: progress.phase, updatedAt: now().toISOString() };
+              // Persist completed work, not a timer heartbeat. Coverage requests
+              // also report activity when no new observations are emitted.
+              if (phaseChanged || now().getTime() - lastProgressWrite >= 5_000) {
+                // The nested synchronization owns the reserved connection;
+                // report through the pool so this callback cannot wait on itself.
+                await persist(database, report, lastError, null);
+                lastProgressWrite = now().getTime();
+              }
+            },
             onDiagnostic: (diagnostic: Diagnostic) => {
               // The transport is honoring this request's hint; it must not
               // delay an unrelated whole-run retry after a later failure.

@@ -103,6 +103,24 @@ describe("persistent France Travail status", () => {
     expect(container.textContent).toContain("0 available · 149 stale");
   });
 
+  it("shows live attempt counts and activity, then distinguishes saving from collection", async () => {
+    const lastRun = { status: "running", attempts: 3,
+      counts: { fetched: 151, accepted: 150, quarantined: 1, updated: 0, withdrawn: 0 },
+      progress: { phase: "collecting", updatedAt: "2026-10-15T17:00:00.000Z" } };
+    fetchMock.mockResolvedValue(Response.json({ ...healthy, running: true, lastRun }));
+    await act(async () => root.render(<SourceStatusPanel />));
+    expect(container.textContent).toContain("Collecting and validating listings.");
+    expect(container.textContent).toContain("Attempt 3: 151 fetched, 150 accepted, 1 quarantined.");
+    expect(container.textContent).toContain("Last activity: 2026-10-15T17:00:00.000Z");
+    expect(container.textContent).toContain("Coverage validation can continue without increasing them");
+    expect(container.querySelector("button")?.disabled).toBe(true);
+    fetchMock.mockResolvedValue(Response.json({ ...healthy, running: true,
+      lastRun: { ...lastRun, progress: { ...lastRun.progress, phase: "committing" } } }));
+    await act(async () => { await vi.advanceTimersByTimeAsync(30_000); });
+    expect(container.textContent).toContain("Saving validated listings.");
+    expect(container.textContent).not.toContain("Collecting and validating listings.");
+  });
+
   it.each(["unconfigured", "denied"])("disables Run now when %s", async (health) => {
     current = { ...healthy, health };
     await act(async () => root.render(<SourceStatusPanel />));

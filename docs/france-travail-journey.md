@@ -72,6 +72,16 @@ and are excluded from available search results. The Source page explains that
 observed listings were saved with partial coverage. Other Sources retain their
 existing incomplete-run persistence policy.
 
+During a running attempt, the Source page shows fetched, accepted and quarantined
+counts, the collection or save phase, and `progress.updatedAt`. Progress is
+persisted at most once every five seconds during collection, and immediately on
+entry to the save phase; the page polls every 30 seconds. Successful coverage
+requests update activity even when they produce no new observations. Counts
+restart at zero on each retry, and no previous attempt's receipt is presented as
+the current receipt. Counts do not indicate committed catalog changes: writes
+remain atomic at the end. Older reports without progress remain readable. An
+unchanged fetched count alone does not prove that collection has stopped.
+
 A complete committed receipt retains the sanitized collection manifest, approved policy
 fingerprint, traversal count, verified partition count, record count, and a
 deterministic digest of the complete identity/content evidence.

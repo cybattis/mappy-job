@@ -31,6 +31,8 @@ Short HTTP rate limits retry the affected request, preserving prepared work;
 exhausted HTTP retries defer or fail without replaying the whole collection.
 Malformed France Travail records are quarantined without discarding valid
 observations; rejected payloads are not stored or published.
+Running synchronization reports current-attempt counts, collection/save phase
+and the last observed activity time; retries reset counts and receipt identity.
 
 The latest `pnpm test:owner-journey` passes typecheck, build, 831 tests across 53
 files, three Chromium journeys, disposable startup/restart and credential

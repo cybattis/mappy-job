@@ -21,6 +21,7 @@ export type FranceTravailTransportOptions = {
   timeoutMs?: number;
   retryLimit?: 0 | 2;
   onDiagnostic?: (diagnostic: Diagnostic) => void;
+  onActivity?: () => Promise<void>;
 };
 
 type FailureCode = "authorization" | "credentials" | "range" | "timeout" | "cancelled" |
@@ -213,7 +214,10 @@ export function createFranceTravailTransport(options: FranceTravailTransportOpti
           if (response.status === 401) { cancelBody(response); return { status: 401, contentRange: null }; }
           return decode(response, requestSignal, limit);
         }, signal);
-        if (page.status !== 401) return page;
+        if (page.status !== 401) {
+          await options.onActivity?.();
+          return page;
+        }
         token = null;
         if (refresh === 1) throw failure("authentication", 401);
         await authenticate(signal);
