@@ -26,27 +26,34 @@ window use validated 150-row pages rather than discarding overloaded single-seco
 buckets. Each partition must conserve its
 parent's unique identities and record hashes. Adjacent-second buckets remain
 intact during categorical partitioning so fractional timestamps are not lost.
-Two full traversals must return exactly the same identity and content hashes.
-Before each traversal, the unfiltered search and the full creation-date range
-must report exactly the same count. When those separate requests disagree, the
-collector retries at most two fresh query pairs before failing with
-`date-filter-count`. Only the matched pair's count and record samples enter the
-coverage proof; discarded pairs emit no observations. This allows a transient
-provider update between requests to settle without treating a persistent
-date-filter exclusion as complete coverage.
-If a search response contains fewer rows than its `Content-Range` advertises,
-the collector discards it and requests the identical query again, up to three
-attempts in total. Pagination advances only after a fully validated response;
-short rows are never used as samples or staged observations. Persistent
-shortages fail with `page-length` and the latest expected/observed counts.
-Excess rows, malformed ranges, duplicate identities, and other validation
-failures remain immediate failures. Replacement responses still undergo the
-existing partition and matching-traversal proofs.
-The committed receipt retains the sanitized collection manifest, approved policy
+Complete reconciliation requires two full traversals with exactly the same
+identities and content hashes. Root counts must match between unfiltered search
+and the full creation-date range. Separate requests that disagree are retried
+using at most three fresh pairs. Short responses and responses containing one
+extra row are likewise retried with the identical query up to three times.
+
+At the owner's request, a remaining one-record count difference permits a
+partial import of validated observed listings. This applies to page lengths,
+root totals, paginated totals, partition counts and traversal counts. Pagination
+advances by the advertised range, keeping valid extra rows and deduplicating
+identical overlaps. Larger count gaps, malformed ranges, invalid identities,
+duplicate identities within a page, and conflicting content still fail. Present
+parent samples retain their content validation even during partial collection.
+
+Partial imports commit atomically with `complete=false`, no coverage proof and
+no proposed checkpoint. Missing listings remain unchanged; previous-ID deletion
+checks are skipped. The database revision advances to fence concurrent writers,
+but checkpoint, last complete reconciliation and freshness deadline do not.
+Without a recent complete reconciliation, newly recorded listings remain stale
+and are excluded from available search results. The Source page explains that
+observed listings were saved with partial coverage. Other Sources retain their
+existing incomplete-run persistence policy.
+
+A complete committed receipt retains the sanitized collection manifest, approved policy
 fingerprint, traversal count, verified partition count, record count, and a
 deterministic digest of the complete identity/content evidence.
 This proves stable observed nationwide coverage; the API supplies no documented
-atomic snapshot token. Changing or unsplittable views fail without publication.
+atomic snapshot token. Conflicting or unsplittable views fail without publication.
 Absence from search never proves withdrawal. Previously committed IDs missing
 from search require the documented detail endpoint's 204 response; an available
 detail is retained, and an unknown detail result fails the run.
@@ -61,7 +68,8 @@ of constant total process memory or a measured production synchronization time.
 The final atomic transaction includes all approved records, destination checks,
 Source evidence, and the captured UTC checkpoint. Cancellation, incomplete
 evidence, content drift, unknown identity, approval changes, and SQL failures
-cannot advance that checkpoint or partially replace the catalog.
+cannot advance that checkpoint. Only authorized partial imports with valid
+terminal evidence can update observed listings; failed runs preserve the catalog.
 
 Failed run receipts contain fixed codes and counts. The application removes
 failed diagnostics older than 24 hours at startup and once per minute, and manual

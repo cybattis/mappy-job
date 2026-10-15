@@ -49,3 +49,19 @@ staging. Persistent shortages still roll back and retain the checkpoint.
 Verification: 59 collector tests and 13 production synchronization tests against
 isolated PostGIS pass, including recovery from 149/150 responses and rollback
 after 150 staged records; typecheck passes. This does not confirm a live run.
+
+The owner subsequently authorized recording observed listings despite a missing
+or extra record. One-record count discrepancies now produce a committed partial
+import instead of discarding validated observations. Larger gaps and conflicting
+content still fail. Partial writes are atomic and revision-fenced, preserve
+missing listings and checkpoint/freshness, and skip deletion checks. Initial
+partial imports remain stale; the Source page explains saved partial evidence.
+The existing complete-run and other Source persistence policies remain intact.
+Live recovery and owner real-data acceptance remain unconfirmed.
+
+Partial-import verification: 230 tests across seven files pass, covering
+collector/index count and content guards, opt-in core persistence and revision
+fencing, production synchronization, operations/status UI, and the existing
+3,201-record HTTP/catalog/replay/rollback journey. Typecheck and production build
+pass. Independent review verified that larger omissions and shared-record
+content changes cannot hide behind the one-record exception.

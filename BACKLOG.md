@@ -23,6 +23,9 @@ authored Source responses; no live nationwide synchronization is claimed.
 France Travail status and controls now have a dedicated page. Synchronization
 accepts valid terminal HTTP 206 pages and headerless empty HTTP 204 responses;
 specific safe failure reasons replace generic errors when evidence is available.
+Owner-authorized one-record count discrepancies now save validated observations
+as partial imports, without withdrawals or checkpoint/freshness advancement.
+Initial partial imports remain stale until complete reconciliation succeeds.
 
 The latest `pnpm test:owner-journey` passes typecheck, build, 831 tests across 53
 files, three Chromium journeys, disposable startup/restart and credential

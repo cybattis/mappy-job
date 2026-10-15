@@ -76,16 +76,28 @@ export class FranceTravailIndex {
   prove(walk: number,node: number,total: number,samples: ReadonlyMap<string,{hash:string}>): void {
     const observed = Number(this.statement('SELECT count(*) AS count FROM members WHERE node=?').get(node)!.count);
     if (observed !== total) fail("partition-count", total, observed);
+    this.validateSamples(walk, node, samples);
+  }
+  validateSamples(walk: number, node: number, samples: ReadonlyMap<string,{hash:string}>, allowMissing = false): void {
     for (const [id,{hash}] of samples) {
       const value = this.statement('SELECT hash FROM records JOIN members USING(id) WHERE walk=? AND node=? AND id=?').get(walk,node,id);
-      if (!value) return fail("partition-sample");
+      if (!value) {
+        if (allowMissing) continue;
+        return fail("partition-sample");
+      }
       if (value.hash !== hash) fail("record-changed");
     }
   }
   matchingWalks(): NonNullable<CollectionManifest["coverage"]> {
     const difference = this.statement(`SELECT 1 FROM records a LEFT JOIN records b ON b.walk=2 AND b.id=a.id AND b.hash=a.hash WHERE a.walk=1 AND b.id IS NULL
       UNION ALL SELECT 1 FROM records b LEFT JOIN records a ON a.walk=1 AND a.id=b.id AND a.hash=b.hash WHERE b.walk=2 AND a.id IS NULL LIMIT 1`).get();
-    if (difference) fail("traversals-differ", this.counts.get(1) ?? 0, this.counts.get(2) ?? 0);
+    if (difference) {
+      const expected = this.counts.get(1) ?? 0, observed = this.counts.get(2) ?? 0;
+      // A count discrepancy must not hide changed content for a shared identity.
+      if (expected !== observed && this.statement(`SELECT 1 FROM records a JOIN records b ON b.walk=2 AND b.id=a.id
+        WHERE a.walk=1 AND a.hash<>b.hash LIMIT 1`).get()) fail("record-changed");
+      fail("traversals-differ", expected, observed);
+    }
     const hash = createHash("sha256");
     let records = 0;
     for (const row of this.statement('SELECT id,hash FROM records WHERE walk=2 ORDER BY id').iterate()) {

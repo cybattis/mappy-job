@@ -184,10 +184,12 @@ it("recovers 149-row responses advertised as 150 before committing matched recor
   expect(await database.selectFrom("ingestion_run").selectAll().where("status", "=", "failed").execute()).toEqual([]);
 });
 
-it("rolls back staged rows and retains the checkpoint after three persistent short pages", async () => {
+it("commits observed rows after persistent short pages without withdrawing missing listings or advancing checkpoint", async () => {
   const replay = createFranceTravailReplay(300);
-  await run(replay, "before-short-failure");
+  await run(replay, "before-short-partial");
   const before = await snapshot();
+  // Every actually observed row changes; the missing last listing must stay unchanged.
+  for (const row of replay.records) row.intitule = "Observed update";
   let attempts = 0;
   const fetch: typeof globalThis.fetch = async (input, init) => {
     const response = await replay.fetch(input, init);
@@ -200,13 +202,21 @@ it("rolls back staged rows and retains the checkpoint after three persistent sho
     }
     return response;
   };
-  await expect(run(replay, "short-persistent", replay.env, fetch)).rejects.toThrow("Source ingestion failed");
+  const report = await run(replay, "short-persistent", replay.env, fetch);
+  expect(report).toMatchObject({ status: "incomplete", complete: false, checkpoint: before.state[0]?.checkpoint,
+    revision: (before.state[0]?.revision ?? 0) + 1,
+    counts: { fetched: 299, accepted: 299, updated: 299, withdrawn: 0 } });
   expect(attempts).toBe(3);
-  expect(await snapshot()).toEqual(before);
-  const failed = await database.selectFrom("ingestion_run").selectAll().where("run_key", "=", "short-persistent").executeTakeFirstOrThrow();
-  expect(failed.manifest).toEqual({ code: "ingestion-failed", failure: {
-    reason: "coverage-incomplete", coverage: { check: "page-length", expected: 150, observed: 149 },
-  } });
+  const after = await snapshot();
+  expect(after.state[0]).toEqual({ ...before.state[0], revision: (before.state[0]?.revision ?? 0) + 1 });
+  expect(after.listings).toHaveLength(300);
+  const missingId = replay.records[299]?.id;
+  expect(after.listings.find(row => row.source_listing_id === missingId)).toEqual(before.listings.find(row => row.source_listing_id === missingId));
+  const receipt = await database.selectFrom("ingestion_run").selectAll().where("run_key", "=", "short-persistent").executeTakeFirstOrThrow();
+  expect(receipt.status).toBe("incomplete");
+  expect(receipt.proposed_checkpoint).toBeNull();
+  expect(receipt.manifest).toMatchObject({ code: "incomplete-evidence", sourceReport: {
+    counts: { fetched: 299, updated: 299, withdrawn: 0 }, checkpoint: before.state[0]?.checkpoint } });
 });
 
 it("uses mounted credential files through production OAuth without exposing paths or values", async () => {

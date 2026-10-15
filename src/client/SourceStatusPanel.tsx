@@ -114,6 +114,9 @@ export const SourceStatusPanel: React.FC<{ mode?: "page" | "banner" | "hidden"; 
       {message}
     </p>
     {status?.lastError && failureMessage[status.lastError] && <p role="alert">{failureMessage[status.lastError]}</p>}
+    {status?.lastRun?.status === "incomplete" && status.lastRun.committed && <p role="status">
+      Observed listings were saved with partial coverage. Missing listings were not withdrawn, and Source freshness was not renewed.
+    </p>}
     {status?.lastRun?.failure?.coverage && <p role="alert">Coverage check: {coverageMessage[status.lastRun.failure.coverage.check]}</p>}
     {retryUnsupported ? <p role="alert">France Travail requested a retry delay that cannot be scheduled safely. Synchronization is paused.</p> :
       rateLimited && <p role="alert">France Travail limits requests until {status?.nextRunAt}. Run now becomes available after that time.</p>}

@@ -54,6 +54,7 @@ export type SourceIngestionResult = z.infer<typeof reportSchema> & {
 export type SourceIngestionOptions = {
   database: Kysely<DatabaseSchema>; adapter: SourceAdapter; request: CollectionRequest;
   policy: PreparationPolicy; baseRevision: number; destinationDependencies?: DestinationDependencies;
+  allowPartialObservations?: boolean;
 };
 export class SourceIngestionError extends Error {
   readonly failure?: AdapterFailureDetails;
@@ -200,6 +201,12 @@ export async function ingestSource(options: SourceIngestionOptions): Promise<Sou
     const assessment = assessCollectionEvidence(manifest, evidence, { mode: request.mode });
     const counts = { fetched, accepted, quarantined, updated: 0, withdrawn: 0 };
     const complete = assessment.complete && counts.quarantined === 0 && !diagnosticCounts.has("retrieval-failed");
+    // Partial evidence may refresh observed listings, never reconciliation or freshness.
+    const writable = complete || (options.allowPartialObservations === true && !manifest.complete &&
+      counts.quarantined === 0 && !diagnosticCounts.has("retrieval-failed"));
+    const writeAssessment = complete ? assessment : { ...assessment, complete: false,
+      checkpointEligible: false, explicitDeletionEligible: false, absenceWithdrawalEligible: false };
+    const completeReconciliation = complete && manifest.scope === "complete";
     if (complete && currentCheckpoint !== null && manifest.proposedCheckpoint !== null &&
       checkpointOrder(manifest.proposedCheckpoint) < checkpointOrder(currentCheckpoint)) {
       throw new SourceIngestionError("Backward source checkpoint");
@@ -219,7 +226,7 @@ export async function ingestSource(options: SourceIngestionOptions): Promise<Sou
       if (concurrent) throw new SourceIngestionError("Source run committed concurrently");
       assertActive(request);
       if (request.mode === "dry-run") {
-        if (complete) {
+        if (writable) {
           for await (const row of observations.rows()) {
             if (row.kind !== "listing") continue;
             const existing = await tx.selectFrom("job_listing").select(["content_hash", "lifecycle", "suppression_reason"])
@@ -228,8 +235,8 @@ export async function ingestSource(options: SourceIngestionOptions): Promise<Sou
             if (!existing || existing.content_hash !== row.contentHash || existing.lifecycle !== publication.lifecycle ||
               existing.suppression_reason !== publication.suppressionReason) counts.updated++;
           }
-          const proposed = assessCollectionEvidence(manifest, evidence, { mode: "manual" });
-          const deleted = proposed.deletedSourceListingIds;
+          const proposed = complete ? assessCollectionEvidence(manifest, evidence, { mode: "manual" }) : writeAssessment;
+          const deleted = proposed.explicitDeletionEligible ? proposed.deletedSourceListingIds : [];
           const seen = proposed.seenSourceListingIds;
           const count = await tx.selectFrom("job_listing").select((eb) => eb.fn.countAll<string>().as("count"))
             .where("source_key", "=", sourceKey).where("lifecycle", "!=", "withdrawn").where((eb) => eb.or([
@@ -242,7 +249,7 @@ export async function ingestSource(options: SourceIngestionOptions): Promise<Sou
         return { runId: null, status: "dry-run", complete, replayed: false, checkpoint: currentCheckpoint, revision: currentRevision, counts };
       }
       const nextCheckpoint = complete ? manifest.proposedCheckpoint ?? currentCheckpoint : currentCheckpoint;
-      const nextRevision = currentRevision + (complete ? 1 : 0);
+      const nextRevision = currentRevision + (writable ? 1 : 0);
       if (!Number.isSafeInteger(nextRevision) || nextRevision > 2_147_483_647) throw new SourceIngestionError("Source revision limit exceeded");
       const receipt = () => JSON.stringify({ code: complete ? "complete" : counts.quarantined > 0 ? "rejected-evidence" : "incomplete-evidence",
         ...(complete ? { collection: manifest } : {}), approval: { status: "approved", fingerprint },
@@ -255,15 +262,15 @@ export async function ingestSource(options: SourceIngestionOptions): Promise<Sou
         manifest: receipt(), diagnostics: JSON.stringify([...diagnosticCounts].map(([code, count]) => ({ code, count }))),
         fetched_count: counts.fetched, accepted_count: counts.accepted, quarantined_count: counts.quarantined,
         started_at: started, completed_at: new Date() }).returning("id").executeTakeFirstOrThrow();
-      if (complete) {
-        Object.assign(counts, await writeCanonicalObservations(tx, { sourceKey, observations: observations.rows(), assessment,
-          runId: run.id, started, completeReconciliation: manifest.scope === "complete", assertActive: () => assertActive(request) }));
+      if (writable) {
+        Object.assign(counts, await writeCanonicalObservations(tx, { sourceKey, observations: observations.rows(), assessment: writeAssessment,
+          runId: run.id, started, completeReconciliation, assertActive: () => assertActive(request) }));
         const advanced = await tx.insertInto("source_sync_state").values({ source_key: sourceKey, checkpoint: nextCheckpoint, revision: nextRevision,
-          last_complete_at: manifest.scope === "complete" ? started : currentState?.last_complete_at ?? null,
-          source_view_updated_at: manifest.scope === "complete" ? manifest.sourceUpdatedAt : currentState?.source_view_updated_at ?? null,
+          last_complete_at: completeReconciliation ? started : currentState?.last_complete_at ?? null,
+          source_view_updated_at: completeReconciliation ? manifest.sourceUpdatedAt : currentState?.source_view_updated_at ?? null,
         }).onConflict((conflict) => conflict.column("source_key").doUpdateSet({ checkpoint: nextCheckpoint, revision: nextRevision,
-          last_complete_at: manifest.scope === "complete" ? started : currentState?.last_complete_at ?? null,
-          source_view_updated_at: manifest.scope === "complete" ? manifest.sourceUpdatedAt : currentState?.source_view_updated_at ?? null,
+          last_complete_at: completeReconciliation ? started : currentState?.last_complete_at ?? null,
+          source_view_updated_at: completeReconciliation ? manifest.sourceUpdatedAt : currentState?.source_view_updated_at ?? null,
         }).where("source_sync_state.revision", "=", baseRevision)
           .where("source_sync_state.checkpoint", request.checkpoint === null ? "is" : "=", request.checkpoint))
           .returning("source_key").executeTakeFirst();

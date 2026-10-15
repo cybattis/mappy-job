@@ -48,8 +48,8 @@ const adapter = (collection: readonly CollectionEvent[], sourceKey = "france-tra
 });
 const ingest = (source: SourceAdapter, options: {
   runId?: string; checkpoint?: string | null; baseRevision?: number;
-  mode?: CollectionRequest["mode"]; signal?: AbortSignal;
-} = {}) => ingestSource({ database, adapter: source, policy,
+  mode?: CollectionRequest["mode"]; signal?: AbortSignal; allowPartialObservations?: boolean;
+} = {}) => ingestSource({ database, adapter: source, policy, allowPartialObservations: options.allowPartialObservations,
   request: { runId: options.runId ?? "run-one", mode: options.mode ?? "manual",
     checkpoint: options.checkpoint ?? null, signal: options.signal }, baseRevision: options.baseRevision ?? 0,
 });
@@ -186,6 +186,71 @@ it.each(["incomplete", "unidentified", "identified", "failed-retrieval"] as cons
     expect(await ingest(replay, { runId: evidence, checkpoint: one, baseRevision: 1 })).toEqual({ ...partial, replayed: true });
     expect(replay.collect).not.toHaveBeenCalled();
   });
+
+it("commits opted-in partial observations without deletion, checkpoint or freshness advancement and fences stale writers", async () => {
+  await ingest(adapter(events([listing("one"), listing("two")])));
+  const before = await canonical();
+  const collection = events([listing("one", { title: "Observed change" }), listing("three"),
+    { kind: "deleted", sourceListingId: "two" }], { complete: false, completedPartitions: [], proposedCheckpoint: null });
+  expect(await ingest(adapter(collection), { runId: "partial-preview", checkpoint: one, baseRevision: 1,
+    mode: "dry-run", allowPartialObservations: true })).toMatchObject({
+    complete: false, revision: 1, checkpoint: one, counts: { updated: 2, withdrawn: 0 } });
+  expect(await canonical()).toEqual(before);
+  const partial = await ingest(adapter(collection), { runId: "partial", checkpoint: one, baseRevision: 1, allowPartialObservations: true });
+  expect(partial).toMatchObject({ status: "incomplete", complete: false, checkpoint: one, revision: 2,
+    counts: { fetched: 3, accepted: 2, updated: 2, withdrawn: 0 } });
+  const after = await canonical();
+  expect(after.state[0]).toEqual({ ...before.state[0], revision: 2 });
+  expect(after.listings.find(row => row.source_listing_id === "two")).toEqual(before.listings.find(row => row.source_listing_id === "two"));
+  expect(after.listings.find(row => row.source_listing_id === "one")?.original_values).toMatchObject({ title: "Observed change" });
+  expect(after.listings).toHaveLength(3);
+  await expect(ingest(adapter(events([])), { runId: "stale-partial-base", checkpoint: one, baseRevision: 1 })).rejects.toThrow("Stale source checkpoint or revision");
+  const replay = adapter([]);
+  expect(await ingest(replay, { runId: "partial", checkpoint: one, baseRevision: 1, allowPartialObservations: true })).toEqual({ ...partial, replayed: true });
+  expect(replay.collect).not.toHaveBeenCalled();
+  expect(await canonical()).toEqual(after);
+});
+
+it("creates initial partial state without claiming reconciliation, and partial dry-run does not mutate", async () => {
+  const source = adapter(events([listing("one")], { complete: false, completedPartitions: [], proposedCheckpoint: null }));
+  const before = await canonical();
+  expect(await ingest(source, { mode: "dry-run", allowPartialObservations: true })).toMatchObject({
+    complete: false, revision: 0, checkpoint: null, counts: { updated: 1, withdrawn: 0 } });
+  expect(await canonical()).toEqual(before);
+  expect(await ingestSource({ database, adapter: source, policy, allowPartialObservations: true, baseRevision: 0,
+    request: { runId: "run-one", mode: "manual", checkpoint: null },
+    destinationDependencies: { resolve: async () => ["8.8.8.8"], head: async () => ({ status: 200 }) },
+  })).toMatchObject({
+    complete: false, revision: 1, checkpoint: null, counts: { updated: 1, withdrawn: 0 } });
+  const after = await canonical();
+  expect(after.state[0]).toMatchObject({ revision: 1, checkpoint: null, last_complete_at: null, source_view_updated_at: null });
+  expect(after.listings[0]?.lifecycle).toBe("stale");
+});
+
+it.each(["throw", "missing", "invalid"] as const)("never salvages opted-in partial observations after %s terminal evidence", async (failure) => {
+  const source: SourceAdapter = { sourceKey: "france-travail", collect: async function* () {
+    yield { kind: "observation", observation: listing("one") };
+    if (failure === "throw") throw new Error("Provider failed");
+    if (failure === "invalid") yield { kind: "manifest", manifest: {
+      scope: "complete", complete: false, expectedPartitions: ["synthetic"], completedPartitions: [],
+      observedCount: 2, sourceUpdatedAt: null, proposedCheckpoint: null,
+    } };
+  } };
+  const before = await canonical();
+  await expect(ingest(source, { allowPartialObservations: true })).rejects.toThrow();
+  expect(await canonical()).toEqual(before);
+});
+
+it.each(["quarantine", "retrieval-failed"] as const)("does not commit opted-in partial observations with %s", async (failure) => {
+  const collection = events([listing("one"), ...(failure === "quarantine" ?
+    [{ kind: "rejected" as const, sourceListingId: "bad", code: "invalid-record" as const }] : [])],
+    { complete: false, completedPartitions: [], proposedCheckpoint: null });
+  if (failure === "retrieval-failed") collection.unshift({ kind: "diagnostic", diagnostic: { code: "retrieval-failed", attempt: 1 } });
+  const before = await canonical();
+  expect(await ingest(adapter(collection), { allowPartialObservations: true })).toMatchObject({
+    complete: false, revision: 0, checkpoint: null, counts: { updated: 0, withdrawn: 0 } });
+  expect(await canonical()).toEqual(before);
+});
 
 it.each([
   { base: two, proposed: one },

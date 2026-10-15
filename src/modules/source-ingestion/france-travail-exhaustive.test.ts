@@ -83,15 +83,13 @@ describe("exhaustive France Travail traversal", () => {
     expect(searches.some(parameters => parameters.range)).toBe(true);
     expect(searches.every(parameters => !parameters.origineOffre)).toBe(true);
   });
-  it.each(["count", "duplicate", "range", "status"])("rejects cross-page %s corruption", async corruption => {
+  it.each(["range", "status"])("rejects cross-page %s corruption", async corruption => {
     const input = Array.from({length:151},(_,index) => row(`P${index}`));
     const {collect,transport} = fixture(input);
     const search = transport.search!;
     transport.search = async (parameters,signal) => {
       const page = await search(parameters,signal);
       if (!parameters.range) return page;
-      if (corruption === "count") page.contentRange = "offres 150-150/152";
-      if (corruption === "duplicate") page.body = {resultats:[input[0]]};
       if (corruption === "range") page.contentRange = "offres 0-0/151";
       if (corruption === "status") page.status = 500;
       return page;
@@ -140,8 +138,8 @@ describe("exhaustive France Travail traversal", () => {
   it.each([404, 500])("never treats detail %s as deletion", async status => {
     await expect(fixture([], ["OLD"], { status, contentRange: null }).collect()).rejects.toThrow();
   });
-  it("requires date-bounded root count to match unfiltered root", async () => {
-    const { collect, transport } = fixture([row("A")]);
+  it("rejects date-bound root count gaps larger than one", async () => {
+    const { collect, transport } = fixture([row("A"), row("B")]);
     const search = transport.search!;
     transport.search = async (parameters, signal) => parameters.minCreationDate ? makePage([]) : search(parameters, signal);
     await expect(collect()).rejects.toThrow();
@@ -184,12 +182,12 @@ describe("exhaustive France Travail traversal", () => {
     let calls = 0;
     transport.search = async parameters => {
       calls++;
-      const count = parameters.minCreationDate ? 0 : 4 - Math.ceil(calls / 2);
+      const count = parameters.minCreationDate ? 0 : 5 - Math.ceil(calls / 2);
       return makePage(Array.from({ length: count }, (_, index) => row(`ID${index}`)));
     };
     const iterator = adapter.collect({ runId: "mismatch", mode: "dry-run", checkpoint: null })[Symbol.asyncIterator]();
     await expect(iterator.next()).rejects.toMatchObject({
-      coverage: { check: "date-filter-count", expected: 1, observed: 0 },
+      coverage: { check: "date-filter-count", expected: 2, observed: 0 },
     });
     expect(calls).toBe(6);
     expect(details).toEqual([]);
@@ -211,8 +209,8 @@ describe("exhaustive France Travail traversal", () => {
     await expect(iterator.next()).rejects.toThrow();
     expect(calls).toBe(2);
   });
-  it("rejects count drift during final root recheck", async () => {
-    const { collect, transport } = fixture([row("A")]);
+  it("rejects count drift larger than one during final root recheck", async () => {
+    const { collect, transport } = fixture([row("A"), row("B")]);
     let roots = 0;
     const search = transport.search!;
     transport.search = async (parameters, signal) => !parameters.minCreationDate && ++roots > 1 ? makePage([]) : search(parameters, signal);
@@ -388,14 +386,14 @@ describe("short-page recovery", () => {
     await expect(iterator.next()).rejects.toThrow("TEST_CANCELLED");
     expect(calls).toBe(1);
   });
-  it("rejects excess rows immediately without retrying", async () => {
+  it("rejects more than one excess row immediately without retrying", async () => {
     const { collect, transport } = fixture([]);
     let calls = 0;
     transport.search = async () => {
       calls++;
-      return { status: 206, contentRange: "offres 0-149/301", body: { resultats: Array.from({ length: 151 }, (_, index) => row(`ID${index}`)) } };
+      return { status: 206, contentRange: "offres 0-149/301", body: { resultats: Array.from({ length: 152 }, (_, index) => row(`ID${index}`)) } };
     };
-    await expect(collect()).rejects.toMatchObject({ coverage: { check: "page-length", expected: 150, observed: 151 } });
+    await expect(collect()).rejects.toMatchObject({ coverage: { check: "page-length", expected: 150, observed: 152 } });
     expect(calls).toBe(1);
   });
   it("rejects total drift in a full replacement page", async () => {
@@ -408,12 +406,108 @@ describe("short-page recovery", () => {
       if (parameters.range === "150-299") {
         retries++;
         if (retries === 1) page.body = { resultats: input.slice(150, 299) };
-        else page.contentRange = "offres 150-299/302";
+        else page.contentRange = "offres 150-299/303";
       }
       return page;
     };
-    await expect(collect()).rejects.toMatchObject({ coverage: { check: "page-total-changed", expected: 301, observed: 302 } });
+    await expect(collect()).rejects.toMatchObject({ coverage: { check: "page-total-changed", expected: 301, observed: 303 } });
     expect(retries).toBe(2);
+  });
+});
+
+describe("observations with one-record count differences", () => {
+  it.each([
+    ["bounded root", -1], ["bounded root", 1], ["later page", -1], ["later page", 1],
+  ] as const)("retains valid rows from %s with difference %s as partial", async (target, difference) => {
+    const input = Array.from({ length: 301 }, (_, index) => row(`ID${index}`, index));
+    const { collect, transport, searches, details } = fixture(input, ["PREVIOUS"]);
+    const search = transport.search!;
+    let anomalousCalls = 0;
+    transport.search = async (parameters, signal) => {
+      const page = await search(parameters, signal);
+      if (target === "bounded root" ? !!parameters.minCreationDate && !parameters.range : parameters.range === "150-299") {
+        anomalousCalls++;
+        const first = target === "later page" ? 150 : 0;
+        page.body = { resultats: input.slice(first, first + 150 + difference) };
+      }
+      return page;
+    };
+    const events = await collect();
+    const observed = events.flatMap(event => event.kind === "observation" && event.observation.kind === "listing" ? [event.observation.sourceListingId] : []);
+    const missing = target === "later page" ? "ID299" : "ID149";
+    expect(observed.sort()).toEqual(input.filter(record => difference > 0 || record.id !== missing).map(record => record.id).sort());
+    expect(new Set(observed).size).toBe(observed.length);
+    const terminal = events.at(-1);
+    expect(terminal).toMatchObject({ kind: "manifest", manifest: { complete: false, proposedCheckpoint: null, completedPartitions: [], observedCount: difference < 0 ? 300 : 301 } });
+    if (terminal?.kind !== "manifest") throw new Error("EXPECTED_MANIFEST");
+    expect(terminal.manifest.coverage).toBeUndefined();
+    expect(terminal.manifest.reconciliation).toBeUndefined();
+    expect(anomalousCalls).toBe(3);
+    expect(searches.filter(parameters => !parameters.minCreationDate)).toHaveLength(1);
+    expect(searches.some(parameters => parameters.range === "300-300")).toBe(true);
+    expect(details).toEqual([]);
+  });
+  it.each([1, -1])("retains observed listings when persistent root counts differ by %s", async difference => {
+    const input = [row("A"), row("B")];
+    const { collect, transport, details } = fixture(input, ["PREVIOUS"]);
+    const search = transport.search!;
+    transport.search = async (parameters, signal) => !parameters.minCreationDate
+      ? makePage(difference > 0 ? [...input, row("UNBOUNDED")] : input.slice(0, 1)) : search(parameters, signal);
+    const events = await collect();
+    expect(events.filter(event => event.kind === "observation")).toHaveLength(2);
+    expect(events.at(-1)).toMatchObject({ kind: "manifest", manifest: { complete: false, proposedCheckpoint: null } });
+    expect(details).toEqual([]);
+  });
+  it("marks a one-record count difference first discovered in walk two as partial", async () => {
+    const { collect, transport } = fixture([row("A"), row("B")]);
+    const search = transport.search!;
+    let roots = 0;
+    transport.search = async (parameters, signal) => !parameters.minCreationDate && ++roots > 1 ? makePage([row("A")]) : search(parameters, signal);
+    const events = await collect();
+    expect(events.filter(event => event.kind === "observation")).toHaveLength(2);
+    expect(events.at(-1)).toMatchObject({ kind: "manifest", manifest: { complete: false, proposedCheckpoint: null } });
+  });
+  it("rejects conflicting present samples after a root count discrepancy", async () => {
+    const { collect, transport } = fixture([row("A"), row("B")]);
+    const search = transport.search!;
+    transport.search = async (parameters, signal) => !parameters.minCreationDate
+      ? makePage([{ ...row("A"), intitule: "Conflicting sample" }]) : search(parameters, signal);
+    await expect(collect()).rejects.toMatchObject({ coverage: { check: "record-changed" } });
+  });
+  it.each([false, true])("checks shared content when complete traversal counts differ by one (changed=%s)", async changed => {
+    const input = [row("A"), row("B")];
+    const { collect, transport } = fixture(input);
+    const search = transport.search!;
+    let roots = 0;
+    transport.search = async (parameters, signal) => {
+      if (!parameters.minCreationDate && ++roots === 2) {
+        if (changed) input[0] = { ...input[0], intitule: "Changed between walks" };
+        input.push(row("C"));
+      }
+      return search(parameters, signal);
+    };
+    if (changed) await expect(collect()).rejects.toMatchObject({ coverage: { check: "record-changed" } });
+    else expect((await collect()).at(-1)).toMatchObject({ kind: "manifest", manifest: { complete: false, observedCount: 2 } });
+  });
+  it("rejects invalid extra rows even when the length difference is one", async () => {
+    const { collect, transport } = fixture([row("A")]);
+    transport.search = async () => ({ status: 200, contentRange: "offres 0-0/1", body: { resultats: [row("A"), row("invalid id")] } });
+    await expect(collect()).rejects.toMatchObject({ coverage: { check: "invalid-listing" } });
+  });
+  it("rejects a large partition omission after an accepted one-row page discrepancy", async () => {
+    const input = Array.from({ length: 3201 }, (_, index) => row(`ID${index}`, index));
+    const { collect, transport } = fixture(input);
+    const search = transport.search!;
+    transport.search = async (parameters, signal) => {
+      if (!parameters.minCreationDate) return search(parameters, signal);
+      if (parameters.minCreationDate === "0001-01-01T00:00:00Z" && parameters.maxCreationDate === "9999-12-31T23:59:59Z") {
+        const page = await search(parameters, signal);
+        page.body = { resultats: input.slice(0, 149) };
+        return page;
+      }
+      return makePage([]);
+    };
+    await expect(collect()).rejects.toMatchObject({ coverage: { check: "partition-count", expected: 3201, observed: 0 } });
   });
 });
 
@@ -422,7 +516,7 @@ describe("safe coverage check diagnostics", () => {
     const test = fixture([row("PRIVATEID")]);
     test.transport.search = async () => ({
       status: 200,
-      contentRange: "offres 0-1/2",
+      contentRange: "offres 0-2/3",
       body: {
         resultats: [
           {
@@ -442,19 +536,19 @@ describe("safe coverage check diagnostics", () => {
     expect(failure).toMatchObject({
       reason: "coverage-incomplete",
       message: "FRANCE_TRAVAIL_INCOMPLETE_COLLECTION",
-      coverage: { check: "page-length", expected: 2, observed: 1 },
+      coverage: { check: "page-length", expected: 3, observed: 1 },
     });
     expect(JSON.stringify(failure)).not.toMatch(
       /PRIVATEID|Private Source title|Private body|resultats/,
     );
   });
   it("classifies unfiltered versus date-bound count mismatch", async () => {
-    const test = fixture([row("A")]);
+    const test = fixture([row("A"), row("B")]);
     const search = test.transport.search!;
     test.transport.search = async (parameters, signal) =>
       parameters.minCreationDate ? makePage([]) : search(parameters, signal);
     await expect(test.collect()).rejects.toMatchObject({
-      coverage: { check: "date-filter-count", expected: 1, observed: 0 },
+      coverage: { check: "date-filter-count", expected: 2, observed: 0 },
     });
   });
   it("classifies incomplete categorical membership count", async () => {

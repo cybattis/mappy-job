@@ -32,17 +32,19 @@ const canonical = (value: unknown): string => {
 };
 type RecordEvidence = { row: unknown; hash: string };
 type Records = Map<string, RecordEvidence>;
-type SearchResult = { total: number; rows: Records };
-function parse(page: FranceTravailPage, range = "0-149"): SearchResult {
+type SearchResult = { total: number; rows: Records; next: number };
+function parse(page: FranceTravailPage, range = "0-149", allowLengthDifference = false): SearchResult {
   const [requestedFirst, requestedLast] = range.split("-").map(Number);
-  if (requestedFirst === 0 && page.status === 204 && (page.contentRange == null || page.contentRange === "*/0") && page.body == null) return { total: 0, rows: new Map() };
+  if (requestedFirst === 0 && page.status === 204 && (page.contentRange == null || page.contentRange === "*/0") && page.body == null) return { total: 0, rows: new Map(), next: 0 };
   const match = /^offres (0|[1-9]\d*)-(0|[1-9]\d*)\/(0|[1-9]\d*)$/.exec(page.contentRange ?? "");
   if (!match || !object(page.body) || !Array.isArray(page.body.resultats)) return fail("page-format");
   const first = Number(match[1]), last = Number(match[2]), total = Number(match[3]);
   if (!Number.isSafeInteger(total) || total < 1 || total > 2_000_000 || first !== requestedFirst ||
       last !== Math.min(requestedLast, total - 1) || last < first) return fail("page-range");
   if (page.status !== 200 && page.status !== 206) return fail("page-format");
-  if (page.body.resultats.length !== last - first + 1) return fail("page-length", last - first + 1, page.body.resultats.length);
+  if (page.body.resultats.length !== last - first + 1 &&
+      !(allowLengthDifference && Math.abs(page.body.resultats.length - (last - first + 1)) === 1))
+    return fail("page-length", last - first + 1, page.body.resultats.length);
   const rows: Records = new Map();
   for (const row of page.body.resultats) {
     if (!object(row) || typeof row.id !== "string" || !/^[A-Za-z0-9]+$/.test(row.id)) return fail("invalid-listing");
@@ -50,7 +52,7 @@ function parse(page: FranceTravailPage, range = "0-149"): SearchResult {
     if (rows.has(row.id)) return fail("duplicate-id");
     rows.set(row.id, { row, hash });
   }
-  return { total, rows };
+  return { total, rows, next: last + 1 };
 }
 const iso = (seconds: number): string => new Date(seconds * 1_000).toISOString().replace(".000Z", "Z");
 
@@ -60,6 +62,7 @@ export async function* collectExhaustiveFranceTravail(
   transport: FranceTravailTransport, options: FranceTravailExhaustiveOptions, request: CollectionRequest,
 ): AsyncIterable<CollectionEvent> {
   if (!transport.search || !transport.detail || !transport.references) return fail("transport-unavailable");
+  let partial = false;
   const search = async (parameters: FranceTravailSearch): Promise<SearchResult> => {
     for (let attempt = 0; ; attempt++) {
       request.signal?.throwIfAborted();
@@ -69,11 +72,17 @@ export async function* collectExhaustiveFranceTravail(
         return parse(page, parameters.range);
       } catch (error) {
         const coverage = error instanceof AdapterFailure ? error.coverage : undefined;
-        // Discard short responses and refetch the same range before using any
-        // samples or advancing pagination. A persistent gap still fails closed.
-        if (attempt >= 2 || coverage?.check !== "page-length" ||
-            coverage.expected === undefined || coverage.observed === undefined ||
-            coverage.observed >= coverage.expected) throw error;
+        if (coverage?.check !== "page-length" || coverage.expected === undefined ||
+            coverage.observed === undefined) throw error;
+        // Retry count anomalies first. A remaining one-row difference permits
+        // observations only, never a complete reconciliation or checkpoint.
+        if (Math.abs(coverage.observed - coverage.expected) === 1 && attempt >= 2) {
+          const result = parse(page, parameters.range, true);
+          partial = true;
+          return result;
+        }
+        if (attempt >= 2 || (coverage.observed > coverage.expected &&
+            Math.abs(coverage.observed - coverage.expected) !== 1)) throw error;
       }
     }
   };
@@ -111,6 +120,18 @@ export async function* collectExhaustiveFranceTravail(
     return dates.some(value => Date.parse(value!) >= lowerBound);
   };
   let observedCount = 0;
+  const prove = (walk: number, node: number, parent: SearchResult): void => {
+    try { index.prove(walk, node, parent.total, parent.rows); return; }
+    catch (error) {
+      const coverage = error instanceof AdapterFailure ? error.coverage : undefined;
+      if (coverage?.check === "partition-count" && coverage.expected !== undefined &&
+          coverage.observed !== undefined && Math.abs(coverage.expected - coverage.observed) === 1) partial = true;
+      else if (coverage?.check !== "partition-sample" || !partial) throw error;
+    }
+    // Retain content validation for present samples even when counts cannot
+    // prove coverage. Missing samples never justify deletion in a partial run.
+    index.validateSamples(walk, node, parent.rows, true);
+  };
   try {
   const visit = async function* (parameters: FranceTravailSearch, parent: SearchResult, walk: number, category = 0): AsyncGenerator<CollectionEvent, number> {
     const node = index.node();
@@ -127,12 +148,16 @@ export async function* collectExhaustiveFranceTravail(
             yield { kind: "observation", observation };
           }
         }
-        offset += page.rows.size;
-        if (offset >= parent.total) break;
-        page = await search({ ...parameters, range: `${offset}-${Math.min(offset + 149, parent.total - 1)}` });
-        if (page.total !== parent.total) return fail("page-total-changed", parent.total, page.total);
+        offset = page.next;
+        const remaining = Math.min(parent.total, page.total);
+        if (offset >= remaining) break;
+        page = await search({ ...parameters, range: `${offset}-${Math.min(offset + 149, remaining - 1)}` });
+        if (page.total !== parent.total) {
+          if (Math.abs(page.total - parent.total) !== 1) return fail("page-total-changed", parent.total, page.total);
+          partial = true;
+        }
       } while (true);
-      index.prove(walk, node, parent.total, parent.rows);
+      prove(walk, node, parent);
       return node;
     }
     const min = Date.parse(parameters.minCreationDate!) / 1_000;
@@ -157,7 +182,7 @@ export async function* collectExhaustiveFranceTravail(
       nextCategory = 3;
     } else return fail("partition-unsplittable");
     for (const query of queries) index.merge(node, yield* visit(query, await search(query), walk, nextCategory));
-    index.prove(walk, node, parent.total, parent.rows);
+    prove(walk, node, parent);
     return node;
   };
   const bounds = { minCreationDate: MIN_DATE, maxCreationDate: MAX_DATE };
@@ -170,13 +195,26 @@ export async function* collectExhaustiveFranceTravail(
       root = await search({});
       bounded = await search(bounds);
     }
-    if (bounded.total !== root.total) return fail("date-filter-count", root.total, bounded.total);
+    if (bounded.total !== root.total) {
+      if (Math.abs(bounded.total - root.total) !== 1) return fail("date-filter-count", root.total, bounded.total);
+      partial = true;
+    }
     const node = yield* visit(bounds, bounded, walk);
-    index.prove(walk, node, root.total, root.rows);
+    prove(walk, node, root);
+    if (partial) break;
   }
-  const coverage = index.matchingWalks();
+  let coverage;
+  if (!partial) {
+    try { coverage = index.matchingWalks(); }
+    catch (error) {
+      const failure = error instanceof AdapterFailure ? error.coverage : undefined;
+      if (failure?.check !== "traversals-differ" || failure.expected === undefined ||
+          failure.observed === undefined || Math.abs(failure.expected - failure.observed) !== 1) throw error;
+      partial = true;
+    }
+  }
   // Missing previous records require a positive detail result or documented deletion status.
-  for await (const id of incremental ? [] : options.previousIds()) {
+  for await (const id of incremental || partial ? [] : options.previousIds()) {
     request.signal?.throwIfAborted();
     if (!/^[A-Za-z0-9]+$/.test(id)) return fail("previous-detail-invalid");
     if (index.has(id)) continue;
@@ -197,10 +235,10 @@ export async function* collectExhaustiveFranceTravail(
   }
   request.signal?.throwIfAborted();
   yield { kind: "manifest", manifest: {
-    scope: incremental ? "incremental" : "complete", complete: true,
-    ...(incremental ? {} : { reconciliation: "explicit-deletions" as const, coverage }),
-    expectedPartitions: [FRANCE_TRAVAIL_NATIONWIDE_PARTITION], completedPartitions: [FRANCE_TRAVAIL_NATIONWIDE_PARTITION],
-    observedCount, sourceUpdatedAt: null, proposedCheckpoint: startedAt,
+    scope: incremental ? "incremental" : "complete", complete: !partial,
+    ...(incremental || partial ? {} : { reconciliation: "explicit-deletions" as const, coverage }),
+    expectedPartitions: [FRANCE_TRAVAIL_NATIONWIDE_PARTITION], completedPartitions: partial ? [] : [FRANCE_TRAVAIL_NATIONWIDE_PARTITION],
+    observedCount, sourceUpdatedAt: null, proposedCheckpoint: partial ? null : startedAt,
   } };
   } finally { index.close(); }
 }

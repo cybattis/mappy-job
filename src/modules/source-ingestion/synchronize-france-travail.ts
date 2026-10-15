@@ -74,7 +74,7 @@ export async function synchronizeFranceTravail(options: FranceTravailSynchroniza
   }
   const state = previous ? undefined : await database.selectFrom("source_sync_state").selectAll()
     .where("source_key", "=", "france-travail").executeTakeFirst();
-  return await ingestSource({ database, adapter, policy: franceTravailPolicy,
+  return await ingestSource({ database, adapter, policy: franceTravailPolicy, allowPartialObservations: true,
     destinationDependencies: options.destinationDependencies ?? createPinnedDestinationDependencies({ signal }),
     baseRevision: previous?.base_revision ?? state?.revision ?? 0,
     request: { runId, mode: options.mode ?? "manual", checkpoint: previous ? previous.base_checkpoint : state?.checkpoint ?? null, signal } });
