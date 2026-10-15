@@ -42,8 +42,12 @@ detail and Apply links. Failed recovery remains degraded until complete commit.
 Default manual and scheduled recovery select complete reconciliation. Credentials,
 Source approval, API domain and maintained application gateway remain required.
 
-Retryable failures receive an initial attempt and at most three retries, with
-exponential backoff and jitter. Supported Source delays longer than two seconds
+Eligible collection failures receive an initial attempt and at most three
+whole-run retries, with exponential backoff and jitter. Short HTTP 429/5xx
+failures instead receive at most two retries of the same request, preserving
+prepared observations. Exhausted HTTP retries never multiply into whole-run
+retries, and remaining Source cooldown hints defer further manual or scheduled
+work. Supported Source delays longer than two seconds
 defer collection durably, including manual attempts and restart. Delays beyond
 24 hours pause synchronization for operator review instead of truncating the
 Source minimum. Failure cooldown never advances a checkpoint or withdraws prior
@@ -70,3 +74,12 @@ bounded retries and durable Source delay handling. The complete owner gate passe
 typecheck, build, 785 tests across 49 files, disposable restart and credential
 exclusion checks. The owner's localhost is unreachable from this workspace;
 the original live failure cause remains unconfirmed.
+
+Owner rate-limit follow-up (2026-10-15): a 16-minute run discarded 160,969
+accepted observations after a final HTTP 429 with a one-second retry hint.
+The operations manager now uses the existing request-level HTTP retry path
+instead of restarting collection. Verification: 115 transport/operations tests,
+typecheck and server build pass. The late-page regression completes in one
+collection attempt, checks every destination once, and creates no failed receipt.
+Persistent HTTP limits remain bounded and preserve durable cooldown across
+restart; consumed hints do not delay later unrelated network retries.

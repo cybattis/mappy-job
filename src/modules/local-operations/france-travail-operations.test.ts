@@ -65,13 +65,56 @@ it("exhausts exactly three retries with bounded exponential positive jitter and 
   expect(JSON.stringify(persisted)).not.toContain("SECRET");
   expect(persisted.last_error).toBe("FRANCE_TRAVAIL_NETWORK_FAILED");
 });
-it("honors bounded rate-limit hints without transport retry multiplication", async () => {
+it("resumes the same page after a short 429 without repeating collected work", { timeout: 20_000 }, async () => {
+  const replay = createFranceTravailReplay(151);
+  const calls: string[] = [];
+  let throttled = false;
+  const fetch: typeof globalThis.fetch = async (input, init) => {
+    calls.push(String(input));
+    const url = new URL(String(input));
+    if (!throttled && url.pathname.endsWith("/offres/search") && url.searchParams.get("range") === "150-150") {
+      throttled = true;
+      return new Response(null, { status: 429, headers: { "retry-after": "1" } });
+    }
+    return replay.fetch(input, init);
+  };
+  const head = vi.fn(async () => ({ status: 200 }));
+  const sleep = vi.fn(async () => {});
+  const operations = manager(replay, { fetch, sleep, destinationDependencies: { ...destinations, head } });
+  const report = await operations.runNow({ runId: "page-quota-recovery" });
+  expect(report).toMatchObject({ status: "completed", complete: true, committed: true, attempts: 1, retries: 0,
+    rateLimits: 1, retryAfterSeconds: 1, counts: { fetched: 151, accepted: 151, updated: 151 } });
+  expect(head).toHaveBeenCalledTimes(151);
+  expect(calls.filter(url => url.includes("/access_token"))).toHaveLength(1);
+  expect(calls.filter(value => {
+    const url = new URL(value);
+    return url.pathname.endsWith("/offres/search") && !url.searchParams.has("minCreationDate");
+  })).toHaveLength(2);
+  expect(sleep).not.toHaveBeenCalled();
+  expect(await database.selectFrom("ingestion_run").selectAll().where("status", "=", "failed").execute()).toEqual([]);
+});
+it("does not replay collection after HTTP retries exhaust without a provider cooldown hint", async () => {
+  const replay = createFranceTravailReplay(1);
+  const fetch = vi.fn(async () => new Response(null, { status: 503 }));
+  const sleep = vi.fn(async () => {});
+  const operations = manager(replay, { fetch, sleep });
+  expect(await operations.runNow({ runId: "http-exhausted" })).toMatchObject({ status: "failed", attempts: 1, retries: 0,
+    rateLimits: 0, retryAfterSeconds: null, failure: { reason: "http", httpStatus: 503 } });
+  expect(fetch).toHaveBeenCalledTimes(3);
+  expect(sleep).not.toHaveBeenCalled();
+  expect((await operations.status()).lastError).toBe("FRANCE_TRAVAIL_HTTP_FAILED");
+});
+it.each([429, 503])("defers exhausted HTTP %i hints without whole-sync retry multiplication", { timeout: 10_000 }, async status => {
   const replay = createFranceTravailReplay(1); const waits: number[] = [];
-  const fetch = vi.fn(async () => new Response(null, { status: 429, headers: { "retry-after": "2" } }));
-  const result = await manager(replay, { fetch, random: () => 1, sleep: async (milliseconds: number) => { waits.push(milliseconds); } }).runNow({ runId: "quota-run" });
-  expect(result).toMatchObject({ attempts: 4, retries: 3, rateLimits: 4, retryAfterSeconds: 2 });
-  expect(waits).toEqual([2000, 2000, 2000]);
-  expect(fetch).toHaveBeenCalledTimes(4);
+  const fetch = vi.fn(async () => new Response(null, { status, headers: { "retry-after": "2" } }));
+  const operations = manager(replay, { fetch, random: () => 1, sleep: async (milliseconds: number) => { waits.push(milliseconds); } });
+  const result = await operations.runNow({ runId: "quota-run" });
+  expect(result).toMatchObject({ attempts: 1, retries: 0, rateLimits: 3, retryAfterSeconds: 2, committed: false, status: "failed" });
+  expect(waits).toEqual([]);
+  expect(fetch).toHaveBeenCalledTimes(3);
+  expect((await operations.status()).lastError).toBe("FRANCE_TRAVAIL_RATE_LIMITED");
+  await expect(manager(replay, { fetch }).runNow({ runId: "quota-too-early" })).rejects.toThrow("FRANCE_TRAVAIL_RATE_LIMITED");
+  expect(fetch).toHaveBeenCalledTimes(3);
 });
 it.each([
   ["token", 401, "authentication", "FRANCE_TRAVAIL_AUTHENTICATION_FAILED"],
@@ -286,7 +329,7 @@ it("honored short hint does not extend backoff for later hint-free failures", as
   const replay = createFranceTravailReplay(1); let calls = 0; const waits: number[] = [];
   const fetch = vi.fn(async () => { if (calls++ === 0) return new Response(null, { status: 429, headers: { "retry-after": "2" } }); throw new Error("transient"); });
   await manager(replay, { fetch, random: () => 0.5, sleep: async (milliseconds: number) => { waits.push(milliseconds); } }).runNow({ runId: "short-then-transient" });
-  expect(waits).toEqual([2000, 551, 1051]); expect(fetch).toHaveBeenCalledTimes(4);
+  expect(waits).toEqual([301, 551, 1051]); expect(fetch).toHaveBeenCalledTimes(5);
 });
 it("exactly 24-hour hint remains supported with its full durable deadline", async () => {
   const replay = createFranceTravailReplay(1); const fetch = vi.fn(async () => new Response(null, { status: 429, headers: { "retry-after": "86400" } }));

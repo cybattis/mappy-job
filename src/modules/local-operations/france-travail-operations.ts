@@ -231,11 +231,14 @@ export function createFranceTravailOperations(options: Options) {
         try {
           abort.throwIfAborted();
           const result = await synchronizeFranceTravail({ ...options, database: reserved, runId: `${runId}:attempt:${attempt}`,
-            mode: report.mode, scope: report.scope, signal: abort, transportRetryLimit: 0,
+            mode: report.mode, scope: report.scope, signal: abort, transportRetryLimit: 2,
             onDiagnostic: (diagnostic: Diagnostic) => {
+              // The transport is honoring this request's hint; it must not
+              // delay an unrelated whole-run retry after a later failure.
+              if (diagnostic.code === "retry") attemptHint = null;
               if (diagnostic.code === "rate-limit") report.rateLimits = Math.min(2_000_000, report.rateLimits + 1);
               if (diagnostic.retryAfterUnsupported) { unsupportedHint = true; report.retryAfterUnsupported = true; report.retryAfterSeconds = null; }
-              if (diagnostic.retryAfterSeconds !== undefined) {
+              if (diagnostic.code === "rate-limit" && diagnostic.retryAfterSeconds !== undefined) {
                 attemptHint = Math.min(86_400, Math.max(0, diagnostic.retryAfterSeconds));
                 report.retryAfterSeconds = attemptHint;
               }
@@ -266,12 +269,15 @@ export function createFranceTravailOperations(options: Options) {
               quarantined: failed.quarantined_count, updated: 0, withdrawn: 0 };
           }
           if (retryable(lastError, report.failure) && unsupportedHint) { lastError = "FRANCE_TRAVAIL_RATE_LIMIT_UNSUPPORTED"; break; }
-          if (retryable(lastError, report.failure) && attemptHint !== null && attemptHint > 2) {
+          if (retryable(lastError, report.failure) && attemptHint !== null &&
+              (attemptHint > 2 || lastError === "FRANCE_TRAVAIL_HTTP_FAILED")) {
             lastError = "FRANCE_TRAVAIL_RATE_LIMITED";
             deferredUntil = new Date(now().getTime() + attemptHint * 1_000);
             break;
           }
-          if (attempt === 4 || !retryable(lastError, report.failure)) break;
+          // HTTP retries already ran against the same request in the transport.
+          // Replaying collection here would discard and repeat all prepared work.
+          if (attempt === 4 || !retryable(lastError, report.failure) || lastError === "FRANCE_TRAVAIL_HTTP_FAILED") break;
           const jitter = 1 + Math.min(1, Math.max(0, random())) * 100;
           const milliseconds = Math.min(2_000, Math.max(250 * 2 ** (attempt - 1) + jitter, (attemptHint ?? 0) * 1_000));
           await persist(reserved, report, lastError, null);

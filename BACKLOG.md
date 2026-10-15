@@ -27,6 +27,8 @@ Owner-authorized one-record count discrepancies and accumulated partition gaps
 save validated observations as partial imports, without withdrawals or
 checkpoint/freshness advancement.
 Initial partial imports remain stale until complete reconciliation succeeds.
+Short HTTP rate limits retry the affected request, preserving prepared work;
+exhausted HTTP retries defer or fail without replaying the whole collection.
 
 The latest `pnpm test:owner-journey` passes typecheck, build, 831 tests across 53
 files, three Chromium journeys, disposable startup/restart and credential

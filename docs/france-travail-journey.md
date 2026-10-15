@@ -20,6 +20,17 @@ The test allows 180 seconds for Docker startup, migrations, repeated collection,
 
 ## Collection evidence and bounds
 
+Manual and scheduled synchronization retry a short HTTP 429 or transient 5xx
+response at the affected request, at most twice, respecting `Retry-After` up to
+two seconds. A recovered request retains already prepared observations and
+does not repeat collection or destination checks. Exhausted HTTP retries do
+not start another whole collection. Remaining Source cooldown hints are
+persisted and also block early manual retries after restart. Longer supported
+hints defer collection immediately; unsupported hints retain the existing pause
+behavior. Network and other eligible collection failures keep their separate
+bounded whole-run retries. The report's `attempts` and `retries` count whole
+collections; `rateLimits` counts observed rate-limit diagnostics.
+
 Search results are partitioned by creation time, then by origin, occupation, and
 contract when a time bucket remains overloaded. Partitions within the 3,150-result
 window use validated 150-row pages rather than discarding overloaded single-second
