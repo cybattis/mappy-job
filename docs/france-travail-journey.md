@@ -51,9 +51,17 @@ child partitions. Any aggregate partition count mismatch marks the import
 partial rather than discarding validated observations. Pagination
 advances by the advertised range, keeping valid extra rows and deduplicating
 identical overlaps. Larger per-page or request-total gaps, malformed ranges,
-invalid identities,
 duplicate identities within a page, and conflicting content still fail. Present
 parent samples retain their content validation even during partial collection.
+
+Malformed listing records are quarantined rather than aborting the collection.
+Missing, unsafe or oversized identities produce anonymous `invalid-record`
+observations; missing titles retain only the safe identity and a fixed rejection
+code. Rejected payloads are never stored or published. The run reports
+`quarantined` counts and commits valid observations as partial evidence,
+preserving existing listings represented by rejected records. Only France
+Travail opts into this partial-write policy; failed retrieval, invalid terminal
+evidence and other Sources retain their existing atomic rejection behavior.
 
 Partial imports commit atomically with `complete=false`, no coverage proof and
 no proposed checkpoint. Missing listings remain unchanged; previous-ID deletion

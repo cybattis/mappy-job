@@ -265,9 +265,13 @@ describe("exhaustive France Travail traversal", () => {
     await expect(iterator.next()).rejects.toThrow();
     expect(readdirSync(tmpdir()).filter(name => name.startsWith("mappy-ft-") && !before.has(name))).toEqual([]);
   });
-  it("fails on unidentified or malformed leaf records", async () => {
-    await expect(fixture([{ ...row("A"), id: "bad id" }]).collect()).rejects.toThrow();
-    await expect(fixture([{ ...row("A"), intitule: "" }]).collect()).rejects.toThrow();
+  it("quarantines unidentified or malformed leaf records without publishing them", async () => {
+    for (const invalid of [{ ...row("A"), id: "bad id" }, { ...row("A"), intitule: "" }]) {
+      const events = await fixture([invalid]).collect();
+      expect(events.filter(event => event.kind === "observation")).toHaveLength(1);
+      expect(events[0]).toMatchObject({ kind: "observation", observation: { kind: "rejected" } });
+      expect(events.at(-1)).toMatchObject({ kind: "manifest", manifest: { complete: false, proposedCheckpoint: null } });
+    }
   });
 });
 
@@ -418,6 +422,48 @@ describe("short-page recovery", () => {
 });
 
 describe("observations with one-record count differences", () => {
+  it("advances past a full page of unidentified rows using the advertised range", async () => {
+    const input = Array.from({ length: 151 }, (_, index) => row(`ID${index}`, index));
+    const { collect, transport, searches } = fixture(input);
+    const search = transport.search!;
+    transport.search = async (parameters, signal) => {
+      const page = await search(parameters, signal);
+      if (!parameters.range) page.body = { resultats: input.slice(0, 150).map((record, index) => ({ ...record, id: `unsafe ${index}` })) };
+      return page;
+    };
+    const events = await collect();
+    expect(events.filter(event => event.kind === "observation" && event.observation.kind === "rejected")).toHaveLength(150);
+    expect(events.filter(event => event.kind === "observation" && event.observation.kind === "listing")).toHaveLength(1);
+    expect(searches.filter(parameters => parameters.range === "150-150")).toHaveLength(1);
+    expect(events.at(-1)).toMatchObject({ kind: "manifest", manifest: { complete: false, observedCount: 151 } });
+  });
+  it.each([
+    ["missing identity", { intitule: "PRIVATE_REJECTED_BODY" }, null],
+    ["unsafe identity", { ...row("https://private.invalid/?token=PRIVATE_TOKEN"), description: "PRIVATE_REJECTED_BODY" }, null],
+    ["oversized identity", row("X".repeat(513)), null],
+    ["invalid row", null, null],
+    ["missing title", { ...row("ID150"), intitule: "", description: "PRIVATE_REJECTED_BODY" }, "ID150"],
+  ])("quarantines a later %s without losing valid observations", async (_kind, invalid, identity) => {
+    const input = Array.from({ length: 151 }, (_, index) => row(`ID${index}`, index));
+    const { collect, transport, details } = fixture(input, ["PREVIOUS"]);
+    const search = transport.search!;
+    transport.search = async (parameters, signal) => {
+      const page = await search(parameters, signal);
+      if (parameters.range === "150-150") page.body = { resultats: [invalid] };
+      return page;
+    };
+    const events = await collect();
+    expect(events.filter(event => event.kind === "observation" && event.observation.kind === "listing")).toHaveLength(150);
+    expect(events.filter(event => event.kind === "observation" && event.observation.kind === "rejected")).toEqual([
+      { kind: "observation", observation: { kind: "rejected", sourceListingId: identity,
+        code: identity === null ? "invalid-record" : "missing-required-field" } },
+    ]);
+    expect(events.at(-1)).toMatchObject({ kind: "manifest", manifest: {
+      complete: false, observedCount: 151, completedPartitions: [], proposedCheckpoint: null,
+    } });
+    expect(JSON.stringify(events)).not.toMatch(/PRIVATE_REJECTED_BODY|PRIVATE_TOKEN|private\.invalid/);
+    expect(details).toEqual([]);
+  });
   it.each([-3, 3])("retains observed partition records when aggregate count differs by %s", async difference => {
     const input = Array.from({ length: 3201 }, (_, index) => row(`ID${index}`, index));
     const partitionRows = difference < 0 ? input.slice(0, difference)
@@ -530,10 +576,14 @@ describe("observations with one-record count differences", () => {
     if (changed) await expect(collect()).rejects.toMatchObject({ coverage: { check: "record-changed" } });
     else expect((await collect()).at(-1)).toMatchObject({ kind: "manifest", manifest: { complete: false, observedCount: 2 } });
   });
-  it("rejects invalid extra rows even when the length difference is one", async () => {
+  it("quarantines invalid extra rows even when the length difference is one", async () => {
     const { collect, transport } = fixture([row("A")]);
     transport.search = async () => ({ status: 200, contentRange: "offres 0-0/1", body: { resultats: [row("A"), row("invalid id")] } });
-    await expect(collect()).rejects.toMatchObject({ coverage: { check: "invalid-listing" } });
+    const events = await collect();
+    expect(events.filter(event => event.kind === "observation")).toHaveLength(2);
+    expect(events).toContainEqual({ kind: "observation", observation: { kind: "rejected", sourceListingId: null, code: "invalid-record" } });
+    expect(events.at(-1)).toMatchObject({ kind: "manifest", manifest: { complete: false, observedCount: 2 } });
+    expect(JSON.stringify(events)).not.toContain("invalid id");
   });
   it("keeps a large partition omission incomplete after a one-row page discrepancy", async () => {
     const input = Array.from({ length: 3201 }, (_, index) => row(`ID${index}`, index));

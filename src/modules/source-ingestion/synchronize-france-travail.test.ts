@@ -111,21 +111,34 @@ it("blocks canonical commit when application permission changes during collectio
   expect(await createCatalog(database).list()).toEqual(oldCatalog);
 });
 
-it("rejects unknown identities and missing required titles without canonical mutation", async () => {
-  const replay = createFranceTravailReplay(1);
+it.each(["identity", "title"] as const)("quarantines a malformed %s after valid rows without losing updates", { timeout: 20_000 }, async invalid => {
+  const replay = createFranceTravailReplay(151);
   await run(replay, "initial");
   const before = await snapshot();
-  replay.records[0].id = "";
-  await expect(run(replay, "invalid-id")).rejects.toThrow("Source ingestion failed");
-  expect(await snapshot()).toEqual(before);
-  replay.records[0].id = "J00000"; replay.records[0].intitule = "";
-  await expect(run(replay, "missing-title")).rejects.toThrow("Source ingestion failed");
-  expect(await snapshot()).toEqual(before);
-  const failures = await database.selectFrom("ingestion_run").selectAll().where("status", "=", "failed").execute();
-  expect(failures).toHaveLength(2);
-  for (const row of failures) {
-    expect(row.manifest).toEqual({ code: "ingestion-failed", failure: { reason: "coverage-incomplete", coverage: { check: "invalid-listing" } } });
-  }
+  for (const record of replay.records) record.intitule = "Observed valid update";
+  const priorId = replay.records[150].id;
+  replay.records[150].description = "PRIVATE_REJECTED_BODY";
+  if (invalid === "identity") replay.records[150].id = "https://private.invalid/?token=PRIVATE_TOKEN";
+  else replay.records[150].intitule = "";
+  const report = await run(replay, `quarantined-${invalid}`);
+  expect(report).toMatchObject({ status: "incomplete", complete: false,
+    checkpoint: before.state[0]?.checkpoint, revision: (before.state[0]?.revision ?? 0) + 1,
+    counts: { fetched: 151, accepted: 150, quarantined: 1, updated: 150, withdrawn: 0 } });
+  const after = await snapshot();
+  expect(after.listings).toHaveLength(151);
+  expect(after.listings.find(record => record.source_listing_id === priorId)).toEqual(before.listings.find(record => record.source_listing_id === priorId));
+  expect(after.state[0]).toEqual({ ...before.state[0], revision: (before.state[0]?.revision ?? 0) + 1 });
+  const rejected = await database.selectFrom("listing_observation").selectAll().where("run_id", "=", report.runId!)
+    .where("outcome", "=", "rejected").execute();
+  expect(rejected).toHaveLength(1);
+  expect(rejected[0]).toMatchObject({ source_listing_id: invalid === "identity" ? null : priorId,
+    reason_code: invalid === "identity" ? "invalid-record" : "missing-required-field" });
+  const receipts = await database.selectFrom("ingestion_run").selectAll().execute();
+  expect(receipts.some(record => record.status === "failed")).toBe(false);
+  expect(JSON.stringify({ after, rejected, receipts })).not.toMatch(/PRIVATE_REJECTED_BODY|PRIVATE_TOKEN|private\.invalid/);
+  const calls = replay.calls.length;
+  expect(await run(replay, `quarantined-${invalid}`)).toEqual({ ...report, replayed: true });
+  expect(replay.calls).toHaveLength(calls);
 });
 
 it("uses environment credentials without exposing them in committed receipts", async () => {

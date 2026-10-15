@@ -241,10 +241,25 @@ it.each(["throw", "missing", "invalid"] as const)("never salvages opted-in parti
   expect(await canonical()).toEqual(before);
 });
 
-it.each(["quarantine", "retrieval-failed"] as const)("does not commit opted-in partial observations with %s", async (failure) => {
+it.each([null, "bad"])("commits valid opted-in partial observations alongside quarantined identity %s", async identity => {
+  const collection = events([listing("one"), { kind: "rejected", sourceListingId: identity, code: "invalid-record" }],
+    { complete: false, completedPartitions: [], proposedCheckpoint: null });
+  const report = await ingest(adapter(collection), { allowPartialObservations: true });
+  expect(report).toMatchObject({ status: "incomplete", complete: false, revision: 1, checkpoint: null,
+    counts: { fetched: 2, accepted: 1, quarantined: 1, updated: 1, withdrawn: 0 } });
+  const saved = await canonical();
+  expect(saved.listings).toHaveLength(1);
+  expect(saved.listings[0]?.source_listing_id).toBe("one");
+  expect(saved.state[0]).toMatchObject({ checkpoint: null, last_complete_at: null });
+  expect(saved.observations.find(row => row.outcome === "rejected")).toMatchObject({
+    source_listing_id: identity, outcome: "rejected", reason_code: "invalid-record",
+  });
+});
+
+it.each(["quarantine", "retrieval-failed"] as const)("does not commit opted-in invalid or failed collection evidence with %s", async (failure) => {
   const collection = events([listing("one"), ...(failure === "quarantine" ?
     [{ kind: "rejected" as const, sourceListingId: "bad", code: "invalid-record" as const }] : [])],
-    { complete: false, completedPartitions: [], proposedCheckpoint: null });
+    { complete: failure === "quarantine", completedPartitions: failure === "quarantine" ? ["synthetic"] : [], proposedCheckpoint: null });
   if (failure === "retrieval-failed") collection.unshift({ kind: "diagnostic", diagnostic: { code: "retrieval-failed", attempt: 1 } });
   const before = await canonical();
   expect(await ingest(adapter(collection), { allowPartialObservations: true })).toMatchObject({

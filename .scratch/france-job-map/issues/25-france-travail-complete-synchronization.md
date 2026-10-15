@@ -13,7 +13,7 @@
 - [x] Successful complete synchronization atomically stores approved Source evidence, required full detail, provenance, normalization metadata, safe application destinations, run diagnostics, and a committed checkpoint.
 - [x] Job Seeker can browse France Travail Employment Opportunities and inspect required Source name/logo, update date, attribution, license link, original values, disclosed transformations, Location Precision, lifecycle, and `Apply on <domain>` destination.
 - [x] Replaying the committed checkpoint is idempotent: unchanged Source observations do not duplicate Job Listings, Employment Opportunities, memberships, history, or state-changing audit entries.
-- [x] Failed, incomplete, or rejected-unknown-identity runs do not advance the checkpoint, prove withdrawals, or replace previously committed catalog state; sanitized failure diagnostics remain available without raw payload persistence.
+- [x] Failed retrieval or invalid terminal evidence preserves previously committed catalog state. Under the owner's partial-import override, explicit incomplete France Travail runs may atomically update validated observations alongside quarantined records, preserving missing and rejected listings. Incomplete runs never advance the checkpoint, freshness or withdrawals; rejected payloads are not persisted.
 - [x] Module-interface tests, database integration tests, and a runnable owner journey prove complete synchronization from a clean database, trustworthy list/detail output, safe outbound application, idempotent replay, and atomic failure isolation.
 
 ## Historical implementation evidence (2026-10-01)
@@ -107,3 +107,28 @@ physical-browser run is claimed. The implementation has explicit 2,000,000-recor
 and 8 GiB disk limits, not a measured production-duration or constant-heap claim.
 Legal metadata review remains deferred under the owner override. Existing owner
 migration-lock changes are preserved outside this ticket's commits.
+
+## Partial-import policy and malformed-record regression (2026-10-15)
+
+The owner requested retaining observed valid records rather than discarding the
+collection for incomplete coverage. The acceptance criterion above now reflects
+that override: France Travail explicitly opts into partial ingestion, while
+other Sources retain strict rejection. Complete reconciliation still requires
+complete, quarantine-free evidence; partial ingestion cannot establish freshness
+or withdraw missing listings.
+
+Run `ff6776e9-7f55-41bf-8ada-e8e749ad5f41` stopped after 164,714 accepted
+observations with `coverage.check=invalid-listing`. Malformed identities or titles
+now yield fixed-code rejection observations instead of aborting the collection.
+Unsafe, oversized or missing identities remain anonymous; rejected raw payloads
+are never stored or published. Valid observations commit as partial evidence,
+and a rejected record cannot replace an existing listing.
+
+Verification: **205 tests across four files** pass (78 exhaustive-collector,
+4 index, 108 core-ingestion, 15 production-synchronization tests), together with
+typecheck and server build. Regressions cover malformed late-page records,
+pagination across an entirely invalid page, safe rejection audits, replay,
+checkpoint/freshness preservation and strict complete-manifest rejection.
+Production database tests commit 150 valid updates alongside one quarantine,
+preserve the rejected listing, and exclude private rejected content from stored
+evidence. This is sanitized replay evidence, not a live recovery claim.

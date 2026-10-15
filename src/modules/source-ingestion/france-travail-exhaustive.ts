@@ -32,10 +32,10 @@ const canonical = (value: unknown): string => {
 };
 type RecordEvidence = { row: unknown; hash: string };
 type Records = Map<string, RecordEvidence>;
-type SearchResult = { total: number; rows: Records; next: number };
+type SearchResult = { total: number; rows: Records; next: number; unidentified: number };
 function parse(page: FranceTravailPage, range = "0-149", allowLengthDifference = false): SearchResult {
   const [requestedFirst, requestedLast] = range.split("-").map(Number);
-  if (requestedFirst === 0 && page.status === 204 && (page.contentRange == null || page.contentRange === "*/0") && page.body == null) return { total: 0, rows: new Map(), next: 0 };
+  if (requestedFirst === 0 && page.status === 204 && (page.contentRange == null || page.contentRange === "*/0") && page.body == null) return { total: 0, rows: new Map(), next: 0, unidentified: 0 };
   const match = /^offres (0|[1-9]\d*)-(0|[1-9]\d*)\/(0|[1-9]\d*)$/.exec(page.contentRange ?? "");
   if (!match || !object(page.body) || !Array.isArray(page.body.resultats)) return fail("page-format");
   const first = Number(match[1]), last = Number(match[2]), total = Number(match[3]);
@@ -46,13 +46,17 @@ function parse(page: FranceTravailPage, range = "0-149", allowLengthDifference =
       !(allowLengthDifference && Math.abs(page.body.resultats.length - (last - first + 1)) === 1))
     return fail("page-length", last - first + 1, page.body.resultats.length);
   const rows: Records = new Map();
+  let unidentified = 0;
   for (const row of page.body.resultats) {
-    if (!object(row) || typeof row.id !== "string" || !/^[A-Za-z0-9]+$/.test(row.id)) return fail("invalid-listing");
+    if (!object(row) || typeof row.id !== "string" || row.id.length > 512 || !/^[A-Za-z0-9]+$/.test(row.id)) {
+      unidentified++;
+      continue;
+    }
     const hash = createHash("sha256").update(canonical(row)).digest("hex");
     if (rows.has(row.id)) return fail("duplicate-id");
     rows.set(row.id, { row, hash });
   }
-  return { total, rows, next: last + 1 };
+  return { total, rows, next: last + 1, unidentified };
 }
 const iso = (seconds: number): string => new Date(seconds * 1_000).toISOString().replace(".000Z", "Z");
 
@@ -69,7 +73,9 @@ export async function* collectExhaustiveFranceTravail(
       const page = await transport.search!(parameters, request.signal);
       request.signal?.throwIfAborted();
       try {
-        return parse(page, parameters.range);
+        const result = parse(page, parameters.range);
+        if (result.unidentified > 0) partial = true;
+        return result;
       } catch (error) {
         const coverage = error instanceof AdapterFailure ? error.coverage : undefined;
         if (coverage?.check !== "page-length" || coverage.expected === undefined ||
@@ -143,12 +149,16 @@ export async function* collectExhaustiveFranceTravail(
       do {
         for (const [id, evidence] of [...page.rows].sort(([a], [b]) => a.localeCompare(b, "en"))) {
           const observation = franceTravailObservation(evidence.row);
-          if (observation.kind !== "listing") return fail("invalid-listing");
+          if (observation.kind !== "listing") partial = true;
           const added = index.add(walk, node, id, evidence.hash);
           if (walk === 1 && added && changedSinceCheckpoint(observation)) {
             observedCount++;
             yield { kind: "observation", observation };
           }
+        }
+        if (walk === 1) for (let rejected = 0; rejected < page.unidentified; rejected++) {
+          observedCount++;
+          yield { kind: "observation", observation: { kind: "rejected", sourceListingId: null, code: "invalid-record" } };
         }
         offset = page.next;
         const remaining = Math.min(parent.total, page.total);

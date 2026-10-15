@@ -203,7 +203,7 @@ export async function ingestSource(options: SourceIngestionOptions): Promise<Sou
     const complete = assessment.complete && counts.quarantined === 0 && !diagnosticCounts.has("retrieval-failed");
     // Partial evidence may refresh observed listings, never reconciliation or freshness.
     const writable = complete || (options.allowPartialObservations === true && !manifest.complete &&
-      counts.quarantined === 0 && !diagnosticCounts.has("retrieval-failed"));
+      !diagnosticCounts.has("retrieval-failed"));
     const writeAssessment = complete ? assessment : { ...assessment, complete: false,
       checkpointEligible: false, explicitDeletionEligible: false, absenceWithdrawalEligible: false };
     const completeReconciliation = complete && manifest.scope === "complete";
