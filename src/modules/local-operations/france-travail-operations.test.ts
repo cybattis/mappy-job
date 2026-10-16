@@ -459,3 +459,44 @@ it("scheduled recovery retains the previous-day window after failure cooldown", 
   expect((await manager(replay).tick())?.scope).toBe("incremental");
   expect((await manager(replay).status()).lastError).toBeNull();
 });
+
+it.each([false,true])("preserves collected work during API timeouts; exhausted=%s",{timeout:20_000},async exhausted=>{
+  const replay=createFranceTravailReplay(151);let stalls=0;
+  const fetch:typeof globalThis.fetch=async(input,init)=>{
+    const url=new URL(String(input));
+    if(url.pathname.endsWith('/offres/search')&&url.searchParams.get('range')==='150-150'&&(exhausted||stalls===0)){
+      stalls++;
+      return new Promise<Response>((_resolve,reject)=>{
+        init?.signal?.addEventListener('abort',()=>reject(new Error('PRIVATE_TIMEOUT_BODY')),{once:true});
+      });
+    }
+    return replay.fetch(input,init);
+  };
+  const head=vi.fn(async()=>({status:200}));const sleep=vi.fn(async()=>{});
+  // Exercise the production timer/retry path without waiting thirty seconds per attempt.
+  const setTimer=globalThis.setTimeout;
+  const timer=vi.spyOn(globalThis,'setTimeout').mockImplementation((handler,milliseconds,...args)=>
+    setTimer(handler,milliseconds===30_000?20:milliseconds,...args));
+  const operations=manager(replay,{fetch,sleep,destinationDependencies:{...destinations,head}});
+  try{
+    const report=await operations.runNow({runId:`page-timeout-${exhausted}`});
+    expect(report).toMatchObject({attempts:1,retries:0,rateLimits:0,complete:!exhausted,committed:!exhausted,
+      status:exhausted?'failed':'completed'});
+    expect(stalls).toBe(exhausted?3:1);
+    expect(replay.calls.filter(value=>value.includes('/access_token'))).toHaveLength(1);
+    expect(sleep).not.toHaveBeenCalled();
+    if(exhausted){
+      expect(report.failure).toEqual({reason:'timeout'});
+      expect(report.counts.accepted).toBeGreaterThan(0);
+      expect(report.counts.accepted).toBeLessThanOrEqual(150);
+      expect(head).toHaveBeenCalledTimes(report.counts.accepted);
+      expect(await database.selectFrom('job_listing').selectAll().execute()).toEqual([]);
+      expect(await database.selectFrom('source_sync_state').selectAll().execute()).toEqual([]);
+      expect((await operations.status()).lastError).toBe('FRANCE_TRAVAIL_REQUEST_TIMEOUT');
+    }else{
+      expect(report.counts).toMatchObject({fetched:151,accepted:151,updated:151});
+      expect(head).toHaveBeenCalledTimes(151);
+      expect((await operations.status()).lastError).toBeNull();
+    }
+  }finally{timer.mockRestore()}
+});

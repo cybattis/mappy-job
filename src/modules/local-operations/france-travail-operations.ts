@@ -292,9 +292,9 @@ export function createFranceTravailOperations(options: Options) {
             deferredUntil = new Date(now().getTime() + attemptHint * 1_000);
             break;
           }
-          // HTTP retries already ran against the same request in the transport.
+          // HTTP and timeout retries already ran against the same request in the transport.
           // Replaying collection here would discard and repeat all prepared work.
-          if (attempt === 4 || !retryable(lastError, report.failure) || lastError === "FRANCE_TRAVAIL_HTTP_FAILED") break;
+          if (attempt === 4 || !retryable(lastError, report.failure) || ["FRANCE_TRAVAIL_HTTP_FAILED", "FRANCE_TRAVAIL_REQUEST_TIMEOUT"].includes(lastError)) break;
           const jitter = 1 + Math.min(1, Math.max(0, random())) * 100;
           const milliseconds = Math.min(2_000, Math.max(250 * 2 ** (attempt - 1) + jitter, (attemptHint ?? 0) * 1_000));
           await persist(reserved, report, lastError, null);

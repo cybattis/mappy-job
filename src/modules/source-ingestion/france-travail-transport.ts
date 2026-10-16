@@ -87,8 +87,8 @@ async function readJson(response: Response, limit: number, signal: AbortSignal):
 export function createFranceTravailTransport(options: FranceTravailTransportOptions): FranceTravailTransport &
   Required<Pick<FranceTravailTransport, "search" | "detail" | "references">> {
   const fetcher = options.fetch ?? globalThis.fetch;
-  const timeoutMs = options.timeoutMs ?? 10_000;
-  if (!Number.isInteger(timeoutMs) || timeoutMs < 1 || timeoutMs > 10_000) throw failure("configuration");
+  const timeoutMs = options.timeoutMs ?? 30_000;
+  if (!Number.isInteger(timeoutMs) || timeoutMs < 1 || timeoutMs > 30_000) throw failure("configuration");
   const retryLimit = options.retryLimit ?? 2;
   if (retryLimit !== 0 && retryLimit !== 2) throw failure("configuration");
   const diagnostics: Diagnostic[] = [];
@@ -151,11 +151,16 @@ export function createFranceTravailTransport(options: FranceTravailTransportOpti
         const result = await Promise.race([work(), aborted]);
         if (retryMs === undefined) return result as T;
       } catch (error) {
-        if (timedOut) throw failure("timeout");
         if (outerSignal?.aborted) throw failure("cancelled");
-        // Only our allowlisted codes escape, never upstream messages, headers or causes.
-        if (error instanceof TransportFailure) throw error;
-        throw failure("response", response?.status);
+        if (timedOut) {
+          if (attempt === retryLimit) throw failure("timeout");
+          // Retry this request, preserving already collected pages and checks.
+          retryMs = retryDelay(null, attempt);
+        } else {
+          // Only our allowlisted codes escape, never upstream messages, headers or causes.
+          if (error instanceof TransportFailure) throw error;
+          throw failure("response", response?.status);
+        }
       } finally {
         clearTimeout(timer);
         controller.signal.removeEventListener("abort", rejectAbort);

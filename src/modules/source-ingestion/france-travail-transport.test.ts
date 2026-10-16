@@ -316,7 +316,7 @@ describe("France Travail backend transport", () => {
     const response = new Response(new ReadableStream<Uint8Array>({ start() {} }));
     const fetch = vi.fn<typeof globalThis.fetch>(() => phase === "fetch"
       ? new Promise<Response>(() => {}) : Promise.resolve(response));
-    const transport = createFranceTravailTransport({ authorize, credentials, fetch, timeoutMs: 20 });
+    const transport = createFranceTravailTransport({ authorize, credentials, fetch, timeoutMs: 20, retryLimit: 0 });
     const assertion = expect(transport("0-149")).rejects.toThrow("FRANCE_TRAVAIL_TRANSPORT_TIMEOUT");
     await vi.advanceTimersByTimeAsync(21);
     await assertion;
@@ -329,7 +329,7 @@ describe("France Travail backend transport", () => {
     let release: () => void = () => {};
     const authorize = () => new Promise<void>((resolve) => { release = resolve; });
     const fetch = vi.fn<typeof globalThis.fetch>();
-    const assertion = expect(createFranceTravailTransport({ authorize, credentials, fetch, timeoutMs: 10 })("0-149"))
+    const assertion = expect(createFranceTravailTransport({ authorize, credentials, fetch, timeoutMs: 10, retryLimit: 0 })("0-149"))
       .rejects.toThrow("FRANCE_TRAVAIL_TRANSPORT_TIMEOUT");
     await vi.advanceTimersByTimeAsync(11);
     await assertion;
@@ -457,4 +457,78 @@ it("retains neutral invalid-response and network reasons without guessed HTTP st
   await expect(transport("0-149")).rejects.toMatchObject({reason:"invalid-response",httpStatus:200});
   const network=createFranceTravailTransport({authorize:async()=>{},credentials,fetch:async()=>{throw new Error(SECRET);}});
   await expect(network("0-149")).rejects.toMatchObject({reason:"network",httpStatus:undefined});
+});
+
+it("retries a timed-out API page in place with the same token and bounded backoff",async()=>{
+  vi.useFakeTimers();
+  const fetch=vi.fn<typeof globalThis.fetch>()
+    .mockResolvedValueOnce(tokenResponse())
+    .mockImplementationOnce(()=>new Promise<Response>(()=>{}))
+    .mockResolvedValueOnce(searchResponse());
+  const authorize=vi.fn(async()=>{});
+  const transport=createFranceTravailTransport({authorize,credentials,fetch,timeoutMs:20});
+  const pending=transport("150-299");
+  await vi.advanceTimersByTimeAsync(21);
+  expect(await pending).toMatchObject({status:200});
+  expect(fetch.mock.calls.map(([url])=>String(url))).toEqual([FRANCE_TRAVAIL_TOKEN_URL,
+    `${FRANCE_TRAVAIL_SEARCH_URL}?range=150-299`,`${FRANCE_TRAVAIL_SEARCH_URL}?range=150-299`]);
+  expect(fetch.mock.calls[1][1]?.signal?.aborted).toBe(true);
+  expect(fetch.mock.calls[2][1]?.signal?.aborted).toBe(false);
+  expect(fetch.mock.calls[2][1]?.headers).toEqual(fetch.mock.calls[1][1]?.headers);
+  expect(authorize).toHaveBeenCalledTimes(3);
+  expect(delay).toHaveBeenCalledExactlyOnceWith(250,undefined,{signal:undefined});
+  expect(transport.drainDiagnostics?.()).toEqual([{code:"retry",attempt:1,retryAfterSeconds:0.25}]);
+  expect(vi.getTimerCount()).toBe(0);
+});
+
+it("exhausts at most three timeout attempts and sanitizes failure without leftover timers",async()=>{
+  vi.useFakeTimers();
+  const fetch=vi.fn<typeof globalThis.fetch>(()=>new Promise<Response>(()=>{}));
+  const transport=createFranceTravailTransport({authorize:async()=>{},credentials,fetch,timeoutMs:20});
+  const pending=expect(transport("0-149")).rejects.toMatchObject({reason:"timeout",message:"FRANCE_TRAVAIL_TRANSPORT_TIMEOUT"});
+  await vi.advanceTimersByTimeAsync(61);await pending;
+  expect(fetch).toHaveBeenCalledTimes(3);
+  expect(fetch.mock.calls.every(([,init])=>init?.signal?.aborted)).toBe(true);
+  expect(vi.mocked(delay).mock.calls.map(([milliseconds])=>milliseconds)).toEqual([250,500]);
+  expect(vi.getTimerCount()).toBe(0);
+});
+
+it("allows a slow successful API response beyond ten seconds within the bounded thirty-second deadline",async()=>{
+  vi.useFakeTimers();
+  const fetch=vi.fn<typeof globalThis.fetch>().mockResolvedValueOnce(tokenResponse())
+    .mockImplementationOnce(()=>new Promise<Response>(resolve=>setTimeout(()=>resolve(searchResponse()),15_000)));
+  const transport=createFranceTravailTransport({authorize:async()=>{},credentials,fetch});
+  const pending=transport("0-149");await vi.advanceTimersByTimeAsync(15_001);
+  expect(await pending).toMatchObject({status:200});expect(fetch).toHaveBeenCalledTimes(2);
+  expect(delay).not.toHaveBeenCalled();expect(vi.getTimerCount()).toBe(0);
+});
+
+it("retries a timed-out body only after canceling its stream",async()=>{
+  vi.useFakeTimers();const cancel=vi.fn();
+  const response=new Response(new ReadableStream<Uint8Array>({start(){},cancel}));
+  const fetch=vi.fn<typeof globalThis.fetch>().mockResolvedValueOnce(tokenResponse())
+    .mockResolvedValueOnce(response).mockResolvedValueOnce(searchResponse());
+  const transport=createFranceTravailTransport({authorize:async()=>{},credentials,fetch,timeoutMs:20});
+  const pending=transport('0-149');await vi.advanceTimersByTimeAsync(21);
+  expect(await pending).toMatchObject({status:200});expect(cancel).toHaveBeenCalledTimes(1);
+  expect(fetch).toHaveBeenCalledTimes(3);expect(vi.getTimerCount()).toBe(0);
+});
+
+it("rechecks approval before retrying a timed-out request",async()=>{
+  vi.useFakeTimers();
+  const authorize=vi.fn().mockResolvedValueOnce(undefined).mockRejectedValueOnce(new Error(SECRET));
+  const fetch=vi.fn<typeof globalThis.fetch>(()=>new Promise<Response>(()=>{}));
+  const transport=createFranceTravailTransport({authorize,credentials,fetch,timeoutMs:20});
+  const pending=expect(transport('0-149')).rejects.toThrow('FRANCE_TRAVAIL_TRANSPORT_AUTHORIZATION');
+  await vi.advanceTimersByTimeAsync(21);await pending;
+  expect(authorize).toHaveBeenCalledTimes(2);expect(fetch).toHaveBeenCalledTimes(1);
+});
+
+it("cancels timeout backoff without another HTTP request",async()=>{
+  vi.useFakeTimers();const controller=new AbortController();
+  vi.mocked(delay).mockImplementationOnce(async()=>{controller.abort(SECRET);throw new Error(SECRET)});
+  const fetch=vi.fn<typeof globalThis.fetch>(()=>new Promise<Response>(()=>{}));
+  const transport=createFranceTravailTransport({authorize:async()=>{},credentials,fetch,timeoutMs:20});
+  const pending=expect(transport('0-149',controller.signal)).rejects.toThrow('FRANCE_TRAVAIL_TRANSPORT_CANCELLED');
+  await vi.advanceTimersByTimeAsync(21);await pending;expect(fetch).toHaveBeenCalledTimes(1);
 });

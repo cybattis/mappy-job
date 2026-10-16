@@ -211,3 +211,31 @@ files. Typecheck and the production Docker build pass. The database volume and
 concurrency 4 and automatic scheduling enabled; the new previous-day collection
 is advancing on attempt 1 without retries. A completed live-day receipt has not
 yet been observed, so full collection duration and final publication are unclaimed.
+
+
+### API timeout recovery (2026-10-16)
+
+The owner reported `FRANCE_TRAVAIL_REQUEST_TIMEOUT`. The local stack was stopped
+when inspected, and its persisted report still showed a running collection at
+23,215 observations; no persisted timeout receipt was available for that run.
+Code inspection and failing authored regressions identified a recovery defect:
+the API transport stopped immediately at its ten-second deadline, leaving the
+operations manager to replay the entire collection instead of retrying that page.
+
+The transport now allows thirty seconds per request attempt and retries a timeout
+at the same URL up to twice, with fresh authorization and abort controllers and
+bounded backoff. This includes response-body timeouts. Previous pages and link
+checks stay prepared during those retries. Cancellation still stops immediately,
+and timeout/cancellation cleanup aborts the request and body. Exhausted timeout
+retries stop the operation without whole-collection replay; uncommitted data stays
+unpublished, the prior committed catalog/checkpoint is preserved, and scheduled
+recovery retains its fifteen-minute cadence. Application-link concurrency and
+its separate five-second transport deadline are unchanged.
+
+Verification: all 148 focused transport, operations and synchronization tests pass,
+along with typecheck and the production Docker build. Regressions cover recovery
+on a later page without repeated link checks, exactly three timeout attempts,
+exhaustion without whole-run retries or publication, body cancellation, revoked
+approval before retry, cancellation during backoff, acceptance of a fifteen-second
+response, and cleanup of timers/abort signals. Existing HTTP hint, permission,
+rollback and scheduling tests remain green.

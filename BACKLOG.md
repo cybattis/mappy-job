@@ -38,8 +38,10 @@ checkpoint/freshness advancement.
 Validated partial France Travail observations remain searchable for 24 hours
 with checked application links and an incomplete-coverage warning. Missing and
 rejected listings are not refreshed; full reconciliation remains separate.
-Short HTTP rate limits retry the affected request, preserving prepared work;
-exhausted HTTP retries defer or fail without replaying the whole collection.
+Short HTTP rate limits and API timeouts retry the affected request, preserving
+prepared work. API requests have a bounded 30-second deadline and at most two
+retries; exhausted HTTP or timeout retries defer or fail without replaying the
+whole collection.
 Malformed France Travail records are quarantined without discarding valid
 observations; rejected payloads are not stored or published.
 Running synchronization reports current-attempt counts, collection/save phase
