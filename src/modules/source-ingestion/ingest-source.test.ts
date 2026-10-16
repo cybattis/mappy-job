@@ -723,6 +723,7 @@ it("promotes only valid actively checked destinations and preserves prior state 
   const dependencies = { resolve: async () => ["8.8.8.8"], head: vi.fn(async () => ({ status: 200 })) };
   await ingestSource({ database, adapter: adapter(events([listing("one")])), policy, destinationDependencies: dependencies,
     baseRevision: 0, request: { runId: "checked", mode: "manual", checkpoint: null } });
+  await database.updateTable("application_destination").set({ last_checked_at: new Date(Date.now() - 86_400_001) }).execute();
   const before = await canonical();
   expect(before.listings[0]?.lifecycle).toBe("available");
   expect(before.destinations[0]?.check_status).toBe("valid");
@@ -784,4 +785,90 @@ it("refreshes unchanged destination checks without content history", async () =>
   expect(after.observations).toHaveLength(2);
   expect(after.observations.map((row) => row.content_hash)).toEqual([before.observations[0]?.content_hash, before.observations[0]?.content_hash]);
   expect(after.changes).toEqual(before.changes);
+});
+
+it.each([1, 2, 4, 16])("bounds active destination checks to configured concurrency %i", async concurrency => {
+  const started = deferred(); const release = deferred();
+  let active = 0, maximum = 0, calls = 0;
+  const dependencies = { resolve: async () => ["8.8.8.8"], head: vi.fn(async () => {
+    calls++; active++; maximum = Math.max(maximum, active);
+    if (active === concurrency) started.resolve();
+    await release.promise;
+    active--; return {status:200};
+  }) };
+  const pending = ingestSource({database,adapter:adapter(events(Array.from({length:20},(_,i)=>listing(`parallel-${i}`)))),
+    policy,destinationDependencies:dependencies,destinationCheckConcurrency:concurrency,
+    baseRevision:0,request:{runId:"parallel",mode:"manual",checkpoint:null}});
+  try {
+    await started.promise;
+    expect(active).toBe(concurrency); expect(calls).toBe(concurrency);
+    expect(await database.selectFrom("job_listing").selectAll().execute()).toEqual([]);
+  } finally { release.resolve(); }
+  expect(await pending).toMatchObject({complete:true,counts:{accepted:20}});
+  expect(maximum).toBe(concurrency); expect(active).toBe(0); expect(calls).toBe(20);
+});
+
+it("reuses only fresh successful checks for the same Source identity and exact approved URL without refreshing their timestamp", async () => {
+  const dependencies = {resolve:vi.fn(async()=>["8.8.8.8"]),head:vi.fn(async()=>({status:200}))};
+  const run = (runId:string, baseRevision:number, observations:Observation[]) => ingestSource({database,
+    adapter:adapter(events(observations)),policy,destinationDependencies:dependencies,destinationCheckConcurrency:4,
+    baseRevision,request:{runId,mode:"manual",checkpoint:baseRevision ? one : null}});
+  await run("cache-initial",0,[listing("one")]);
+  const checkedAt = new Date(Date.now()-60_000);
+  await database.updateTable("application_destination").set({last_checked_at:checkedAt}).execute();
+  dependencies.resolve.mockClear(); dependencies.head.mockClear();
+  await run("cache-fresh",1,[listing("one",{title:"Updated content, unchanged URL"})]);
+  expect(dependencies.resolve).not.toHaveBeenCalled(); expect(dependencies.head).not.toHaveBeenCalled();
+  expect((await canonical()).destinations[0]?.last_checked_at).toEqual(checkedAt);
+  expect((await canonical()).listings[0]?.lifecycle).toBe("available");
+  await run("cache-different-identity",2,[listing("two",{applicationUrls:["https://jobs.example.org/apply/one"]})]);
+  expect(dependencies.head).toHaveBeenCalledTimes(1);
+  await run("cache-changed-url",3,[listing("one",{applicationUrls:["https://jobs.example.org/apply/changed"]})]);
+  expect(dependencies.head).toHaveBeenCalledTimes(2);
+});
+
+it.each(["expired","future","invalid","pending","failure"] as const)("does not reuse %s destination evidence",async evidence=>{
+  const dependencies = {resolve:vi.fn(async()=>["8.8.8.8"]),head:vi.fn(async()=>({status:200}))};
+  const run = (runId:string, baseRevision:number) => ingestSource({database,adapter:adapter(events([listing("one")])),
+    policy,destinationDependencies:dependencies,destinationCheckConcurrency:4,baseRevision,
+    request:{runId,mode:"manual",checkpoint:baseRevision?one:null}});
+  await run("cache-seed",0);
+  await database.updateTable("application_destination").set({
+    last_checked_at:new Date(Date.now()+(evidence==="expired"?-86_400_000:evidence==="future"?60_000:-60_000)),
+    check_status:evidence==="invalid"?"invalid":evidence==="pending"?"pending":"valid",
+    failure_code:evidence==="failure"?"transport-error":null,
+  }).execute();
+  dependencies.head.mockClear();
+  await run("cache-recheck",1);
+  expect(dependencies.head).toHaveBeenCalledExactlyOnceWith(expect.objectContaining({hostname:"jobs.example.org"}));
+  expect((await canonical()).destinations[0]).toMatchObject({check_status:"valid",failure_code:null});
+});
+
+it("does not publish a cached success invalidated before the write transaction",async()=>{
+  const dependencies = {resolve:vi.fn(async()=>["8.8.8.8"]),head:vi.fn(async()=>({status:200}))};
+  await ingestSource({database,adapter:adapter(events([listing("one")])),policy,destinationDependencies:dependencies,
+    baseRevision:0,request:{runId:"cache-seed",mode:"manual",checkpoint:null}});
+  dependencies.head.mockClear();
+  const source:SourceAdapter = {sourceKey:"france-travail",collect:async function*(){
+    yield* events([listing("one")]);
+    // The manifest flushes prepared checks; mutate current proof before commit.
+    await database.updateTable("application_destination").set({check_status:"invalid",failure_code:"gone"}).execute();
+  }};
+  await ingestSource({database,adapter:source,policy,destinationDependencies:dependencies,destinationCheckConcurrency:4,
+    baseRevision:1,request:{runId:"cache-invalidated",mode:"manual",checkpoint:one}});
+  expect(dependencies.head).not.toHaveBeenCalled();
+  expect((await canonical()).listings[0]).toMatchObject({lifecycle:"suppressed",suppression_reason:"destination-unchecked"});
+  expect((await canonical()).destinations[0]?.check_status).not.toBe("valid");
+});
+
+it("drains concurrent checks on cancellation without committing prepared listings",async()=>{
+  const controller = new AbortController(); const started = deferred(); const release = deferred(); let active=0;
+  const dependencies = {resolve:async()=>["8.8.8.8"],head:async()=>{
+    active++; if(active===4)started.resolve(); await release.promise; active--; return {status:200};
+  }};
+  const pending = expect(ingestSource({database,adapter:adapter(events(Array.from({length:5},(_,i)=>listing(`cancel-${i}`)))),
+    policy,destinationDependencies:dependencies,destinationCheckConcurrency:4,baseRevision:0,
+    request:{runId:"parallel-cancel",mode:"manual",checkpoint:null,signal:controller.signal}})).rejects.toThrow("Source ingestion cancelled");
+  await started.promise; controller.abort(); release.resolve(); await pending;
+  expect(active).toBe(0); expect((await canonical()).listings).toEqual([]);
 });

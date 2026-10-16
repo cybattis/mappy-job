@@ -126,6 +126,7 @@ it("synchronizes nationwide FT beyond offset cap, browses real HTTP, replays and
     await expect(synchronize("ft-journey-detail-failure")).rejects.toThrow("Source ingestion failed");
     expect(await snapshot()).toEqual(stable);
     replay.fail(null); replay.exclude(null); retryDestination = true;
+    await database.updateTable("application_destination").set({last_checked_at:new Date(Date.now()-86_400_001)}).execute();
     expect(await synchronize("ft-journey-destination-failure")).toMatchObject({complete:true,status:"completed",counts:{accepted:3201,withdrawn:0}});
     const pendingDestinations = await snapshot();
     expect(pendingDestinations.listings.every(row=>row.lifecycle==='suppressed'&&row.suppression_reason==='destination-unchecked')).toBe(true);

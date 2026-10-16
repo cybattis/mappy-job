@@ -9,7 +9,8 @@ import { evaluateSourcePermission, type SourceRegistryEntry } from "./permission
 import { prepareObservation, type PreparationPolicy, type PreparedObservation } from "./prepare-observation.js";
 import { adapterFailureSchema, readAdapterFailure, validateCollectionManifest } from "./adapter-contract.js";
 import { PreparedSpool, PREPARED_RECORD_LIMIT } from "./prepared-spool.js";
-import { checkDestination, type DestinationDependencies } from "./check-destination.js";
+import { destinationCheckConcurrency, type DestinationDependencies } from "./check-destination.js";
+import { checkDestinationBatch } from "./destination-check-batch.js";
 import { isSafeSourceListingIdentity } from "./source-listing-identity.js";
 import { pruneFailedRuns } from "./failed-runs.js";
 
@@ -59,6 +60,7 @@ export type SourceIngestionOptions = {
   database: Kysely<DatabaseSchema>; adapter: SourceAdapter; request: CollectionRequest;
   policy: PreparationPolicy; baseRevision: number; destinationDependencies?: DestinationDependencies;
   allowPartialObservations?: boolean;
+  destinationCheckConcurrency?: number;
   onProgress?: (progress: SourceIngestionProgress) => Promise<void>;
 };
 export class SourceIngestionError extends Error {
@@ -121,6 +123,7 @@ export async function ingestSource(options: SourceIngestionOptions): Promise<Sou
       throw new SourceIngestionError("Invalid source ingestion request");
     }
     assertActive(request);
+    const concurrency = destinationCheckConcurrency(options.destinationCheckConcurrency ?? 1);
     const started = new Date();
     const registry = assertPermission(await database.selectFrom("source_registry").selectAll()
       .where("source_key", "=", sourceKey).executeTakeFirst());
@@ -157,6 +160,21 @@ export async function ingestSource(options: SourceIngestionOptions): Promise<Sou
     let terminal = false;
     const progress = async (phase: SourceIngestionProgress["phase"]) => options.onProgress?.({ phase,
       counts: { fetched, accepted, quarantined, updated: 0, withdrawn: 0 } });
+    const batch: PreparedObservation[] = [];
+    const flush = async () => {
+      for await (const prepared of checkDestinationBatch({ database, sourceKey, observations: batch.splice(0), policy,
+        dependencies: options.destinationDependencies, concurrency, signal: request.signal })) {
+        assertActive(request);
+        if (prepared.kind === "listing" && !options.allowPartialObservations &&
+            prepared.destinationChecks?.some(check => check.result.status === "retry")) throw new SourceIngestionError("Source destination check failed");
+        await observations.append(prepared);
+        fetched++; failureCounts.fetched++;
+        if (prepared.kind === "listing") { accepted++; failureCounts.accepted++; }
+        if (prepared.kind === "rejected") { quarantined++; failureCounts.quarantined++; if (prepared.sourceListingId === null) unidentifiedRejections++; }
+        if (prepared.kind === "deleted") deleted.push(prepared.sourceListingId);
+        await progress("collecting");
+      }
+    };
     await progress("collecting");
     for await (const event of adapter.collect({ ...request })) {
       assertActive(request);
@@ -170,26 +188,8 @@ export async function ingestSource(options: SourceIngestionOptions): Promise<Sou
           if (identities.has(prepared.sourceListingId)) throw new SourceIngestionError("Duplicate source observation identity");
           identities.add(prepared.sourceListingId);
         }
-        if (prepared.kind === "listing" && options.destinationDependencies && prepared.safety.status === "pending-active-checks") {
-          const checks = [];
-          for (const destination of prepared.destinations.applications) {
-            assertActive(request);
-            const rule = policy.applicationUrlRules?.find((candidate) => candidate.hostname === destination.hostname);
-            if (!rule) throw new SourceIngestionError("Source ingestion denied: invalid URL policy");
-            const result = await checkDestination(destination.url, rule, options.destinationDependencies);
-            // Observation-only imports can retain an unchecked destination as
-            // pending/suppressed. One job host failure must not replay the batch.
-            if (result.status === "retry" && !options.allowPartialObservations) throw new SourceIngestionError("Source destination check failed");
-            checks.push({ url: destination.url, result, checkedAt: new Date().toISOString() });
-          }
-          prepared.destinationChecks = checks;
-        }
-        await observations.append(prepared);
-        fetched++; failureCounts.fetched++;
-        if (prepared.kind === "listing") { accepted++; failureCounts.accepted++; }
-        if (prepared.kind === "rejected") { quarantined++; failureCounts.quarantined++; if (prepared.sourceListingId === null) unidentifiedRejections++; }
-        if (prepared.kind === "deleted") deleted.push(prepared.sourceListingId);
-        await progress("collecting");
+        batch.push(prepared);
+        if (batch.length >= (concurrency === 1 ? 1 : 64)) await flush();
       } else if (event.kind === "diagnostic") {
         if (++diagnostics > MAX_DIAGNOSTICS) throw new SourceIngestionError("Source ingestion diagnostic limit exceeded");
         const parsed = diagnosticSchema.safeParse(event.diagnostic);
@@ -201,6 +201,7 @@ export async function ingestSource(options: SourceIngestionOptions): Promise<Sou
         if (!parsed.success) throw new SourceIngestionError("Invalid source manifest");
         manifest = parsed.data;
         terminal = true;
+        await flush();
       } else throw new SourceIngestionError("Invalid source collection event");
     }
     assertActive(request);

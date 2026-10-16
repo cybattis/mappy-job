@@ -344,3 +344,20 @@ it("rejects committed run-key reuse with a different collection scope without re
   expect(replay.calls).toHaveLength(calls);
   expect(await snapshot()).toEqual(before);
 });
+
+it("uses the configured France Travail link-check concurrency",async()=>{
+  const replay=createFranceTravailReplay(5);
+  let release!:()=>void,ready!:()=>void;
+  const held=new Promise<void>(resolve=>{release=resolve});
+  const entered=new Promise<void>(resolve=>{ready=resolve});
+  let active=0,maximum=0,calls=0;
+  const pending=synchronizeFranceTravail({database,runId:"configured-workers",
+    env:{...replay.env,FRANCE_TRAVAIL_LINK_CHECK_CONCURRENCY:"2"},fetch:replay.fetch,
+    destinationDependencies:{...destinations,head:async()=>{
+      active++;calls++;maximum=Math.max(maximum,active);if(active===2)ready();
+      await held;active--;return {status:200};
+    }}});
+  try {await entered;expect(calls).toBe(2);expect(active).toBe(2)} finally{release()}
+  expect(await pending).toMatchObject({complete:true,counts:{accepted:5}});
+  expect(maximum).toBe(2);expect(calls).toBe(5);expect(active).toBe(0);
+});

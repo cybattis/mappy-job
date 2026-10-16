@@ -30,6 +30,29 @@ To apply application fixes to an existing project, keep the same project name an
 docker compose --project-name mappy-job-first-slice --env-file /absolute/path/to/private.env up -d --build app
 ```
 
+Application-link checks use four concurrent workers and a private reusable HTTPS
+connection pool per synchronization run. Set `FRANCE_TRAVAIL_LINK_CHECK_CONCURRENCY`
+in the private environment file to any integer from `1` to `16`, then recreate the
+application service to apply it. For the default Compose project, a one-off
+configuration override is:
+
+```sh
+FRANCE_TRAVAIL_LINK_CHECK_CONCURRENCY=8 docker compose up -d --no-deps app
+```
+
+Start with the default `4`; reduce the value if application destinations rate-limit
+checks. The setting bounds active checks and pooled HTTPS sockets. A destination
+429 imposes a per-host cooldown: short hints are awaited, while long or unsupported
+hints leave subsequent checks pending without sending more requests during that
+run. Pending listings remain suppressed and can be checked by a later collection.
+
+An exact approved application URL for the same Source listing can reuse a stored
+successful check less than 24 hours old. Reuse keeps its original check time;
+changed URLs, expired/future checks, pending checks and failures need a new check.
+Publication revalidates cached evidence inside the write transaction, so an
+intervening invalidation cannot make a listing available. Source approval,
+DNS/IP pinning, certificate verification and redirect restrictions still apply.
+
 After a failed manual synchronization, inspect **Last sanitized error** and expand **Last synchronization run** on the France Travail page. Authentication and API-access errors identify credential or application-access failures and stop after one attempt. Temporary network, timeout, retryable HTTP and incomplete-coverage failures retain bounded retries. The run's optional `failure` records only a validated reason and HTTP status; provider bodies, credentials and exception text remain excluded. Existing generic failure codes may describe runs made before this fix; retry after rebuilding to obtain current evidence. Failed collection preserves the previously committed catalog and checkpoint.
 
 For `FRANCE_TRAVAIL_COVERAGE_INCOMPLETE`, newer runs also report
@@ -49,7 +72,7 @@ The browser component journey inspects a France Travail Job Listing, its dates, 
 
 Replaying a completed operation leaves canonical state and ingestion receipts unchanged and makes no upstream requests. A previous-day update reobserves eligible authored records, preserves the committed checkpoint and complete-reconciliation freshness, and retains unseen identities. Malformed records are quarantined; a valid terminal partial import may save other observed records without advancing the complete checkpoint or withdrawing missing jobs. Failed retrieval and unexpected provider exceptions preserve canonical records and checkpoint; failed operation status contains only sanitized error codes.
 
-The separate nationwide module proof confirms deletions through detail responses and removes body, normalized values, destinations, and location projection while retaining a minimal tombstone. The current three-day live workflow never treats omitted listings as deletions. France Travail listings become stale after 24 hours without a validated observation, disappear from list/detail, and cause the mounted status poll to clear a selected Apply link. A new checked observation can restore its listing during an incremental or partial import; missing and rejected jobs are not refreshed. Incomplete Source coverage remains degraded. Recovery preserves explicit owner suppression, and a listing without a permitted, successfully checked application gateway remains suppressed.
+The separate nationwide module proof confirms deletions through detail responses and removes body, normalized values, destinations, and location projection while retaining a minimal tombstone. The current previous-day live workflow never treats omitted listings as deletions. France Travail listings become stale after 24 hours without a validated observation, disappear from list/detail, and cause the mounted status poll to clear a selected Apply link. A new checked observation can restore its listing during an incremental or partial import; missing and rejected jobs are not refreshed. Incomplete Source coverage remains degraded. Recovery preserves explicit owner suppression, and a listing without a permitted, successfully checked application gateway remains suppressed.
 
 A verified post-recovery backup restores canonical and checkpoint evidence without fixture credentials, raw provider exception text, or omitted contact data. Restarting PostgreSQL, the HTTP server, and the operations manager preserves canonical state, committed checkpoint, operation report, and scheduling cooldown. The separate Compose proof verifies real application-process restart and private database networking. The credential-exclusion proof scans actual builder context, served browser assets, HTTP responses, database, application logs, and decoded backups with credential sentinels.
 

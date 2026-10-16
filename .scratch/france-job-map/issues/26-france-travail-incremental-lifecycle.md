@@ -172,3 +172,42 @@ not opt into observation imports retain their fail/rollback behavior. Focused
 proof includes destination 503/429/network failures, suppression, replay,
 recovery, calendar/DST boundaries, scoped completeness, unchanged full
 reconciliation, SQL rollback and the existing 3,201-record journey.
+
+
+### Synchronization speed and configurable link checks (2026-10-16)
+
+The owner requested the largest synchronization speed gains and a parameter for
+concurrent link checks. `FRANCE_TRAVAIL_LINK_CHECK_CONCURRENCY` accepts integers
+1–16 and defaults to 4. Compose forwards it; startup rejects invalid settings with
+a sanitized configuration error. France Travail passes it to the ingestion worker
+limit and the per-run HTTPS socket pool. Generic ingestion retains its serial
+default unless a caller explicitly supplies a limit.
+
+The transport reuses native keep-alive connections only within the same checked
+hostname and pinned IP, preserving certificate, DNS, redirect and timeout guards.
+It honors short destination 429 cooldowns; longer or unsupported hints defer
+further checks for that host during the run. Deferred checks remain pending and
+their listings stay suppressed. Owned pools close after success, failure or cancel.
+
+Ingestion reuses only successful, failure-free checks less than 24 hours old for
+the same Source identity and exact approved URL. Reuse preserves the original
+check timestamp. Expired, future, changed, invalid or pending evidence requires a
+new active check. Publication locks and revalidates cached evidence inside the
+write transaction, preventing an intervening invalidation from republishing it.
+Concurrent checks retain serial spool writes and atomic publication/rollback.
+
+A read-only benchmark checked the same 12 already approved live application URLs.
+All 12 passed in both modes. Serial checks with separate connections took 2,529 ms
+and 12 HTTPS connections; four pooled workers took 578 ms and four connections.
+This small sample measures link checking only and does not predict complete-sync
+duration. No provider payloads or credentials were recorded.
+
+Verification passes: 320 focused ingestion/transport/operations/config tests, then
+47 tests covering the final transport and France Travail configuration changes
+(including the two added cases), plus 19 tests across the two catalog journeys,
+readiness and PostGIS harness. The unique focused total is 341 tests across 11
+files. Typecheck and the production Docker build pass. The database volume and
+147 previously available listings are preserved. The rebuilt live app runs with
+concurrency 4 and automatic scheduling enabled; the new previous-day collection
+is advancing on attempt 1 without retries. A completed live-day receipt has not
+yet been observed, so full collection duration and final publication are unclaimed.

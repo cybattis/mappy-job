@@ -1,3 +1,4 @@
+import { retryHintSeconds } from "./retry-after.js";
 import { readFranceTravailCredentials } from "./france-travail-credentials.js";
 import { setTimeout as delay } from "node:timers/promises";
 import { AdapterFailure, type AdapterFailureDetails, type Diagnostic } from "./adapter.js";
@@ -42,18 +43,6 @@ const object = (value: unknown): value is Record<string, unknown> =>
   value !== null && typeof value === "object" && !Array.isArray(value);
 const cancelBody = (response: Response): void => { void response.body?.cancel().catch(() => {}); };
 
-function retryHintSeconds(value: string | null): number | undefined {
-  if (!value) return undefined;
-  // Oversized hints cannot safely authorize an earlier retry.
-  if (value.length > 128) return Infinity;
-  if (/^\d+(?:\.\d+)?$/.test(value)) {
-    const seconds = Number(value);
-    // Numeric overflow still expresses an unsupported provider minimum, not permission to retry.
-    return Number.isFinite(seconds) ? seconds : Infinity;
-  }
-  const milliseconds = Date.parse(value) - Date.now();
-  return Number.isFinite(milliseconds) ? Math.max(0, milliseconds / 1_000) : undefined;
-}
 function retryDelay(value: string | null, attempt: number): number {
   const hint = retryHintSeconds(value);
   return hint !== undefined ? Math.min(MAX_RETRY_DELAY_MS, hint * 1_000)

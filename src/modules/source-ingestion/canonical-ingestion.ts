@@ -43,6 +43,17 @@ export async function writeCanonicalObservations(tx: Transaction<DatabaseSchema>
     if (observation.kind === "listing" && id === undefined) {
       const originals = observation.originals;
       const publishedAt = normalizedDate(observation, "publishedAt");
+      if (observation.destinationChecks?.some(check => check.cached)) {
+        const current = existing ? await tx.selectFrom("application_destination").select(["url", "check_status", "last_checked_at", "failure_code"])
+          .where("job_listing_id", "=", existing.id).forUpdate().execute() : [];
+        observation.destinationChecks = observation.destinationChecks.map(check => {
+          if (!check.cached || current.some(row => row.url === check.url && row.check_status === "valid" && row.failure_code === null &&
+              row.last_checked_at?.toISOString() === check.checkedAt && row.last_checked_at.getTime() > Date.now() - 86_400_000 &&
+              row.last_checked_at.getTime() <= Date.now())) return check;
+          // Never overwrite a newer invalidation with an earlier cached success.
+          return { ...check, result: { status: "retry" as const, code: "transport-error" as const } };
+        });
+      }
       const checked = observation.destinationChecks;
       const publication = listingPublication(observation);
       const explicitSuppression = existing?.suppression_reason &&

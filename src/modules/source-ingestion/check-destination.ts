@@ -15,6 +15,12 @@ export type HeadRequest = Readonly<{
   redirect: "manual";
 }>;
 export type HeadResponse = Readonly<{ status: number; location?: string }>;
+
+export function destinationCheckConcurrency(value: unknown = 4): number {
+  if ((typeof value !== "number" && typeof value !== "string") || !/^[1-9]\d*$/.test(String(value)) ||
+      !Number.isSafeInteger(Number(value)) || Number(value) > 16) throw new Error("Invalid destination check concurrency");
+  return Number(value);
+}
 export type DestinationDependencies = Readonly<{
   resolve: (hostname: string) => Promise<readonly string[]>;
   head: (request: HeadRequest) => Promise<HeadResponse>;

@@ -45,7 +45,7 @@ describe("buildLiveReadinessDependencies", () => {
       const deps = buildLiveReadinessDependencies({
         db,
         config: {
-          APP_HOST: "127.0.0.1", APP_PORT: 3080, FRANCE_TRAVAIL_SYNC_ENABLED: false,
+          APP_HOST: "127.0.0.1", APP_PORT: 3080, FRANCE_TRAVAIL_SYNC_ENABLED: false, FRANCE_TRAVAIL_LINK_CHECK_CONCURRENCY: 4,
           DATABASE_URL: "postgres://localhost/unused", BACKUP_DIR: "./backups",
         },
       });
@@ -65,7 +65,7 @@ describe("buildLiveReadinessDependencies", () => {
       const deps = buildLiveReadinessDependencies({
         db,
         config: {
-          APP_HOST: "127.0.0.1", APP_PORT: 3080, FRANCE_TRAVAIL_SYNC_ENABLED: false,
+          APP_HOST: "127.0.0.1", APP_PORT: 3080, FRANCE_TRAVAIL_SYNC_ENABLED: false, FRANCE_TRAVAIL_LINK_CHECK_CONCURRENCY: 4,
           DATABASE_URL: "postgres://localhost/unused", BACKUP_DIR: "./backups",
           FRANCE_TRAVAIL_ACCEPTED_TERMS_VERSION: "old-version",
           LA_BONNE_ALTERNANCE_ACCEPTED_TERMS_VERSION: "fixture-terms-v1",
@@ -105,7 +105,7 @@ describe("buildLiveReadinessDependencies", () => {
   it("inspects credentials from environment without returning secret values", async () => {
     const deps = buildLiveReadinessDependencies({
       config: {
-        APP_HOST: "127.0.0.1", FRANCE_TRAVAIL_SYNC_ENABLED: false,
+        APP_HOST: "127.0.0.1", FRANCE_TRAVAIL_SYNC_ENABLED: false, FRANCE_TRAVAIL_LINK_CHECK_CONCURRENCY: 4,
         APP_PORT: 3080,
         DATABASE_URL: "postgres://localhost/test",
         BACKUP_DIR: "./backups",
@@ -128,7 +128,7 @@ describe("buildLiveReadinessDependencies", () => {
   it("marks missing credentials when environment variables are unset", async () => {
     const deps = buildLiveReadinessDependencies({
       config: {
-        APP_HOST: "127.0.0.1", FRANCE_TRAVAIL_SYNC_ENABLED: false,
+        APP_HOST: "127.0.0.1", FRANCE_TRAVAIL_SYNC_ENABLED: false, FRANCE_TRAVAIL_LINK_CHECK_CONCURRENCY: 4,
         APP_PORT: 3080,
         DATABASE_URL: "postgres://localhost/test",
         BACKUP_DIR: "./backups",

@@ -75,7 +75,7 @@ describe("PostGIS Integration Test Harness", () => {
             .executeTakeFirstOrThrow()).id).toBe(listingId);
 
           const config = {
-            APP_HOST: "127.0.0.1", FRANCE_TRAVAIL_SYNC_ENABLED: false,
+            APP_HOST: "127.0.0.1", FRANCE_TRAVAIL_SYNC_ENABLED: false, FRANCE_TRAVAIL_LINK_CHECK_CONCURRENCY: 4,
             APP_PORT: 3082,
             DATABASE_URL: isolated.connectionString,
             BACKUP_DIR: tmpBackupDir,

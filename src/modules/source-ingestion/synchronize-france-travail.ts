@@ -11,6 +11,7 @@ import { createPinnedDestinationDependencies } from "./pinned-destination-transp
 import { withFranceTravailLock } from "./france-travail-lock.js";
 import type { CollectionRequest, Diagnostic } from "./adapter.js";
 import { z } from "zod";
+import { destinationCheckConcurrency } from "./check-destination.js";
 
 export { franceTravailPolicy } from "./france-travail-policy.js";
 
@@ -34,6 +35,7 @@ export async function synchronizeFranceTravail(options: FranceTravailSynchroniza
   try {
   return await withFranceTravailLock(options.database, async (database) => {
   const { runId, signal } = options;
+  const concurrency = destinationCheckConcurrency((options.env ?? process.env).FRANCE_TRAVAIL_LINK_CHECK_CONCURRENCY);
   const scope = options.creationWindow ? "incremental" : options.scope ?? "complete";
   const authorize = async (): Promise<void> => {
     signal?.throwIfAborted();
@@ -85,11 +87,13 @@ export async function synchronizeFranceTravail(options: FranceTravailSynchroniza
   }
   const state = previous ? undefined : await database.selectFrom("source_sync_state").selectAll()
     .where("source_key", "=", "france-travail").executeTakeFirst();
-  return await ingestSource({ database, adapter, policy: franceTravailPolicy, allowPartialObservations: true,
+  const pinned = options.destinationDependencies ? undefined : createPinnedDestinationDependencies({ signal, concurrency });
+  try { return await ingestSource({ database, adapter, policy: franceTravailPolicy, allowPartialObservations: true,
     onProgress: emitProgress,
-    destinationDependencies: options.destinationDependencies ?? createPinnedDestinationDependencies({ signal }),
+    destinationDependencies: options.destinationDependencies ?? pinned, destinationCheckConcurrency: concurrency,
     baseRevision: previous?.base_revision ?? state?.revision ?? 0,
     request: { runId, mode: options.mode ?? "manual", checkpoint: previous ? previous.base_checkpoint : state?.checkpoint ?? null, signal } });
+  } finally { pinned?.close(); }
   });
   } catch (error: unknown) {
     if (options.signal?.aborted) throw new SourceIngestionError("Source ingestion cancelled");

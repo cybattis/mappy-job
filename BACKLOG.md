@@ -45,6 +45,16 @@ observations; rejected payloads are not stored or published.
 Running synchronization reports current-attempt counts, collection/save phase
 and the last observed activity time; retries reset counts and receipt identity.
 
+Application-link checks now run in parallel, defaulting to four workers. Configure
+`FRANCE_TRAVAIL_LINK_CHECK_CONCURRENCY` from 1 to 16 and recreate the app service.
+Each run reuses bounded, hostname/IP-pinned HTTPS connections. Fresh successful
+checks for the same Source listing and exact approved URL are reused without
+refreshing their original timestamps; expired, changed or failed evidence is checked
+again. Cached evidence is revalidated before publication. A 12-link live sample
+passed every check and took 2.529 seconds with serial, separate connections versus
+0.578 seconds with four pooled workers (12 versus four HTTPS connections). This
+measures destination checking only, not a complete synchronization.
+
 The most recent full `pnpm test:owner-journey` run passed typecheck, build, 928 tests across 53
 files, three Chromium journeys, disposable startup/restart and credential
 exclusion, including the owner-approved partial-availability policy. See the [real search journey](docs/real-search-journey.md)

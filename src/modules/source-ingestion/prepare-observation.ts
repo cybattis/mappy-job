@@ -52,7 +52,7 @@ export type PreparedListing = {
     status: "suppression-needed";
     code: "unsafe-destination" | "missing-destination" | "outside-territory" | "unresolved-territory";
   };
-  destinationChecks?: { url: string; result: import("./check-destination.js").DestinationResult; checkedAt: string }[];
+  destinationChecks?: { url: string; result: import("./check-destination.js").DestinationResult; checkedAt: string; cached?: true }[];
   contentHash: string;
 };
 
