@@ -438,7 +438,8 @@ real-data journeys, including native browser zoom.
 
 - Live transport: LBA authenticated retrieval and live ingestion/staging/finalization
   wiring remain unshipped. France Travail transport passed an owner-authorized
-  one-row live smoke probe; live end-to-end ingestion remains unverified.
+  one-row live smoke probe and a bounded live partial import. Nationwide complete
+  live ingestion remains unverified.
 - France Travail live verification: complete observed nationwide coverage is now
   verified through sanitized replay. A credentialed full live run and atomic
   provider snapshot remain unverified; mutable views may require retry.
@@ -454,3 +455,20 @@ real-data journeys, including native browser zoom.
 
 Runtime readiness reports prerequisites, not completion of these live features.
 Legal metadata review is deferred work, not the custom acceptance runtime gate.
+
+## Live partial catalog verification, 2026-10-16
+
+The owner-authorized Compose runtime now serves 147 real Available France
+Travail listings from a bounded 150-observation import. All Available listings
+passed production pinned application-link checks; one outside-territory and two
+unresolved-territory listings remain suppressed. The import is committed but
+explicitly incomplete. Source health is degraded, full reconciliation/checkpoint
+remain null, and no listing was withdrawn. Automatic synchronization is enabled.
+
+Live Chromium proof covers Source filtering, 50-to-100 result pagination,
+Source details and the checked application link, and a 390 px viewport with no
+document overflow. The real Source title also exposed internal clipping; detail
+sheet text now wraps, verified against that same live title. Client build and
+all three isolated Chromium journeys pass after the CSS change. IGN tile failure
+remains visible with the list/detail/application flow preserved. Ticket 31
+still awaits owner confirmation of the real-data journey and actual browser zoom.

@@ -96,3 +96,22 @@ Chromium journeys, typecheck/build and isolated runtime/privacy proofs. The
 Source warning explicitly discloses incomplete coverage. Owner confirmation of
 the real-data and actual browser-zoom journey is still required; the policy
 choice and automated tests do not satisfy that confirmation.
+
+Live verification on 2026-10-16: deployed the checked origin-link mapper and
+owner-approved partial-availability policy to the existing Compose runtime.
+The obsolete uncommitted attempt was cancelled; the database then contained zero
+canonical listings. A bounded production import fetched 150 real observations,
+committed 147 Available listings with successful pinned application-link checks,
+and suppressed three for outside/unresolved territory. Source health is degraded;
+the complete timestamp and checkpoint remain null, with no withdrawals.
+Scheduled synchronization was restored and its enabled flag verified.
+
+Live Chromium checks loaded 50 cards, paginated to 100, opened Source details and
+verified the checked official application link, with a 390 px document width at
+a 390 px viewport. A real long Source title exposed 39 px of internal overflow;
+the detail sheet now wraps unbroken Source text. The same live title measures
+354 px for both client and scroll width after deployment. Production client
+build and all three existing Chromium journeys pass. IGN tile retrieval fails
+in this environment; markers, list, detail and the explicit fallback remain
+usable. No Possible Duplicate decision was invented for this sample. The owner
+confirmation criterion remains unchecked, including actual browser zoom.

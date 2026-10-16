@@ -41,6 +41,15 @@ files, three Chromium journeys, disposable startup/restart and credential
 exclusion, including the owner-approved partial-availability policy. See the [real search journey](docs/real-search-journey.md)
 and [owner runtime guide](docs/first-slice-owner-journey.md).
 
+An owner-authorized live partial import on 2026-10-16 committed 150 observations:
+147 listings have checked application links and are searchable; three remain
+suppressed by territory checks. Coverage is explicitly incomplete, with no full
+reconciliation or checkpoint advanced. Scheduled synchronization is enabled.
+Live browser checks cover 50-to-100 pagination, Source details/application links
+and 390 px layout; long Source titles now wrap inside the detail sheet. All three
+Chromium journeys pass after that CSS fix. Owner confirmation of the real-data
+journey and actual browser zoom remains outstanding for ticket 31.
+
 Remaining implementation is tracked in issues 28–37. Issue 28 is in progress
 with offline La bonne alternance groundwork; production synchronization remains
 open. Geography, real search, ranking and grouping are verified in issues 29,

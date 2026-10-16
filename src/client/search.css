@@ -285,6 +285,7 @@
 .search-sheet article {
   border-top: 1px solid #bcc7b5;
   padding: 16px 0;
+  overflow-wrap: anywhere;
 }
 .search-sheet .catalog-description {
   white-space: pre-wrap;
