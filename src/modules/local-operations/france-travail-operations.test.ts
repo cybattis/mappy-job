@@ -129,7 +129,7 @@ it("reports current observations before commit and activity during bounded pagin
     progress: { phase: 'committing' },
   } });
 });
-it("clears previous-attempt counts and receipt while a retry is collecting", async () => {
+it("retains collected counts and checks while a failed network request retries", async () => {
   const replay = createFranceTravailReplay(151);
   let release!: () => void;
   let ready!: () => void;
@@ -139,17 +139,23 @@ it("clears previous-attempt counts and receipt while a retry is collecting", asy
   const fetch: typeof globalThis.fetch = async (input, init) => {
     const url = new URL(String(input));
     if (!failed && url.searchParams.get('range') === '150-150') { failed = true; throw new Error('PRIVATE_NETWORK_ERROR'); }
-    if (failed && url.pathname.endsWith('/access_token')) { ready(); await held; }
+    if (failed && url.searchParams.get('range') === '150-150') { ready(); await held; }
     return replay.fetch(input, init);
   };
-  const operations = manager(replay, { fetch, sleep: async () => undefined });
+  const head=vi.fn(async()=>{clock=new Date(clock.getTime()+100);return {status:200};});
+  const operations = manager(replay, { fetch, sleep: async () => undefined, destinationDependencies:{...destinations,head} });
   const pending = operations.runNow({ runId: 'retry-progress' });
   try {
     await entered;
-    expect((await operations.status()).lastRun).toMatchObject({ attempts: 2, retries: 1, status: 'running',
-      ingestionRunId: null, counts: { fetched: 0, accepted: 0, quarantined: 0, updated: 0, withdrawn: 0 },
-      progress: { phase: 'collecting' } });
+    const report=(await operations.status()).lastRun!;
+    expect(report).toMatchObject({ attempts: 1, retries: 0, status: 'running',
+      ingestionRunId: null, progress: { phase: 'collecting' } });
+    expect(report.counts.fetched).toBeGreaterThan(0);
+    expect(report.counts.accepted).toBe(report.counts.fetched);
   } finally { release(); await pending; }
+  expect(head).toHaveBeenCalledTimes(151);
+  expect(replay.calls.filter(value=>value.includes('/access_token'))).toHaveLength(1);
+  expect((await operations.status()).lastRun).toMatchObject({status:'completed',attempts:1,retries:0,counts:{accepted:151}});
 });
 it("a completed day is not fetched again until the next Paris calendar day", async () => {
   const replay = createFranceTravailReplay(1); const operations = manager(replay);
@@ -164,13 +170,13 @@ it("a completed day is not fetched again until the next Paris calendar day", asy
   clock = new Date(clock.getTime() + 86_400_000);
   expect((await manager(replay).tick())?.scope).toBe("incremental");
 });
-it("exhausts exactly three retries with bounded exponential positive jitter and persists restart cooldown", async () => {
+it("exhausts network request retries without whole-sync replay and persists restart cooldown", async () => {
   const replay = createFranceTravailReplay(1); const waits: number[] = []; const fetch = vi.fn(async () => { throw new Error("SECRET provider error"); });
   const operations = manager(replay, { fetch, random: () => 0.5, sleep: async (milliseconds: number) => { waits.push(milliseconds); } });
   const result = await operations.runNow({ runId: "retry-run" });
-  expect(result).toMatchObject({ status: "failed", committed: false, attempts: 4, retries: 3 });
-  expect(waits).toEqual([301, 551, 1051]);
-  expect(fetch).toHaveBeenCalledTimes(4);
+  expect(result).toMatchObject({ status: "failed", committed: false, attempts: 1, retries: 0, failure:{reason:"network"} });
+  expect(waits).toEqual([]);
+  expect(fetch).toHaveBeenCalledTimes(3);
   expect(await manager(replay).tick()).toBeNull();
   const persisted = await database.selectFrom("source_operation_state").selectAll().executeTakeFirstOrThrow();
   expect(JSON.stringify(persisted)).not.toContain("SECRET");
@@ -297,13 +303,13 @@ it("advisory lock protects separate managers and stale running reports become in
   await database.updateTable("source_operation_state").set({ report: JSON.stringify({ ...result, status: "running", completedAt: null }) }).execute();
   expect(await manager(replay).status()).toMatchObject({ running: false, health: "degraded", lastError: "FRANCE_TRAVAIL_INTERRUPTED", lastRun: { status: "failed", committed: false } });
 });
-it("stop cancels backoff while preserving canonical state and reports one bounded attempt", async () => {
+it("stop cancels network recovery while preserving canonical state and reports one bounded attempt", async () => {
   const replay = createFranceTravailReplay(1); let entered!: () => void;
   const waiting = new Promise<void>((resolve) => { entered = resolve; });
-  const operations = manager(replay, { fetch: async () => { throw new Error("transient"); }, sleep: async (_milliseconds: number, signal: AbortSignal) => {
-    entered(); await new Promise<void>((_resolve, reject) => signal.addEventListener("abort", () => reject(new Error("cancelled")), { once: true }));
-  } });
+  const fetch=vi.fn(async()=>{setImmediate(entered);throw new Error("transient");});
+  const operations = manager(replay, { fetch });
   const run = operations.runNow({ runId: "cancelled" }); await waiting; await operations.stop();
+  expect(fetch).toHaveBeenCalledTimes(1);
   expect(await run).toMatchObject({ status: "failed", attempts: 1, retries: 0 });
   expect((await operations.status()).lastError).toBe("FRANCE_TRAVAIL_CANCELLED");
   expect(await database.selectFrom("job_listing").selectAll().execute()).toEqual([]);
@@ -441,7 +447,9 @@ it("honored short hint does not extend backoff for later hint-free failures", as
   const replay = createFranceTravailReplay(1); let calls = 0; const waits: number[] = [];
   const fetch = vi.fn(async () => { if (calls++ === 0) return new Response(null, { status: 429, headers: { "retry-after": "2" } }); throw new Error("transient"); });
   await manager(replay, { fetch, random: () => 0.5, sleep: async (milliseconds: number) => { waits.push(milliseconds); } }).runNow({ runId: "short-then-transient" });
-  expect(waits).toEqual([301, 551, 1051]); expect(fetch).toHaveBeenCalledTimes(5);
+  expect(waits).toEqual([]); expect(fetch).toHaveBeenCalledTimes(3);
+  expect(await manager(replay).status()).toMatchObject({lastError:"FRANCE_TRAVAIL_NETWORK_FAILED",
+    nextRunAt:new Date(clock.getTime()+900_000).toISOString(),lastRun:{attempts:1,retries:0}});
 });
 it("exactly 24-hour hint remains supported with its full durable deadline", async () => {
   const replay = createFranceTravailReplay(1); const fetch = vi.fn(async () => new Response(null, { status: 429, headers: { "retry-after": "86400" } }));
@@ -499,4 +507,28 @@ it.each([false,true])("preserves collected work during API timeouts; exhausted=%
       expect((await operations.status()).lastError).toBeNull();
     }
   }finally{timer.mockRestore()}
+});
+
+it("keeps nonzero progress when later-page network retries exhaust without replay or publication",async()=>{
+  const replay=createFranceTravailReplay(151);let failures=0;
+  const fetch:typeof globalThis.fetch=async(input,init)=>{
+    const url=new URL(String(input));
+    if(url.pathname.endsWith('/offres/search')&&url.searchParams.get('range')==='150-150'){
+      failures++;throw new Error('PRIVATE_NETWORK_FAILURE');
+    }
+    return replay.fetch(input,init);
+  };
+  const head=vi.fn(async()=>({status:200}));const sleep=vi.fn(async()=>{});
+  const operations=manager(replay,{fetch,sleep,destinationDependencies:{...destinations,head}});
+  const report=await operations.runNow({runId:'later-page-network-exhausted'});
+  expect(report).toMatchObject({status:'failed',attempts:1,retries:0,committed:false,complete:false,failure:{reason:'network'}});
+  expect(failures).toBe(3);expect(sleep).not.toHaveBeenCalled();
+  expect(report.counts.fetched).toBeGreaterThan(0);expect(report.counts.fetched).toBeLessThanOrEqual(150);
+  expect(head).toHaveBeenCalledTimes(report.counts.accepted);
+  expect(replay.calls.filter(value=>value.includes('/access_token'))).toHaveLength(1);
+  expect(await database.selectFrom('job_listing').selectAll().execute()).toEqual([]);
+  expect(await database.selectFrom('source_sync_state').selectAll().execute()).toEqual([]);
+  expect((await operations.status()).lastRun?.counts).toEqual(report.counts);
+  expect((await manager(replay).status()).lastError).toBe('FRANCE_TRAVAIL_NETWORK_FAILED');
+  expect(await manager(replay).tick()).toBeNull();
 });

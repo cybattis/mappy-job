@@ -152,8 +152,8 @@ export function createFranceTravailTransport(options: FranceTravailTransportOpti
         if (retryMs === undefined) return result as T;
       } catch (error) {
         if (outerSignal?.aborted) throw failure("cancelled");
-        if (timedOut) {
-          if (attempt === retryLimit) throw failure("timeout");
+        if (timedOut || (error instanceof TransportFailure && error.reason === "network")) {
+          if (attempt === retryLimit) throw timedOut ? failure("timeout") : error;
           // Retry this request, preserving already collected pages and checks.
           retryMs = retryDelay(null, attempt);
         } else {

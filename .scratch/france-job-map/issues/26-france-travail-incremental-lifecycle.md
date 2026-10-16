@@ -239,3 +239,32 @@ exhaustion without whole-run retries or publication, body cancellation, revoked
 approval before retry, cancellation during backoff, acceptance of a fifteen-second
 response, and cleanup of timers/abort signals. Existing HTTP hint, permission,
 rollback and scheduling tests remain green.
+
+
+### Network recovery without whole-sync reset (2026-10-16)
+
+The owner reported that `FRANCE_TRAVAIL_NETWORK_FAILED` reset synchronization.
+The network path still escaped immediately from `fetch`, unlike timeout/HTTP
+request retries, so operations repeated collection up to three times and cleared
+attempt progress. The shared transport now retries a network failure at the same
+request up to twice, using the existing bounded backoff and fresh authorization
+checks. Successful earlier pages and destination checks stay prepared; API-page
+recovery retains its authentication token. Request retry budgets are shared across
+network, HTTP and timeout failures, avoiding multiplied retry loops.
+
+Exhausted network retries stop the operation without another whole-sync attempt.
+The failed report retains its nonzero completed-work counts; canonical state and
+checkpoint remain unchanged. Cancellation, rate-limit cooldowns and fifteen-minute
+scheduled recovery remain effective. A later manual/scheduled operation still
+starts a new collection: durable resumption across a failed operation or process
+restart is not implemented by this fix. The local stack was stopped when inspected;
+its persisted report had 3,352 observations and no completed network-failure
+receipt, so provider connectivity itself has not been diagnosed from that report.
+
+Verification passes: 152 focused transport, operations and synchronization tests,
+typecheck, the production Docker build, and backlog consistency. Regression proofs
+cover same-page recovery with one token and no repeated destination checks,
+nonzero progress while retrying and after exhaustion, exactly three bounded
+request attempts with no whole-sync replay, reauthorization before retry, disabled
+request retries, cancellation, sanitized failures and restart cooldown. Existing
+HTTP hint, timeout, permission and publication rollback checks remain green.

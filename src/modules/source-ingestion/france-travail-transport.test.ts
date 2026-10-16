@@ -277,11 +277,12 @@ describe("France Travail backend transport", () => {
     await expect(transport("0-149")).rejects.toThrow("FRANCE_TRAVAIL_TRANSPORT_REDIRECT");
   });
 
-  it("sanitizes network exception without retry", async () => {
+  it("sanitizes exhausted network exceptions after bounded request retries", async () => {
     const fetch = vi.fn<typeof globalThis.fetch>(async () => { throw new Error(`${CLIENT_ID} ${SECRET} ${TOKEN}`); });
     await expect(createFranceTravailTransport({ authorize: async () => {}, credentials, fetch })("0-149"))
       .rejects.toThrow("FRANCE_TRAVAIL_TRANSPORT_NETWORK");
-    expect(fetch).toHaveBeenCalledTimes(1);
+    expect(fetch).toHaveBeenCalledTimes(3);
+    expect(vi.mocked(delay).mock.calls.map(([milliseconds])=>milliseconds)).toEqual([250,500]);
   });
 
   it.each(["token", "search"])("bounds declared body bytes for %s", async (endpoint) => {
@@ -531,4 +532,32 @@ it("cancels timeout backoff without another HTTP request",async()=>{
   const transport=createFranceTravailTransport({authorize:async()=>{},credentials,fetch,timeoutMs:20});
   const pending=expect(transport('0-149',controller.signal)).rejects.toThrow('FRANCE_TRAVAIL_TRANSPORT_CANCELLED');
   await vi.advanceTimersByTimeAsync(21);await pending;expect(fetch).toHaveBeenCalledTimes(1);
+});
+
+it("retries a network failure on the same API page without authenticating again",async()=>{
+  const authorize=vi.fn(async()=>{});
+  const fetch=vi.fn<typeof globalThis.fetch>().mockResolvedValueOnce(tokenResponse())
+    .mockRejectedValueOnce(new Error(SECRET)).mockResolvedValueOnce(searchResponse());
+  const transport=createFranceTravailTransport({authorize,credentials,fetch});
+  expect(await transport('150-299')).toMatchObject({status:200});
+  expect(fetch.mock.calls.map(([url])=>String(url))).toEqual([FRANCE_TRAVAIL_TOKEN_URL,
+    `${FRANCE_TRAVAIL_SEARCH_URL}?range=150-299`,`${FRANCE_TRAVAIL_SEARCH_URL}?range=150-299`]);
+  expect(authorize).toHaveBeenCalledTimes(3);
+  expect(fetch.mock.calls[1][1]?.headers).toEqual(fetch.mock.calls[2][1]?.headers);
+  expect(transport.drainDiagnostics?.()).toEqual([{code:'retry',attempt:1,retryAfterSeconds:0.25}]);
+});
+
+it("rechecks approval before a network retry",async()=>{
+  const authorize=vi.fn().mockResolvedValueOnce(undefined).mockRejectedValueOnce(new Error(SECRET));
+  const fetch=vi.fn<typeof globalThis.fetch>().mockRejectedValue(new Error(SECRET));
+  const transport=createFranceTravailTransport({authorize,credentials,fetch});
+  await expect(transport('0-149')).rejects.toThrow('FRANCE_TRAVAIL_TRANSPORT_AUTHORIZATION');
+  expect(authorize).toHaveBeenCalledTimes(2);expect(fetch).toHaveBeenCalledTimes(1);
+});
+
+it("honors disabled request retries for a network failure",async()=>{
+  const fetch=vi.fn<typeof globalThis.fetch>().mockRejectedValue(new Error(SECRET));
+  const transport=createFranceTravailTransport({authorize:async()=>{},credentials,fetch,retryLimit:0});
+  await expect(transport('0-149')).rejects.toMatchObject({reason:'network'});
+  expect(fetch).toHaveBeenCalledTimes(1);expect(delay).not.toHaveBeenCalled();
 });
