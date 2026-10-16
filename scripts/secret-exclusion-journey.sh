@@ -17,8 +17,13 @@ CONTEXT_SENTINEL="ignored-context-secret-${PROOF_ID}"
 printf '%s\n' "$FRANCE_TRAVAIL_CLIENT_ID" "$FRANCE_TRAVAIL_CLIENT_SECRET" \
   "$LA_BONNE_ALTERNANCE_API_KEY" "$CONTEXT_SENTINEL" > "$PROOF_DIR/sentinels"
 printf 'VITE_SECRET_PROOF=%s\n' "$CONTEXT_SENTINEL" > "$CONTEXT_SECRET"
+cat > "$PROOF_DIR/compose.yml" <<'YAML'
+services:
+  db:
+    ports: !reset []
+YAML
 
-compose() { docker compose --project-name "$PROJECT" --file "$ROOT/docker-compose.yml" "$@"; }
+compose() { docker compose --env-file /dev/null --project-name "$PROJECT" --file "$ROOT/docker-compose.yml" --file "$PROOF_DIR/compose.yml" "$@"; }
 cleanup() {
   compose down -v --remove-orphans --rmi local > /dev/null 2>&1 || true
   docker image rm "$BUILDER_IMAGE" > /dev/null 2>&1 || true

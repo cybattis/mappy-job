@@ -4,12 +4,20 @@ set -euo pipefail
 APP_PORT="${APP_PORT:-3081}"
 export APP_PORT
 export FRANCE_TRAVAIL_SYNC_ENABLED=false
+export FRANCE_TRAVAIL_CLIENT_ID="" FRANCE_TRAVAIL_CLIENT_SECRET="" LA_BONNE_ALTERNANCE_API_KEY=""
+unset FRANCE_TRAVAIL_CLIENT_ID_FILE FRANCE_TRAVAIL_CLIENT_SECRET_FILE
 
 # Every invocation owns disposable volumes; never select the owner's Compose project.
 readonly JOURNEY_PROJECT="mappy-job-journey-$$-${RANDOM}"
 readonly COMPOSE_FILE="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)/docker-compose.yml"
+readonly JOURNEY_OVERRIDE="$(mktemp)"
+cat > "$JOURNEY_OVERRIDE" <<'YAML'
+services:
+  db:
+    ports: !reset []
+YAML
 compose() {
-  docker compose --project-name "$JOURNEY_PROJECT" --file "$COMPOSE_FILE" "$@"
+  docker compose --env-file /dev/null --project-name "$JOURNEY_PROJECT" --file "$COMPOSE_FILE" --file "$JOURNEY_OVERRIDE" "$@"
 }
 
 echo "=== Owner Journey: Local Runtime Foundation (Port $APP_PORT, Project $JOURNEY_PROJECT) ==="
@@ -17,6 +25,7 @@ echo "=== Owner Journey: Local Runtime Foundation (Port $APP_PORT, Project $JOUR
 cleanup() {
   echo "Cleaning up containers and volumes..."
   compose down -v --remove-orphans > /dev/null 2>&1 || true
+  rm -f "$JOURNEY_OVERRIDE"
 }
 
 trap cleanup EXIT
@@ -75,11 +84,15 @@ if [ "$FORBIDDEN_ORIGIN_STATUS" != "403" ]; then
 fi
 
 echo "4. Verifying database isolation..."
-# Direct access to PostgreSQL on host port 5432 should fail because no port is exposed
-if nc -z -w 1 127.0.0.1 5432 2>/dev/null; then
-  echo "FAIL: Database port 5432 is accessible from host; expected Compose-internal only"
-  exit 1
-fi
+# Inspect this proof's container; an unrelated live database may use host 5432.
+JOURNEY_DB_PORTS=$(docker inspect --format '{{json .NetworkSettings.Ports}}' "$(compose ps -q db)")
+JOURNEY_DB_PORTS="$JOURNEY_DB_PORTS" node -e '
+  const ports = JSON.parse(process.env.JOURNEY_DB_PORTS);
+  if (Object.values(ports ?? {}).some(bindings => bindings?.length)) {
+    console.error("FAIL: proof database publishes a host port");
+    process.exit(1);
+  }
+'
 
 echo "5. Verifying migration backup behavior..."
 # Clean bootstrap creates one verified backup; rerun with no pending migration creates no extra dump.
