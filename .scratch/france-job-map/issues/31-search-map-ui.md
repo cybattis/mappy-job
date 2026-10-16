@@ -111,7 +111,17 @@ verified the checked official application link, with a 390 px document width at
 a 390 px viewport. A real long Source title exposed 39 px of internal overflow;
 the detail sheet now wraps unbroken Source text. The same live title measures
 354 px for both client and scroll width after deployment. Production client
-build and all three existing Chromium journeys pass. IGN tile retrieval fails
-in this environment; markers, list, detail and the explicit fallback remain
-usable. No Possible Duplicate decision was invented for this sample. The owner
+build and all three existing Chromium journeys pass. The map was unavailable;
+its missing worker was subsequently diagnosed and fixed as recorded below.
+Markers, list, detail and the explicit fallback remained usable. No Possible Duplicate decision was invented for this sample. The owner
 confirmation criterion remains unchecked, including actual browser zoom.
+
+Owner follow-up (2026-10-16): the flat map was caused by a missing production
+MapLibre worker (`/assets/maplibre-gl-worker.mjs` returned 404), rather than
+unavailable IGN tiles. The client entry now sets the URL of Vite's bundled,
+self-contained worker, following MapLibre's Vite setup. The desktop browser
+journey evaluates the actual worker context, so a missing asset fails the test.
+All three Chromium journeys pass. A live unmocked Chromium session loads one
+worker and four IGN vector tiles, reports zero failed requests, and visibly
+renders roads, labels and coastlines. This fixes both map pages through their
+shared client entry; native browser-zoom owner acceptance remains outstanding.

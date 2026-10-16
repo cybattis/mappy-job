@@ -247,7 +247,9 @@ test("desktop actual database search, honest Source precision, pagination, map s
   page.on("request", (request) => {
     if (new URL(request.url()).pathname === "/api/search") searches++;
   });
+  const mapWorker = page.waitForEvent("worker");
   await page.goto(`${address}/#catalog`);
+  expect(await (await mapWorker).evaluate(() => self.location.origin)).toBe(address);
   await expect(page.locator(".search-card")).toHaveCount(0);
   expect(searches).toBe(0);
   await search(page);
