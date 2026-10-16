@@ -44,6 +44,29 @@ afterAll(async () => {
   if (directory) await rm(directory, { recursive: true, force: true });
 });
 
+it("commits only the publication window without refreshing omitted listings or complete reconciliation", async () => {
+  const replay = createFranceTravailReplay(3);
+  await run(replay, "before-window");
+  const before = await snapshot();
+  replay.records[1].dateCreation = "2026-01-03T00:00:00Z";
+  replay.records[1].intitule = "Recent observed listing";
+  replay.records[2].dateCreation = "2026-01-06T00:00:00Z";
+  const callsBefore = replay.calls.length;
+  const result = await synchronizeFranceTravail({ database, runId:"publication-window", env:replay.env, fetch:replay.fetch,
+    destinationDependencies:destinations, scope:"complete", creationWindow:{from:"2026-01-02T00:00:00Z",to:"2026-01-05T00:00:00Z"} });
+  expect(result).toMatchObject({complete:false,status:"incomplete",checkpoint:before.state[0].checkpoint,
+    counts:{fetched:1,accepted:1,updated:1,withdrawn:0}});
+  const after = await snapshot();
+  expect(after.state[0]).toEqual({...before.state[0],revision:before.state[0].revision+1});
+  for (const id of ["J00000","J00002"]) expect(after.listings.find(row=>row.source_listing_id===id))
+    .toEqual(before.listings.find(row=>row.source_listing_id===id));
+  expect(after.listings.find(row=>row.source_listing_id==="J00001")?.original_values).toMatchObject({title:"Recent observed listing"});
+  const calls = replay.calls.slice(callsBefore).map(value=>new URL(value));
+  expect(calls.filter(url=>url.pathname.endsWith('/offres/search'))).toHaveLength(1);
+  expect(calls.every(url=>url.pathname.includes('/access_token') ||
+    (url.searchParams.get('minCreationDate')==='2026-01-02T00:00:00Z' && url.searchParams.get('maxCreationDate')==='2026-01-05T00:00:00Z'))).toBe(true);
+});
+
 it("denies missing, paused, revoked and malformed registry policy before network or secret-file access", async () => {
   const replay = createFranceTravailReplay(1);
   const env = { FRANCE_TRAVAIL_CLIENT_ID_FILE: "/missing/private-id", FRANCE_TRAVAIL_CLIENT_SECRET_FILE: "/missing/private-secret" };

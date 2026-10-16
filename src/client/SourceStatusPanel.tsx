@@ -110,6 +110,7 @@ export const SourceStatusPanel: React.FC<{ mode?: "page" | "banner" | "hidden"; 
     </aside> : null;
   return <main className="app-shell source-status" aria-labelledby="source-status-heading">
     <h1 id="source-status-heading">France Travail Source status</h1>
+    <p>Synchronization fetches only listings published in the last three days. This limited window does not prove nationwide coverage or withdraw older stored listings.</p>
     <p role={error || (status && status.health !== "healthy") ? "alert" : "status"}>
       {message}
     </p>

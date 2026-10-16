@@ -1,12 +1,12 @@
 # 26: France Travail incremental lifecycle
 
-**What to build:** Keep France Travail Job Listings current through scheduled and manual incremental collection plus daily complete reconciliation. Job Seeker sees only listings whose lifecycle and freshness remain supported by successful Source evidence, while basic local status makes degradation visible and actionable.
+**What to build:** Keep France Travail Job Listings current through scheduled and manual collection. The owner's 2026-10-16 override temporarily limits live fetches to listings published in the last three days; complete nationwide reconciliation remains a separately tested module capability. Job Seeker sees only listings whose lifecycle and freshness remain supported by successful Source evidence, while basic local status makes degradation visible and actionable.
 
 **Blocked by:** 25/France Travail complete synchronization.
 
 **Status:** resolved; owner-approved partial availability and lifecycle verified
 
-- [x] Scheduler catches a missed freshness deadline at startup, runs France Travail incremental collection from the committed checkpoint, and performs complete nationwide reconciliation at least every 24 hours while an advisory lock prevents concurrent jobs.
+- [x] Under the owner's 2026-10-16 override, startup, manual and 15-minute scheduled collection fetch a frozen rolling 72-hour publication window. Every page and partition retains those bounds; this deliberately partial scope never advances nationwide reconciliation or withdraws omitted listings. An advisory lock prevents concurrent jobs.
 - [x] Manual `Run now` and automatic scheduling use the same Source Ingestion interface, preserve idempotency, and report run identity, mode, checkpoint, timings, counts, partition coverage, retries, rate limits, completeness, commit result, and sanitized errors.
 - [x] Explicit Source closure, expiry, deletion, or absence from a successful complete view marks a Job Listing Withdrawn; partial or failed collection never proves withdrawal.
 - [x] Under the owner's 2026-10-15 partial-availability override, France Travail Job Listings become Stale after 24 hours without a validated observation. A committed validated partial observation may return a listing to Available when approved active application evidence and suppression permit it; Source coverage stays degraded until complete reconciliation, and missing or rejected listings are not refreshed.
@@ -63,6 +63,19 @@ passes. See [the runnable journey](../../../docs/first-slice-owner-journey.md).
 No live Source requests or owner database mutation were used for this proof.
 
 ## Comments
+
+2026-10-16 owner override: manual, CLI and scheduled collection now use only
+listings published in the last three days (rolling 72 hours UTC, frozen per run).
+Every page/partition retains both creation-date bounds; unknown and out-of-window
+rows are quarantined locally. Recent collection deliberately commits incomplete
+coverage and never advances the full checkpoint/reconciliation timestamp, looks
+up omitted older IDs, or authorizes withdrawals from absence. Status exposes the
+window. Complete collection remains available as a separately tested module
+capability; startup and failure recovery no longer widen the live fetch.
+Verification: 32 operations tests, 119 focused collector/production/CLI/status
+tests and the updated HTTP/UI owner journey pass, plus typecheck/build. The
+updated criterion records this explicit owner override, not a claim that the
+recent window covers the nationwide inventory.
 
 2026-10-05 synchronization failure follow-up: fixed terminal HTTP 206 and
 headerless empty HTTP 204 handling without weakening range, partition, matching

@@ -27,7 +27,11 @@ export type FranceTravailTransport = ((
   detail?: (id: string, signal?: AbortSignal) => Promise<FranceTravailPage>;
   references?: (kind: "metiers" | "typesContrats", signal?: AbortSignal) => Promise<unknown>;
 };
-export type FranceTravailExhaustiveOptions = { previousIds: () => AsyncIterable<string>; scope?: "complete" | "incremental" };
+export type FranceTravailExhaustiveOptions = {
+  previousIds: () => AsyncIterable<string>;
+  scope?: "complete" | "incremental";
+  creationWindow?: { from: string; to: string };
+};
 
 const object = (value: unknown): value is Record<string, unknown> =>
   value !== null && typeof value === "object" && !Array.isArray(value);

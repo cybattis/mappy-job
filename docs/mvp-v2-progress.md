@@ -472,3 +472,23 @@ sheet text now wraps, verified against that same live title. Client build and
 all three isolated Chromium journeys pass after the CSS change. IGN tile failure
 remains visible with the list/detail/application flow preserved. Ticket 31
 still awaits owner confirmation of the real-data journey and actual browser zoom.
+
+## Owner-requested recent collection and map repair, 2026-10-16
+
+Live manual, CLI and scheduled synchronization now fetch only listings published
+within a frozen rolling 72-hour UTC window. Every partition/page preserves those
+bounds, and local validation quarantines undated, older or future rows even if
+the provider ignores its filters. Retries retain the same bounds. The import
+remains explicitly partial, preserving omitted listings, full reconciliation
+and checkpoint; no absence-based withdrawal is authorized. This temporarily
+supersedes the daily-full-reconciliation scheduling policy at the owner's request.
+
+The earlier flat map was a worker asset 404, rather than failed IGN tiles. Vite
+now bundles MapLibre's self-contained worker and the shared client entry
+configures its URL before either map starts. The browser regression evaluates
+a real loaded worker. Live Chromium renders IGN roads, towns and coastlines,
+with four successful vector tiles and no failed requests. Source status explains
+the three-day policy and reports exact bounds. Focused proof passes 119
+collector/synchronization/CLI/status tests, 32 operations tests, the updated
+HTTP/UI owner journey, typecheck/build and three Chromium journeys. No authored
+test is claimed as owner confirmation of native zoom.

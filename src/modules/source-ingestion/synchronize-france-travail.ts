@@ -1,6 +1,6 @@
 import type { Kysely } from "kysely";
 import type { DatabaseSchema } from "../../server/database.js";
-import { FranceTravailAdapter } from "./france-travail-adapter.js";
+import { FranceTravailAdapter, type FranceTravailExhaustiveOptions } from "./france-travail-adapter.js";
 import { createFranceTravailTransport } from "./france-travail-transport.js";
 import { readFranceTravailCredentials } from "./france-travail-credentials.js";
 import { evaluateSourcePermission } from "./permission.js";
@@ -23,6 +23,7 @@ export type FranceTravailSynchronizationOptions = {
   destinationDependencies?: DestinationDependencies;
   mode?: CollectionRequest["mode"];
   scope?: "complete" | "incremental";
+  creationWindow?: FranceTravailExhaustiveOptions["creationWindow"];
   transportRetryLimit?: 0 | 2;
   onDiagnostic?: (diagnostic: Diagnostic) => void;
   onProgress?: (progress: SourceIngestionProgress) => Promise<void>;
@@ -57,6 +58,7 @@ export async function synchronizeFranceTravail(options: FranceTravailSynchroniza
     onActivity: () => emitProgress() });
   const adapter = new FranceTravailAdapter(transport, {
     scope: options.scope ?? "complete",
+    creationWindow: options.creationWindow,
     previousIds: async function* () {
       let cursor: string | undefined;
       while (true) {

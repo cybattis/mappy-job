@@ -28,6 +28,7 @@ it("proves first-slice owner synchronization, safe inspection, lifecycle recover
   const isolated = await startIsolatedPostgis();
   const directory = await mkdtemp(join(tmpdir(), "first-slice-owner-"));
   const replay = createFranceTravailReplay(4);
+  replay.records.forEach((record,index)=>{record.dateCreation=new Date(Date.now()-86_400_000+index*1000).toISOString();});
   const nativeFetch = globalThis.fetch;
   const originalUrl = window.location.href;
   let database = createDatabase(isolated.connectionString);
@@ -113,8 +114,9 @@ it("proves first-slice owner synchronization, safe inspection, lifecycle recover
     expect((await nativeFetch(`${address}/api/sources/france-travail/run-now`, { method: "POST",
       headers: { Origin: "https://evil.example", "Content-Type": "application/json" }, body: "{}" })).status).toBe(403);
     const first = await run("owner-full-first", "complete");
-    expect(first).toMatchObject({ scope: "complete", complete: true, committed: true, status: "completed", counts: { fetched: 4, accepted: 4, updated: 4 } });
-    expect(first.coverage).toMatchObject({ method: "matching-traversals", passes: 2, records: 4 });
+    expect(first).toMatchObject({ scope: "complete", complete: false, committed: true, status: "incomplete", checkpoint:null, counts: { fetched: 4, accepted: 4, updated: 4 } });
+    expect(first.coverage).toBeNull();
+    expect(Date.parse(first.creationWindow.to)-Date.parse(first.creationWindow.from)).toBe(3*86_400_000);
     const initial = await snapshot();
     expect(initial.listings.map(row => row.source_listing_id).sort()).toEqual(["J00000", "J00001", "J00002", "J00003"]);
     for (const listing of initial.listings) {
@@ -168,12 +170,13 @@ it("proves first-slice owner synchronization, safe inspection, lifecycle recover
     replay.records[0].intitule = "Updated replay engineer";
     replay.records[0].dateActualisation = new Date().toISOString();
     const incremental = await run("owner-incremental", "incremental");
-    expect(incremental).toMatchObject({ scope: "incremental", committed: true, counts: { fetched: 1, accepted: 1, updated: 1, withdrawn: 0 } });
+    expect(incremental).toMatchObject({ scope: "incremental", committed: true, complete:false, counts: { fetched: 4, accepted: 4, updated: 1, withdrawn: 0 } });
     const updated = await snapshot();
-    expect(updated.state[0].checkpoint).not.toBe(initial.state[0].checkpoint);
+    expect(updated.state[0].checkpoint).toBe(initial.state[0].checkpoint);
     expect(updated.state[0].last_complete_at).toEqual(initial.state[0].last_complete_at);
     expect(updated.listings.find(row => row.source_listing_id === "J00000")!.original_values).toMatchObject({ title: "Updated replay engineer" });
-    for (const row of initial.listings.filter(row => row.source_listing_id !== "J00000")) expect(updated.listings.find(next => next.id === row.id)).toEqual(row);
+    for (const row of initial.listings.filter(row => row.source_listing_id !== "J00000")) expect(updated.listings.find(next => next.id === row.id))
+      .toMatchObject({id:row.id,original_values:row.original_values,content_hash:row.content_hash});
     expect(updated.memberships).toEqual(initial.memberships);
     replay.fail("collection");
     expect(await run("owner-incomplete", "complete")).toMatchObject({ committed: false, complete: false, status: "failed", attempts: 4, retries: 3 });
@@ -196,23 +199,18 @@ it("proves first-slice owner synchronization, safe inspection, lifecycle recover
     await remount(); expect(container.querySelector('[role="alert"]')?.textContent).toContain("failed or is incomplete");
 
     const removed = replay.records.splice(3, 1)[0];
-    const withdrawal = await run("owner-withdrawal", "complete");
-    expect(withdrawal).toMatchObject({ complete: true, committed: true, counts: { withdrawn: 1 } });
-    const withdrawn = await database.selectFrom("job_listing").selectAll().where("source_listing_id", "=", removed.id).executeTakeFirstOrThrow();
-    expect(withdrawn).toMatchObject({ id: initial.listings.find(row => row.source_listing_id === removed.id)!.id,
-      lifecycle: "withdrawn", content_hash: null, original_values: null, normalized_values: null, normalization_metadata: {}, published_at: null,
-      withdrawn_at: expect.any(Date), purge_after: expect.any(Date) });
-    expect(await database.selectFrom("application_destination").selectAll().where("job_listing_id", "=", withdrawn.id).execute()).toEqual([]);
-    expect(await database.selectFrom("location_claim").selectAll().where("job_listing_id", "=", withdrawn.id).execute()).toEqual([]);
+    const limited = await run("owner-window-omission", "complete");
+    expect(limited).toMatchObject({ complete: false, committed: true, counts: { withdrawn: 0 } });
+    const omitted = await database.selectFrom("job_listing").selectAll().where("source_listing_id", "=", removed.id).executeTakeFirstOrThrow();
+    expect(omitted).toEqual(partial.listings.find(row=>row.source_listing_id===removed.id));
     await database.updateTable("job_listing").set({ lifecycle: "suppressed", suppression_reason: "owner-hide" }).where("source_listing_id", "=", "J00001").execute();
     await remount();
     await wait(() => expect(container.querySelector(".review-source")).not.toBeNull());
     await act(async () => container.querySelector<HTMLButtonElement>(".review-source")!.click());
     await wait(() => expect(document.querySelector(".catalog-apply")).not.toBeNull());
-    await database.updateTable("source_sync_state").set({ last_complete_at: new Date(Date.now() - 86_400_001) }).where("source_key", "=", "france-travail").execute();
     await database.updateTable("job_listing").set({ last_observed_at: new Date(Date.now() - 86_400_001) }).where("source_key", "=", "france-travail").execute();
     const stale = await json("/api/sources/france-travail/status");
-    expect(stale).toMatchObject({ health: "stale", counts: { available: 0, stale: 2, suppressed: 1, withdrawn: 1 } });
+    expect(stale).toMatchObject({ health: "stale", counts: { available: 0, stale: 3, suppressed: 1, withdrawn: 0 } });
     expect((await json("/api/opportunities")).items).toEqual([]);
     expect(document.querySelector(".catalog-apply")).not.toBeNull();
     // The mounted status poll must invalidate the selected detail without a page reload.
@@ -222,10 +220,10 @@ it("proves first-slice owner synchronization, safe inspection, lifecycle recover
     replay.records[0].dateActualisation = new Date().toISOString();
     const staleUpdate = await run("owner-stale-incremental", "incremental");
     expect(staleUpdate.committed).toBe(true);
-    expect((await json("/api/opportunities")).items).toHaveLength(1);
+    expect((await json("/api/opportunities")).items).toHaveLength(2);
     expect(await json("/api/sources/france-travail/status")).toMatchObject({ health: "degraded",
-      counts: { available: 1, stale: 1, suppressed: 1, withdrawn: 1 } });
-    // One supplied gateway disappears: full recovery must not publish that listing or an owner-hidden listing.
+      counts: { available: 2, stale: 1, suppressed: 1, withdrawn: 0 } });
+    // Partial recovery must not publish a missing gateway or an owner-hidden listing.
     replay.records[2].contact.courriel = "";
     await remount();
     await act(async () => container.querySelectorAll<HTMLButtonElement>(".source-nav button")[3].click());
@@ -233,7 +231,7 @@ it("proves first-slice owner synchronization, safe inspection, lifecycle recover
     expect(document.querySelector(".catalog-apply")).toBeNull();
     const runButton = container.querySelector<HTMLButtonElement>(".source-status button")!;
     await act(async () => runButton.click());
-    await wait(() => expect(container.querySelector('[role="alert"]')).toBeNull());
+    await wait(() => expect(container.textContent).toContain("1 available · 1 stale · 0 withdrawn · 2 suppressed"));
     expect(container.textContent).toContain("Complete reconciliation deadline"); expect(container.textContent).toContain("Last synchronization run");
     await act(async () => container.querySelectorAll<HTMLButtonElement>(".source-nav button")[1].click());
     await act(async () => {
@@ -244,8 +242,8 @@ it("proves first-slice owner synchronization, safe inspection, lifecycle recover
     await act(async () => container.querySelector('form.search-bar')!.dispatchEvent(new Event('submit', { bubbles: true, cancelable: true })));
     await wait(() => expect(container.querySelectorAll(".search-card")).toHaveLength(1));
     const recovered = await json("/api/sources/france-travail/status");
-    expect(recovered).toMatchObject({ health: "healthy", counts: { available: 1, stale: 0, suppressed: 2, withdrawn: 1 },
-      lastError: null, lastRun: { mode: "manual", scope: "complete", complete: true, committed: true } });
+    expect(recovered).toMatchObject({ health: "degraded", counts: { available: 1, stale: 1, suppressed: 2, withdrawn: 0 },
+      lastError: "FRANCE_TRAVAIL_INCOMPLETE", lastRun: { mode: "manual", scope: "incremental", complete: false, committed: true } });
     expect(await database.selectFrom("job_listing").select(["lifecycle", "suppression_reason"]).where("source_listing_id", "=", "J00001").executeTakeFirstOrThrow())
       .toEqual({ lifecycle: "suppressed", suppression_reason: "owner-hide" });
     const durable = await snapshot();

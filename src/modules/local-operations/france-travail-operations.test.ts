@@ -6,7 +6,7 @@ import { afterAll, beforeAll, beforeEach, expect, it, vi } from "vitest";
 import { createDatabase } from "../../server/database.js";
 import { runMigrations } from "../../server/commands/migrate.js";
 import { startIsolatedPostgis, type IsolatedDatabase } from "../../test/postgis-harness.js";
-import { createFranceTravailReplay } from "../../test/france-travail-replay.js";
+import { createFranceTravailReplay as createReplay } from "../../test/france-travail-replay.js";
 import { createFranceTravailOperations } from "./france-travail-operations.js";
 import { up as operationsUp, down as operationsDown } from "../../server/migrations/005-source-operation-state.js";
 import { withFranceTravailLock } from "../source-ingestion/france-travail-lock.js";
@@ -16,6 +16,11 @@ let database: ReturnType<typeof createDatabase>;
 let directory: string;
 const destinations = { resolve: async () => ["93.184.216.34"], head: async () => ({ status: 200 }) };
 let clock: Date;
+const createFranceTravailReplay = (count = 3201) => {
+  const replay = createReplay(count);
+  replay.records.forEach((record, index) => { record.dateCreation = new Date(clock.getTime() - 86_400_000 + index * 1000).toISOString(); });
+  return replay;
+};
 beforeAll(async () => {
   isolated = await startIsolatedPostgis(); database = createDatabase(isolated.connectionString);
   directory = await mkdtemp(join(tmpdir(), "ft-operations-"));
@@ -31,15 +36,17 @@ const manager = (replay: ReturnType<typeof createFranceTravailReplay>, extra = {
   database, env: replay.env, fetch: replay.fetch, destinationDependencies: destinations, now: () => clock, ...extra,
 });
 
-it("starts complete on clean state, persists status and operation-key replay without requests", async () => {
+it("starts a three-day partial window, persists status and operation-key replay without requests", async () => {
   const replay = createFranceTravailReplay(1); const operations = manager(replay);
   const result = await operations.runNow({ runId: "owner-run" });
-  expect(result).toMatchObject({ mode: "manual", scope: "complete", status: "completed", complete: true, committed: true, attempts: 1, retries: 0 });
-  expect(result.coverage?.records).toBe(1);
+  expect(result).toMatchObject({ mode: "manual", scope: "incremental", status: "incomplete", complete: false, committed: true, attempts: 1, retries: 0,
+    creationWindow: { from: new Date(Math.floor(clock.getTime()/1000)*1000-3*86_400_000).toISOString().replace('.000Z','Z'), to: new Date(Math.floor(clock.getTime()/1000)*1000).toISOString().replace('.000Z','Z') } });
+  expect(result.coverage).toBeNull();
+  expect(replay.calls.filter(value => value.includes('/offres/search')).map(value => new URL(value).searchParams.get('minCreationDate'))).toEqual([result.creationWindow!.from]);
   const calls = replay.calls.length;
   expect(await manager(replay).runNow({ runId: "owner-run" })).toEqual(result);
   expect(replay.calls).toHaveLength(calls);
-  expect(await operations.status()).toMatchObject({ health: "healthy", running: false, counts: { available: 1 }, lastRun: result, lastError: null });
+  expect(await operations.status()).toMatchObject({ health: "degraded", running: false, counts: { available: 1 }, lastRun: result, lastError: "FRANCE_TRAVAIL_INCOMPLETE", lastCompleteAt:null });
   expect((await operations.status()).nextRunAt).toBe(new Date(clock.getTime() + 900_000).toISOString());
 });
 it("keeps current validated partial listings available with degraded coverage and no full checkpoint", async () => {
@@ -51,23 +58,20 @@ it("keeps current validated partial listings available with degraded coverage an
   expect(await operations.status()).toMatchObject({health:"degraded",lastCompleteAt:null,nextFreshnessDeadline:null,
     counts:{available:1,stale:0},lastError:"FRANCE_TRAVAIL_INCOMPLETE"});
   clock = new Date(clock.getTime() + 900_001);
-  expect((await operations.tick())?.scope).toBe("complete");
+  expect((await operations.tick())?.scope).toBe("incremental");
   clock = new Date(clock.getTime() + 86_400_001);
   expect(await operations.status()).toMatchObject({health:"stale",counts:{available:0,stale:1},lastCompleteAt:null});
 });
-it("reports current observations before commit and activity during coverage validation", { timeout: 20_000 }, async () => {
+it("reports current observations before commit and activity during bounded paging", { timeout: 20_000 }, async () => {
   const replay = createFranceTravailReplay(151);
   let release!: () => void;
   let ready!: () => void;
   const held = new Promise<void>(resolve => { release = resolve; });
   const entered = new Promise<void>(resolve => { ready = resolve; });
-  let roots = 0;
   const fetch: typeof globalThis.fetch = async (input, init) => {
     const url = new URL(String(input));
-    if (url.pathname.endsWith('/offres/search') && !url.searchParams.has('minCreationDate') && ++roots === 2) {
+    if (url.pathname.endsWith('/offres/search') && url.searchParams.get('range') === '150-150') {
       clock = new Date(clock.getTime() + 10_000);
-      // Completing the root request reports activity before the next search blocks.
-    } else if (roots === 2 && url.searchParams.has('minCreationDate')) {
       ready(); await held;
     }
     return replay.fetch(input, init);
@@ -79,14 +83,14 @@ it("reports current observations before commit and activity during coverage vali
     await entered;
     const report = (await operations.status()).lastRun!;
     expect(report).toMatchObject({ status: 'running', committed: false, attempts: 1, ingestionRunId: null,
-      counts: { fetched: 151, accepted: 151, quarantined: 0, updated: 0, withdrawn: 0 },
-      progress: { phase: 'collecting', updatedAt: clock.toISOString() } });
+      counts: { fetched: 150, accepted: 150, quarantined: 0, updated: 0, withdrawn: 0 },
+      progress: { phase: 'collecting' } });
     expect(await database.selectFrom('job_listing').selectAll().execute()).toEqual([]);
     expect(await manager(replay).status()).toMatchObject({ running: true, lastRun: report });
     expect(JSON.stringify(report)).not.toMatch(/replay-secret|replay-client|replay-token/);
   } finally { release(); await pending; }
   expect(await operations.status()).toMatchObject({ running: false, lastRun: {
-    status: 'completed', committed: true, counts: { fetched: 151, updated: 151 },
+    status: 'incomplete', committed: true, counts: { fetched: 151, updated: 151 },
     progress: { phase: 'committing' },
   } });
 });
@@ -114,14 +118,14 @@ it("clears previous-attempt counts and receipt while a retry is collecting", asy
 });
 it("scheduled cadence resumes persisted due time and incremental does not refresh full reconciliation", async () => {
   const replay = createFranceTravailReplay(1); const operations = manager(replay);
-  expect((await operations.tick())?.scope).toBe("complete");
+  expect((await operations.tick())?.scope).toBe("incremental");
   const initial = (await operations.status()).lastCompleteAt;
   expect(await manager(replay).tick()).toBeNull();
   clock = new Date(clock.getTime() + 900_001);
   expect((await manager(replay).tick())?.scope).toBe("incremental");
   expect((await operations.status()).lastCompleteAt).toBe(initial);
   clock = new Date(clock.getTime() + 86_400_000);
-  expect((await manager(replay).tick())?.scope).toBe("complete");
+  expect((await manager(replay).tick())?.scope).toBe("incremental");
 });
 it("exhausts exactly three retries with bounded exponential positive jitter and persists restart cooldown", async () => {
   const replay = createFranceTravailReplay(1); const waits: number[] = []; const fetch = vi.fn(async () => { throw new Error("SECRET provider error"); });
@@ -152,14 +156,14 @@ it("resumes the same page after a short 429 without repeating collected work", {
   const sleep = vi.fn(async () => {});
   const operations = manager(replay, { fetch, sleep, destinationDependencies: { ...destinations, head } });
   const report = await operations.runNow({ runId: "page-quota-recovery" });
-  expect(report).toMatchObject({ status: "completed", complete: true, committed: true, attempts: 1, retries: 0,
+  expect(report).toMatchObject({ status: "incomplete", complete: false, committed: true, attempts: 1, retries: 0,
     rateLimits: 1, retryAfterSeconds: 1, counts: { fetched: 151, accepted: 151, updated: 151 } });
   expect(head).toHaveBeenCalledTimes(151);
   expect(calls.filter(url => url.includes("/access_token"))).toHaveLength(1);
   expect(calls.filter(value => {
     const url = new URL(value);
     return url.pathname.endsWith("/offres/search") && !url.searchParams.has("minCreationDate");
-  })).toHaveLength(2);
+  })).toHaveLength(0);
   expect(sleep).not.toHaveBeenCalled();
   expect(await database.selectFrom("ingestion_run").selectAll().where("status", "=", "failed").execute()).toEqual([]);
 });
@@ -282,15 +286,16 @@ it("failure diagnostics expire after 24 hours while minimal successful aggregate
   expect((await manager(replay).status()).lastError).toBeNull();
   expect((await manager(replay).status()).lastRun?.runId).toBe("retained-report");
 });
-it("full deadline has priority over successful incremental cadence", async () => {
+it("an overdue full deadline never widens the three-day fetch or advances reconciliation", async () => {
   const replay = createFranceTravailReplay(1); const operations = manager(replay);
   await operations.runNow({ runId: "first-full" });
-  const last = (await operations.status()).lastCompleteAt!;
-  clock = new Date(Date.parse(last) + 86_400_000 - 60_000);
+  const last = new Date(clock.getTime() - 86_400_000);
+  await database.updateTable('source_sync_state').set({last_complete_at:last}).execute();
   await operations.runNow({ runId: "near-deadline", scope: "incremental" });
-  expect((await operations.status()).nextRunAt).toBe(new Date(Date.parse(last) + 86_400_000).toISOString());
-  clock = new Date(Date.parse(last) + 86_400_001);
-  expect((await operations.tick())?.scope).toBe("complete");
+  expect((await operations.status()).nextRunAt).toBe(new Date(clock.getTime() + 900_000).toISOString());
+  clock = new Date(clock.getTime() + 900_001);
+  expect((await operations.tick())?.scope).toBe("incremental");
+  expect((await operations.status()).lastCompleteAt).toBe(last.toISOString());
 });
 it("start catches missed startup deadline once and stop awaits the canceled background operation", async () => {
   const replay = createFranceTravailReplay(1); let entered!: () => void;
@@ -301,7 +306,7 @@ it("start catches missed startup deadline once and stop awaits the canceled back
   expect((await operations.status()).running).toBe(true);
   await operations.stop();
   expect(fetch).toHaveBeenCalledTimes(1);
-  expect(await operations.status()).toMatchObject({ running: false, lastError: "FRANCE_TRAVAIL_CANCELLED", lastRun: { mode: "scheduled", scope: "complete", status: "failed" } });
+  expect(await operations.status()).toMatchObject({ running: false, lastError: "FRANCE_TRAVAIL_CANCELLED", lastRun: { mode: "scheduled", scope: "incremental", status: "failed" } });
 });
 
 it("operation-state migration rollback preserves canonical listings and immutable Source receipts", async () => {
@@ -324,7 +329,7 @@ it("older committed operation replay uses immutable receipts after a newer opera
   expect(await operations.runNow({ runId: "older-operation" })).toMatchObject({ runId: first.runId,
     checkpoint: first.checkpoint, counts: first.counts, ingestionRunId: first.ingestionRunId, committed: true });
   expect(replay.calls).toHaveLength(calls);
-  await expect(operations.runNow({ runId: "older-operation", scope: "incremental" })).rejects.toThrow("FRANCE_TRAVAIL_OPERATION_CONFLICT");
+  await expect(operations.runNow({ runId: "older-operation", scope: "complete" })).rejects.toThrow("FRANCE_TRAVAIL_OPERATION_CONFLICT");
   await expect(operations.runNow({ runId: "newer-operation", mode: "scheduled" })).rejects.toThrow("FRANCE_TRAVAIL_OPERATION_CONFLICT");
   await database.updateTable("source_registry").set({ permission_status: "revoked" }).where("source_key", "=", "france-travail").execute();
   await expect(operations.runNow({ runId: "older-operation" })).rejects.toThrow("FRANCE_TRAVAIL_SYNCHRONIZATION_DENIED");
@@ -337,7 +342,7 @@ it("future complete timestamps never report healthy", async () => {
   expect(await manager(replay).status()).toMatchObject({ health: "degraded", counts: { stale: 0, available: 1 } });
 });
 
-it("preserves degradation throughout held recovery and clears only after complete commit", async () => {
+it("preserves incomplete coverage throughout held recovery and after the partial commit", async () => {
   const replay = createFranceTravailReplay(1); const operations = manager(replay);
   await operations.runNow({ runId: "healthy-before-failure", scope: "complete" });
   await manager(replay, { fetch: async () => { throw new Error("transient"); }, sleep: async () => undefined }).runNow({ runId: "failed-fresh" });
@@ -349,8 +354,8 @@ it("preserves degradation throughout held recovery and clears only after complet
   const run = recovering.runNow({ runId: "held-recovery" });
   await waiting;
   expect(await operations.status()).toMatchObject({ health: "degraded", running: true, lastError: "FRANCE_TRAVAIL_NETWORK_FAILED" });
-  release(); expect(await run).toMatchObject({ committed: true, scope: "complete" });
-  expect(await operations.status()).toMatchObject({ health: "healthy", lastError: null });
+  release(); expect(await run).toMatchObject({ committed: true, scope: "incremental", complete:false });
+  expect(await operations.status()).toMatchObject({ health: "degraded", lastError: "FRANCE_TRAVAIL_INCOMPLETE" });
   await manager(replay, { fetch: async () => { throw new Error("transient"); }, sleep: async () => undefined }).runNow({ runId: "failed-before-incremental" });
   await operations.runNow({ runId: "incremental-recovery", scope: "incremental" });
   expect((await operations.status()).health).toBe("degraded");
@@ -410,10 +415,10 @@ it("exactly 24-hour hint remains supported with its full durable deadline", asyn
   expect(fetch).toHaveBeenCalledTimes(1);
 });
 
-it("scheduled recovery chooses complete after failure cooldown while a full view remains fresh", async () => {
+it("scheduled recovery retains the three-day window after failure cooldown", async () => {
   const replay = createFranceTravailReplay(1); await manager(replay).runNow({ runId: "scheduled-base", scope: "complete" });
   await manager(replay, { fetch: async () => { throw new Error("transient"); }, sleep: async () => undefined }).runNow({ runId: "scheduled-degraded" });
   clock = new Date(clock.getTime() + 900_001);
-  expect((await manager(replay).tick())?.scope).toBe("complete");
-  expect((await manager(replay).status()).lastError).toBeNull();
+  expect((await manager(replay).tick())?.scope).toBe("incremental");
+  expect((await manager(replay).status()).lastError).toBe('FRANCE_TRAVAIL_INCOMPLETE');
 });

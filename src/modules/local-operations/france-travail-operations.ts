@@ -27,6 +27,7 @@ export type OperationReport = {
   failure?: AdapterFailureDetails;
   counts: SourceIngestionResult["counts"]; ingestionRunId: string | null;
   progress?: { phase: "collecting" | "committing"; updatedAt: string };
+  creationWindow?: { from: string; to: string };
 };
 export type FranceTravailStatus = {
   sourceKey: typeof SOURCE; health: "healthy" | "degraded" | "stale" | "unconfigured" | "denied";
@@ -54,6 +55,7 @@ const operationSchema = z.object({
   counts: z.object({ fetched: boundedCount, accepted: boundedCount, quarantined: boundedCount, updated: boundedCount, withdrawn: boundedCount }).strict(),
   ingestionRunId: z.uuid().nullable(),
   progress: z.object({ phase: z.enum(["collecting", "committing"]), updatedAt: timestamp }).strict().optional(),
+  creationWindow: z.object({ from: timestamp, to: timestamp }).strict().optional(),
   failure: adapterFailureSchema.optional(),
 }).strict();
 const failureCodes: Record<AdapterFailureDetails["reason"], string> = {
@@ -105,14 +107,6 @@ export function createFranceTravailOperations(options: Options) {
   let active: Promise<OperationReport | null> | undefined;
   let background: Promise<OperationReport | null> | undefined;
   const signal = () => options.signal ? AbortSignal.any([controller.signal, options.signal]) : controller.signal;
-  function needsComplete(state: { checkpoint: string | null; last_complete_at: Date | null } | undefined,
-    operation: { report: unknown; last_error: string | null } | undefined): boolean {
-    const report = readReport(operation?.report);
-    return !state?.checkpoint || !state.last_complete_at || state.last_complete_at.getTime() > now().getTime() ||
-      state.last_complete_at.getTime() + FRESHNESS <= now().getTime() ||
-      (operation?.last_error !== null && operation?.last_error !== undefined && errors.has(operation.last_error)) ||
-      report?.status === "failed" || report?.status === "incomplete" || report?.status === "running";
-  }
   async function configured(db = database): Promise<"configured" | "unconfigured" | "denied"> {
     const entry = await db.selectFrom("source_registry").selectAll().where("source_key", "=", SOURCE).executeTakeFirst();
     if (!entry || evaluateSourcePermission(entry) !== "permitted" ||
@@ -216,8 +210,11 @@ export function createFranceTravailOperations(options: Options) {
         throw new Error("FRANCE_TRAVAIL_RATE_LIMITED");
       }
       const current = await reserved.selectFrom("source_sync_state").selectAll().where("source_key", "=", SOURCE).executeTakeFirst();
-      const full = needsComplete(current, previous);
-      const report: OperationReport = { runId, mode: optionsRun.mode ?? "manual", scope: optionsRun.scope ?? (full ? "complete" : "incremental"),
+      const end = new Date(Math.floor(now().getTime() / 1_000) * 1_000);
+      const creationWindow = { from: new Date(end.getTime() - 3 * 24 * 60 * 60_000).toISOString().replace(".000Z", "Z"),
+        to: end.toISOString().replace(".000Z", "Z") };
+      const report: OperationReport = { runId, mode: optionsRun.mode ?? "manual", scope: optionsRun.scope ?? "incremental",
+        creationWindow,
         startedAt: now().toISOString(), completedAt: null, baseCheckpoint: current?.checkpoint ?? null,
         checkpoint: current?.checkpoint ?? null, attempts: 0, retries: 0, rateLimits: 0, retryAfterSeconds: null,
         coverage: null, partitions: { expected: 0, completed: 0 }, complete: false, committed: false, status: "running", counts: emptyCounts(), ingestionRunId: null };
@@ -238,7 +235,7 @@ export function createFranceTravailOperations(options: Options) {
         try {
           abort.throwIfAborted();
           const result = await synchronizeFranceTravail({ ...options, database: reserved, runId: `${runId}:attempt:${attempt}`,
-            mode: report.mode, scope: report.scope, signal: abort, transportRetryLimit: 2,
+            mode: report.mode, scope: report.scope, creationWindow, signal: abort, transportRetryLimit: 2,
             onProgress: async (progress) => {
               const phaseChanged = progress.phase !== report.progress?.phase;
               report.counts = { ...progress.counts };
@@ -330,14 +327,11 @@ export function createFranceTravailOperations(options: Options) {
   async function tick(): Promise<OperationReport | null> {
     await refreshFranceTravailLifecycle(database, now());
     if (active || controller.signal.aborted || options.signal?.aborted || await configured() !== "configured") return null;
-    const [state, operation] = await Promise.all([
-      database.selectFrom("source_sync_state").selectAll().where("source_key", "=", SOURCE).executeTakeFirst(), stored(),
-    ]);
+    const operation = await stored();
     if (readReport(operation?.report)?.retryAfterUnsupported || operation?.last_error === "FRANCE_TRAVAIL_RATE_LIMIT_UNSUPPORTED") return null;
     // Persisted cooldown wins over an overdue full view, including after restart.
     if (operation?.next_run_at && operation.next_run_at.getTime() > now().getTime()) return null;
-    const full = needsComplete(state, operation);
-    try { return await runNow({ mode: "scheduled", scope: full ? "complete" : "incremental" }); }
+    try { return await runNow({ mode: "scheduled", scope: "incremental" }); }
     catch (error) { if (errorCode(error, signal()) === "FRANCE_TRAVAIL_BUSY") return null; throw error; }
   }
   function start() {

@@ -1,5 +1,18 @@
 # France Travail synchronization journey
 
+## Current live collection policy
+
+The owner's 2026-10-16 override limits manual, CLI and scheduled fetches to
+listings published in the last three days: a rolling 72-hour UTC creation-date
+window frozen at run start and retained across retries and all partitions.
+Every observed row is checked against that window, even if the provider ignores
+its filters. Unknown dates and out-of-window rows are quarantined. Previously
+stored listings are preserved and age under their own observation freshness.
+These runs explicitly commit partial coverage, never confirm absence, withdraw
+omitted records, or advance the full checkpoint/reconciliation clock. The Source
+page displays the policy and the sanitized run's `creationWindow` bounds.
+Lower-level nationwide collection remains covered by the isolated proof below.
+
 Run the isolated offline journey from the repository root:
 
 ```sh

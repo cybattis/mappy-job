@@ -14,19 +14,20 @@ describe("manual France Travail synchronization command", () => {
       expect(run).not.toHaveBeenCalled();
     } finally { await database.destroy(); }
   });
-  it("prints only the committed sanitized report and retains its replay key", async () => {
+  it("prints a committed partial report without treating limited coverage as a command failure", async () => {
     const database = createDatabase("postgres://localhost/unused");
     try {
       const operations = operationsModule.createFranceTravailOperations({ database });
-      vi.spyOn(operations, "runNow").mockResolvedValue({ runId: "manual-one", mode: "manual", scope: "complete",
+      vi.spyOn(operations, "runNow").mockResolvedValue({ runId: "manual-one", mode: "manual", scope: "incremental",
         startedAt: "2026-10-05T00:00:00.000Z", completedAt: "2026-10-05T00:00:01.000Z", baseCheckpoint: null,
         checkpoint: "2026-10-05T00:00:00.000Z", attempts: 1, retries: 0, rateLimits: 0, retryAfterSeconds: null,
-        coverage: null, partitions: { expected: 1, completed: 1 }, complete: true, committed: true, status: "completed",
+        coverage: null, partitions: { expected: 1, completed: 0 }, complete: false, committed: true, status: "incomplete",
         counts: { fetched: 1, accepted: 1, quarantined: 0, updated: 1, withdrawn: 0 }, ingestionRunId: null });
       vi.spyOn(operationsModule, "createFranceTravailOperations").mockReturnValue(operations);
       const result = await runSynchronizeFranceTravailCommand(["--manual", "--run-id", "manual-one"], { database });
       expect(result).toContain('"runKey":"manual-one"');
-      expect(result).toContain('"complete":true');
+      expect(result).toContain('"complete":false');
+      expect(operations.runNow).toHaveBeenCalledWith({runId:"manual-one",mode:"manual",scope:"incremental"});
       expect(result).toContain('"fetched":1');
       expect(result).not.toContain("credentials");
     } finally { await database.destroy(); }

@@ -66,6 +66,9 @@ export async function* collectExhaustiveFranceTravail(
   transport: FranceTravailTransport, options: FranceTravailExhaustiveOptions, request: CollectionRequest,
 ): AsyncIterable<CollectionEvent> {
   if (!transport.search || !transport.detail || !transport.references) return fail("transport-unavailable");
+  const window = options.creationWindow;
+  if (window && (!Number.isFinite(Date.parse(window.from)) || !Number.isFinite(Date.parse(window.to)) ||
+      Date.parse(window.from) > Date.parse(window.to))) throw new AdapterFailure("configuration");
   let partial = false;
   const search = async (parameters: FranceTravailSearch): Promise<SearchResult> => {
     for (let attempt = 0; ; attempt++) {
@@ -116,9 +119,10 @@ export async function* collectExhaustiveFranceTravail(
     index.close();
     return fail("checkpoint-invalid");
   }
-  // Search API has creation-date filters only. Traverse the supported full view, then
-  // select changed records locally; incomplete or ambiguous dates never skip validation.
+  // Nationwide incremental mode selects changed records locally. A limited
+  // publication window instead refreshes every eligible observed listing.
   const changedSinceCheckpoint = (observation: ReturnType<typeof franceTravailObservation>): boolean => {
+    if (window) return true;
     if (!incremental || checkpointTime === null || observation.kind !== "listing") return true;
     const dates = [observation.values.updatedAt, observation.values.publishedAt];
     if (dates.some(value => value === null || !Number.isFinite(Date.parse(value)))) return true;
@@ -148,7 +152,13 @@ export async function* collectExhaustiveFranceTravail(
       let offset = 0;
       do {
         for (const [id, evidence] of [...page.rows].sort(([a], [b]) => a.localeCompare(b, "en"))) {
-          const observation = franceTravailObservation(evidence.row);
+          let observation = franceTravailObservation(evidence.row);
+          if (window && observation.kind === "listing") {
+            const published = Date.parse(observation.values.publishedAt ?? "");
+            if (!Number.isFinite(published) || published < Date.parse(window.from) || published > Date.parse(window.to)) {
+              observation = { kind: "rejected", sourceListingId: id, code: "unsupported-value" };
+            }
+          }
           if (observation.kind !== "listing") partial = true;
           const added = index.add(walk, node, id, evidence.hash);
           if (walk === 1 && added && changedSinceCheckpoint(observation)) {
@@ -197,13 +207,13 @@ export async function* collectExhaustiveFranceTravail(
     prove(walk, node, parent);
     return node;
   };
-  const bounds = { minCreationDate: MIN_DATE, maxCreationDate: MAX_DATE };
-  for (const walk of [1, 2]) {
-    let root = await search({});
-    let bounded = await search(bounds);
+  const bounds = { minCreationDate: window?.from ?? MIN_DATE, maxCreationDate: window?.to ?? MAX_DATE };
+  for (const walk of window ? [1] : [1, 2]) {
+    let root = await search(window ? bounds : {});
+    let bounded = window ? root : await search(bounds);
     // Separate requests may straddle a provider update. Retry at most two fresh
     // pairs before traversal, retaining only the matched pair's count and samples.
-    for (let retry = 0; bounded.total !== root.total && retry < 2; retry++) {
+    for (let retry = 0; !window && bounded.total !== root.total && retry < 2; retry++) {
       root = await search({});
       bounded = await search(bounds);
     }
@@ -216,7 +226,7 @@ export async function* collectExhaustiveFranceTravail(
     if (partial) break;
   }
   let coverage;
-  if (!partial) {
+  if (!partial && !window) {
     try { coverage = index.matchingWalks(); }
     catch (error) {
       const failure = error instanceof AdapterFailure ? error.coverage : undefined;
@@ -226,7 +236,7 @@ export async function* collectExhaustiveFranceTravail(
     }
   }
   // Missing previous records require a positive detail result or documented deletion status.
-  for await (const id of incremental || partial ? [] : options.previousIds()) {
+  for await (const id of incremental || partial || window ? [] : options.previousIds()) {
     request.signal?.throwIfAborted();
     if (!/^[A-Za-z0-9]+$/.test(id)) return fail("previous-detail-invalid");
     if (index.has(id)) continue;
@@ -247,10 +257,10 @@ export async function* collectExhaustiveFranceTravail(
   }
   request.signal?.throwIfAborted();
   yield { kind: "manifest", manifest: {
-    scope: incremental ? "incremental" : "complete", complete: !partial,
-    ...(incremental || partial ? {} : { reconciliation: "explicit-deletions" as const, coverage }),
-    expectedPartitions: [FRANCE_TRAVAIL_NATIONWIDE_PARTITION], completedPartitions: partial ? [] : [FRANCE_TRAVAIL_NATIONWIDE_PARTITION],
-    observedCount, sourceUpdatedAt: null, proposedCheckpoint: partial ? null : startedAt,
+    scope: incremental ? "incremental" : "complete", complete: !partial && !window,
+    ...(incremental || partial || window ? {} : { reconciliation: "explicit-deletions" as const, coverage }),
+    expectedPartitions: [FRANCE_TRAVAIL_NATIONWIDE_PARTITION], completedPartitions: partial || window ? [] : [FRANCE_TRAVAIL_NATIONWIDE_PARTITION],
+    observedCount, sourceUpdatedAt: null, proposedCheckpoint: partial || window ? null : startedAt,
   } };
   } finally { index.close(); }
 }

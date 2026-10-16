@@ -16,7 +16,7 @@ const makePage = (rows: ReturnType<typeof row>[], range = "0-149"): FranceTravai
   const last = first + resultats.length - 1;
   return {status:last === rows.length - 1 ? 200 : 206,contentRange:`offres ${first}-${last}/${rows.length}`,body:{resultats}};
 };
-function fixture(rows: ReturnType<typeof row>[], previous: string[] = [], detail: FranceTravailPage = { status: 204, contentRange: null }, scope: "complete" | "incremental" = "complete") {
+function fixture(rows: ReturnType<typeof row>[], previous: string[] = [], detail: FranceTravailPage = { status: 204, contentRange: null }, scope: "complete" | "incremental" = "complete", creationWindow?: { from: string; to: string }) {
   const searches: FranceTravailSearch[] = [];
   const details: string[] = [];
   const transport: FranceTravailTransport = Object.assign(async () => makePage(rows), {
@@ -32,7 +32,7 @@ function fixture(rows: ReturnType<typeof row>[], previous: string[] = [], detail
     detail: async (id: string) => { details.push(id); return detail; },
     references: async (kind: string) => (kind === "metiers" ? ["A", "B"] : ["CDI", "CDD"]).map(code => ({ code })),
   });
-  const adapter = new FranceTravailAdapter(transport, { previousIds: async function* () { yield* previous; }, scope });
+  const adapter = new FranceTravailAdapter(transport, { previousIds: async function* () { yield* previous; }, scope, creationWindow });
   const collect = async (checkpoint: string | null = null) => {
     const events: CollectionEvent[] = [];
     for await (const event of adapter.collect({ runId: "test", mode: "dry-run", checkpoint })) events.push(event);
@@ -41,6 +41,34 @@ function fixture(rows: ReturnType<typeof row>[], previous: string[] = [], detail
   return { transport, searches, details, collect, adapter };
 }
 describe("exhaustive France Travail traversal", () => {
+  it("fetches only the frozen publication window, including boundaries, without global requests or withdrawals", async () => {
+    const creationWindow = { from: "2026-01-02T00:00:00Z", to: "2026-01-05T00:00:00Z" };
+    const input = [row("OLD", 86399), row("LOWER", 86400), row("UPPER", 345600), row("FUTURE", 345601)];
+    const { collect, searches, details } = fixture(input, ["MISSING"], undefined, "incremental", creationWindow);
+    const events = await collect("2026-01-06T00:00:00Z");
+    expect(events.filter(event => event.kind === "observation").map(event => event.kind === "observation" && event.observation.sourceListingId)).toEqual(["LOWER", "UPPER"]);
+    expect(searches).toEqual([{ minCreationDate: creationWindow.from, maxCreationDate: creationWindow.to }]);
+    expect(details).toEqual([]);
+    expect(events.at(-1)).toMatchObject({kind:"manifest",manifest:{scope:"incremental",complete:false,proposedCheckpoint:null,completedPartitions:[]}});
+  });
+  it("keeps every partition inside the publication window beyond the provider offset cap", async () => {
+    const creationWindow = { from: "2026-01-02T00:00:00Z", to: "2026-01-05T00:00:00Z" };
+    const input = Array.from({ length: 3201 }, (_, index) => row(`RECENT${index}`, 86400 + index));
+    const { collect, searches } = fixture([row("OLD"), ...input], [], undefined, "complete", creationWindow);
+    const events = await collect();
+    expect(events.filter(event => event.kind === "observation")).toHaveLength(3201);
+    expect(searches.every(query => Date.parse(query.minCreationDate!) >= Date.parse(creationWindow.from) &&
+      Date.parse(query.maxCreationDate!) <= Date.parse(creationWindow.to))).toBe(true);
+    expect(events.at(-1)).toMatchObject({kind:"manifest",manifest:{complete:false,proposedCheckpoint:null}});
+  });
+  it("quarantines out-of-window and undated rows even when the provider ignores its date filters", async () => {
+    const creationWindow = { from: "2026-01-02T00:00:00Z", to: "2026-01-05T00:00:00Z" };
+    const { collect, transport } = fixture([], [], undefined, "incremental", creationWindow);
+    transport.search = async () => makePage([row("OLD"), {...row("UNDATED"),dateCreation:"invalid"},row("RECENT",86400),row("FUTURE",345601)]);
+    const events = await collect();
+    expect(events.filter(event => event.kind === "observation").map(event => event.kind === "observation" && event.observation.kind)).toEqual(["rejected","rejected","listing","rejected"]);
+    expect(events.at(-1)).toMatchObject({kind:"manifest",manifest:{complete:false,observedCount:4,proposedCheckpoint:null}});
+  });
   it("collects more than 3150 nationwide records without offsets", async () => {
     const input = Array.from({ length: 3201 }, (_, index) => row(`ID${index}`, index));
     const { collect, searches } = fixture(input);

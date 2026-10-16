@@ -12,8 +12,8 @@ export async function runSynchronizeFranceTravailCommand(args: readonly string[]
   const runKey = args[2] ?? randomUUID();
   const operations = createFranceTravailOperations(options);
   try {
-    const result = await operations.runNow({ runId: runKey, mode: "manual", scope: options.scope ?? "complete" });
-    if (!result.complete || !result.committed) throw new Error("FRANCE_TRAVAIL_SYNCHRONIZATION_FAILED");
+    const result = await operations.runNow({ runId: runKey, mode: "manual", scope: options.scope ?? "incremental" });
+    if (!result.committed) throw new Error("FRANCE_TRAVAIL_SYNCHRONIZATION_FAILED");
     return `FRANCE_TRAVAIL_SYNCHRONIZATION: ${JSON.stringify({ runKey, ...result })}`;
   } catch { throw new Error("FRANCE_TRAVAIL_SYNCHRONIZATION_FAILED"); }
   finally { await operations.stop(); }

@@ -21,6 +21,12 @@ recovery, Source status, and the repeatable owner journey. Verification uses
 authored Source responses; no live nationwide synchronization is claimed.
 
 France Travail status and controls now have a dedicated page. Synchronization
+currently fetches only listings published in the last three days, under the
+owner's 2026-10-16 override. Manual, CLI and scheduled runs use a frozen 72-hour
+creation-date window, save validated observations as partial coverage, and never
+withdraw omitted listings or advance complete reconciliation. MapLibre's worker
+is bundled explicitly so production maps can render tiles instead of a flat color.
+Synchronization
 accepts valid terminal HTTP 206 pages and headerless empty HTTP 204 responses;
 specific safe failure reasons replace generic errors when evidence is available.
 Owner-authorized one-record count discrepancies and accumulated partition gaps
@@ -36,10 +42,12 @@ observations; rejected payloads are not stored or published.
 Running synchronization reports current-attempt counts, collection/save phase
 and the last observed activity time; retries reset counts and receipt identity.
 
-The latest `pnpm test:owner-journey` passes typecheck, build, 928 tests across 53
+The most recent full `pnpm test:owner-journey` run passed typecheck, build, 928 tests across 53
 files, three Chromium journeys, disposable startup/restart and credential
 exclusion, including the owner-approved partial-availability policy. See the [real search journey](docs/real-search-journey.md)
 and [owner runtime guide](docs/first-slice-owner-journey.md).
+The subsequent three-day collection and map-worker fixes pass 152 focused tests,
+three Chromium journeys, typecheck/build and live tile rendering on both map pages.
 
 An owner-authorized live partial import on 2026-10-16 committed 150 observations:
 147 listings have checked application links and are searchable; three remain
