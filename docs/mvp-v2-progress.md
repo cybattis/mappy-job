@@ -492,3 +492,30 @@ the three-day policy and reports exact bounds. Focused proof passes 119
 collector/synchronization/CLI/status tests, 32 operations tests, the updated
 HTTP/UI owner journey, typecheck/build and three Chromium journeys. No authored
 test is claimed as owner confirmation of native zoom.
+
+## Latest previous-day collection and destination recovery, 2026-10-16
+
+The owner reported `FRANCE_TRAVAIL_DESTINATION_CHECK_FAILED` during the live
+three-day run. A single transient job-host check was restarting the whole
+collection. Observation imports now retain those checks as pending and suppress
+the affected listing, while checked valid listings remain publishable. Repeated
+pending checks keep their status and sanitized code; later successful checks
+restore eligibility. Source retrieval, authorization, cancellation, SQL rollback
+and default strict-import failure semantics remain enforced.
+
+Live operations now request only yesterday between Europe/Paris midnights.
+A successful bounded traversal is complete for that incremental day, with no
+nationwide reconciliation, checkpoint advance or absence-based withdrawals.
+Completed days wait until the next Paris calendar day; incomplete or failed
+runs retain recovery scheduling. DST boundaries and fractional final seconds
+are covered explicitly. The Source page distinguishes day completion from
+nationwide coverage and explains pending application links. The prior three-day
+policy is superseded by this explicit owner follow-up.
+
+Current proof: 267 focused tests across eight files pass, including the
+3,201-record HTTP/catalog/replay/rollback journey, the rendered owner journey,
+destination deferral/recovery and DST boundaries. Typecheck and production build
+pass. The deployed live run `owner-yesterday-20261016` covers
+2026-10-15 in Europe/Paris (`2026-10-14T22:00:00Z` inclusive through
+`2026-10-15T22:00:00Z` exclusive). It remains collecting on attempt 1; the live
+final commit/day completion has not yet been observed. Scheduling is enabled.

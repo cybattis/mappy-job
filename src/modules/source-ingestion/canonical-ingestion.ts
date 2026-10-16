@@ -81,7 +81,7 @@ export async function writeCanonicalObservations(tx: Transaction<DatabaseSchema>
           const check = checked?.find((entry) => entry.url === destination.url);
           await tx.insertInto("application_destination").values({ job_listing_id: id, url: destination.url, domain: destination.hostname,
             check_status: check?.result.status === "valid" ? "valid" : check?.result.status === "invalid" ? "invalid" : "pending",
-            last_checked_at: check?.checkedAt ?? null, failure_code: check?.result.status === "invalid" ? check.result.code : null }).execute();
+            last_checked_at: check?.checkedAt ?? null, failure_code: check && check.result.status !== "valid" ? check.result.code : null }).execute();
         }
         await writeResolvedLocationClaim<DatabaseSchema>(tx, id, originals.location);
         await tx.insertInto("change_log").values({ source_key: sourceKey, job_listing_id: id, opportunity_id: null,
@@ -92,7 +92,7 @@ export async function writeCanonicalObservations(tx: Transaction<DatabaseSchema>
         // Refresh health evidence without duplicating canonical change history or destination identities.
         for (const check of checked) {
           await tx.updateTable("application_destination").set({
-            check_status: check.result.status === "valid" ? "valid" : "invalid", last_checked_at: check.checkedAt,
+            check_status: check.result.status === "valid" ? "valid" : check.result.status === "invalid" ? "invalid" : "pending", last_checked_at: check.checkedAt,
             failure_code: check.result.status === "valid" ? null : check.result.code,
           }).where("job_listing_id", "=", id).where("url", "=", check.url).execute();
         }

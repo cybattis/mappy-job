@@ -30,7 +30,7 @@ export type FranceTravailTransport = ((
 export type FranceTravailExhaustiveOptions = {
   previousIds: () => AsyncIterable<string>;
   scope?: "complete" | "incremental";
-  creationWindow?: { from: string; to: string };
+  creationWindow?: { from: string; to: string; endExclusive?: true };
 };
 
 const object = (value: unknown): value is Record<string, unknown> =>

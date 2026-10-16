@@ -5,7 +5,7 @@ import type { CoverageFailureDetails } from "../modules/source-ingestion/adapter
 const date = (value: string | null) => value ?? "Not yet recorded";
 const healthMessage: Record<FranceTravailStatus["health"], string> = {
   healthy: "France Travail synchronization is healthy.",
-  degraded: "France Travail synchronization failed or is incomplete. Individually current listings with checked application links remain searchable; coverage may be incomplete.",
+  degraded: "France Travail nationwide coverage is incomplete. Individually current listings with checked application links remain searchable.",
   stale: "France Travail freshness deadline has passed. Stale listings are excluded from the catalog.",
   unconfigured: "France Travail credentials are not configured. Sample and offline datasets remain available.",
   denied: "France Travail Source approval or permitted domains do not allow synchronization.",
@@ -110,7 +110,7 @@ export const SourceStatusPanel: React.FC<{ mode?: "page" | "banner" | "hidden"; 
     </aside> : null;
   return <main className="app-shell source-status" aria-labelledby="source-status-heading">
     <h1 id="source-status-heading">France Travail Source status</h1>
-    <p>Synchronization fetches only listings published in the last three days. This limited window does not prove nationwide coverage or withdraw older stored listings.</p>
+    <p>Synchronization fetches listings published yesterday, from midnight to midnight in Europe/Paris. A successful run is complete for that day; it does not withdraw older stored listings or claim nationwide reconciliation.</p>
     <p role={error || (status && status.health !== "healthy") ? "alert" : "status"}>
       {message}
     </p>
@@ -123,6 +123,9 @@ export const SourceStatusPanel: React.FC<{ mode?: "page" | "banner" | "hidden"; 
     </p>}
     {status?.lastRun?.status === "incomplete" && status.lastRun.committed && <p role="status">
       Observed listings were saved with partial coverage. Validated listings with current, checked application links remain searchable. Missing listings were not withdrawn, and the last complete reconciliation was not changed.
+    </p>}
+    {status?.lastRun?.status === "completed" && status.lastRun.creationWindow && <p role="status">
+      Day collection completed. Listings with current, checked application links are searchable. Listings awaiting an application-link check remain suppressed. Nationwide reconciliation was not advanced.
     </p>}
     {status?.lastRun?.failure?.coverage && <p role="alert">Coverage check: {coverageMessage[status.lastRun.failure.coverage.check]}</p>}
     {retryUnsupported ? <p role="alert">France Travail requested a retry delay that cannot be scheduled safely. Synchronization is paused.</p> :

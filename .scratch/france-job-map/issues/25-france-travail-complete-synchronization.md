@@ -150,3 +150,13 @@ can be published after HTTP 200 and remains suppressed after HTTP 404. The
 existing 300-row partial-import integration test now has the same 20-second
 budget as other large database cases while the live import consumes CPU. This
 does not change partial coverage, freshness, checkpoints or withdrawal policy.
+
+Latest owner follow-up (2026-10-16): transient application-check failure no longer
+aborts an observation import. A destination timeout, HTTP 429 or 5xx remains
+pending and its listing is suppressed; other valid checked listings can commit.
+The older destination-failure rollback evidence above is historical and is
+superseded by this explicit per-listing recovery policy. Default strict imports
+still fail and roll back. The 3,201-record journey now verifies pending/suppressed
+destinations, while Source retrieval/detail and SQL failures still preserve the
+entire prior canonical snapshot. Daily scoped completion is documented in issue
+26 and does not advance the nationwide reconciliation timestamp/checkpoint.

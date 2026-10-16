@@ -34,6 +34,7 @@ export async function synchronizeFranceTravail(options: FranceTravailSynchroniza
   try {
   return await withFranceTravailLock(options.database, async (database) => {
   const { runId, signal } = options;
+  const scope = options.creationWindow ? "incremental" : options.scope ?? "complete";
   const authorize = async (): Promise<void> => {
     signal?.throwIfAborted();
     const entry = await database.selectFrom("source_registry").selectAll()
@@ -57,7 +58,7 @@ export async function synchronizeFranceTravail(options: FranceTravailSynchroniza
     fetch: options.fetch, retryLimit: options.transportRetryLimit, onDiagnostic: options.onDiagnostic,
     onActivity: () => emitProgress() });
   const adapter = new FranceTravailAdapter(transport, {
-    scope: options.scope ?? "complete",
+    scope,
     creationWindow: options.creationWindow,
     previousIds: async function* () {
       let cursor: string | undefined;
@@ -79,7 +80,7 @@ export async function synchronizeFranceTravail(options: FranceTravailSynchroniza
     const saved = z.object({ collection: z.object({ scope: z.enum(["complete", "incremental"]) }).optional(),
       collectionSummary: z.object({ scope: z.enum(["complete", "incremental"]) }).optional() }).safeParse(previous.manifest);
     const priorScope = saved.success ? saved.data.collection?.scope ?? saved.data.collectionSummary?.scope : undefined;
-    if (priorScope !== undefined && priorScope !== (options.scope ?? "complete"))
+    if (priorScope !== undefined && priorScope !== scope)
       throw new SourceIngestionError("Conflicting source run reuse");
   }
   const state = previous ? undefined : await database.selectFrom("source_sync_state").selectAll()

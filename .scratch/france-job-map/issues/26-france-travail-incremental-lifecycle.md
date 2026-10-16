@@ -1,12 +1,12 @@
 # 26: France Travail incremental lifecycle
 
-**What to build:** Keep France Travail Job Listings current through scheduled and manual collection. The owner's 2026-10-16 override temporarily limits live fetches to listings published in the last three days; complete nationwide reconciliation remains a separately tested module capability. Job Seeker sees only listings whose lifecycle and freshness remain supported by successful Source evidence, while basic local status makes degradation visible and actionable.
+**What to build:** Keep France Travail Job Listings current through scheduled and manual collection. The owner's 2026-10-16 override temporarily limits live fetches to listings published yesterday in Europe/Paris; complete nationwide reconciliation remains a separately tested module capability. Job Seeker sees only listings whose lifecycle and freshness remain supported by successful Source evidence, while basic local status makes degradation visible and actionable.
 
 **Blocked by:** 25/France Travail complete synchronization.
 
 **Status:** resolved; owner-approved partial availability and lifecycle verified
 
-- [x] Under the owner's 2026-10-16 override, startup, manual and 15-minute scheduled collection fetch a frozen rolling 72-hour publication window. Every page and partition retains those bounds; this deliberately partial scope never advances nationwide reconciliation or withdraws omitted listings. An advisory lock prevents concurrent jobs.
+- [x] Under the owner's 2026-10-16 override, startup, manual and scheduled collection fetch yesterday between Europe/Paris midnights. Every page and partition retains those bounds, including daylight-saving transitions. A completed day waits until the next calendar day before automatic collection; incomplete/failed runs retain bounded recovery. Complete incremental day coverage never advances nationwide reconciliation or withdraws omitted listings. An advisory lock prevents concurrent jobs.
 - [x] Manual `Run now` and automatic scheduling use the same Source Ingestion interface, preserve idempotency, and report run identity, mode, checkpoint, timings, counts, partition coverage, retries, rate limits, completeness, commit result, and sanitized errors.
 - [x] Explicit Source closure, expiry, deletion, or absence from a successful complete view marks a Job Listing Withdrawn; partial or failed collection never proves withdrawal.
 - [x] Under the owner's 2026-10-15 partial-availability override, France Travail Job Listings become Stale after 24 hours without a validated observation. A committed validated partial observation may return a listing to Available when approved active application evidence and suppression permit it; Source coverage stays degraded until complete reconciliation, and missing or rejected listings are not refreshed.
@@ -153,3 +153,22 @@ their own database port bindings and remain isolated alongside the live stack.
 The shell harness also verifies that a published proof database fails closed.
 Independent review found no actionable issues. Owner confirmation of the actual
 real-data/native-browser-zoom journey remains a separate ticket-31 requirement.
+
+Latest owner follow-up (2026-10-16): the three-day live run restarted after
+`FRANCE_TRAVAIL_DESTINATION_CHECK_FAILED`, discarding prepared successful checks.
+Collection now covers yesterday between Europe/Paris midnights, including 23/25
+hour daylight-saving days. The inclusive provider end query is locally treated
+as exclusive, preserving fractional final seconds without importing next-day
+midnight records. A fully collected publication window is complete incremental
+evidence, with a completed day partition and no nationwide checkpoint/clock
+advance or omission-based withdrawal. A successful day schedules the next Paris
+calendar day; incomplete/failed runs retain bounded recovery.
+
+Observation imports retain transient failed destination checks as pending and
+suppress those listings instead of replaying the entire collection. The existing
+active-check gate still admits only valid checked links. Pending failures retain
+closed codes and recover after a later successful check. Other callers that do
+not opt into observation imports retain their fail/rollback behavior. Focused
+proof includes destination 503/429/network failures, suppression, replay,
+recovery, calendar/DST boundaries, scoped completeness, unchanged full
+reconciliation, SQL rollback and the existing 3,201-record journey.

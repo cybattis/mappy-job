@@ -113,7 +113,7 @@ export async function* collectExhaustiveFranceTravail(
   };
   const index = new FranceTravailIndex();
   const startedAt = new Date().toISOString();
-  const incremental = options.scope === "incremental";
+  const incremental = options.scope === "incremental" || window !== undefined;
   const checkpointTime = request.checkpoint === null ? null : Date.parse(request.checkpoint);
   if (incremental && checkpointTime !== null && !Number.isFinite(checkpointTime)) {
     index.close();
@@ -153,6 +153,13 @@ export async function* collectExhaustiveFranceTravail(
       do {
         for (const [id, evidence] of [...page.rows].sort(([a], [b]) => a.localeCompare(b, "en"))) {
           let observation = franceTravailObservation(evidence.row);
+          // The provider's upper bound is inclusive. Index its exact midnight
+          // boundary for pagination proofs, but do not import the following day.
+          if (window?.endExclusive && observation.kind === "listing" &&
+              Date.parse(observation.values.publishedAt ?? "") === Date.parse(window.to)) {
+            index.add(walk, node, id, evidence.hash);
+            continue;
+          }
           if (window && observation.kind === "listing") {
             const published = Date.parse(observation.values.publishedAt ?? "");
             if (!Number.isFinite(published) || published < Date.parse(window.from) || published > Date.parse(window.to)) {
@@ -257,9 +264,10 @@ export async function* collectExhaustiveFranceTravail(
   }
   request.signal?.throwIfAborted();
   yield { kind: "manifest", manifest: {
-    scope: incremental ? "incremental" : "complete", complete: !partial && !window,
+    scope: incremental ? "incremental" : "complete", complete: !partial,
     ...(incremental || partial || window ? {} : { reconciliation: "explicit-deletions" as const, coverage }),
-    expectedPartitions: [FRANCE_TRAVAIL_NATIONWIDE_PARTITION], completedPartitions: partial || window ? [] : [FRANCE_TRAVAIL_NATIONWIDE_PARTITION],
+    expectedPartitions: [window ? "publication-window" : FRANCE_TRAVAIL_NATIONWIDE_PARTITION],
+    completedPartitions: partial ? [] : [window ? "publication-window" : FRANCE_TRAVAIL_NATIONWIDE_PARTITION],
     observedCount, sourceUpdatedAt: null, proposedCheckpoint: partial || window ? null : startedAt,
   } };
   } finally { index.close(); }

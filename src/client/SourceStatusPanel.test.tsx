@@ -23,6 +23,16 @@ describe("persistent France Travail status", () => {
     vi.stubGlobal("fetch", fetchMock);
   });
   afterEach(async () => { await act(async () => root.unmount()); container.remove(); vi.useRealTimers(); vi.unstubAllGlobals(); });
+  it("shows a completed publication day separately from nationwide coverage and pending links", async () => {
+    fetchMock.mockResolvedValue(Response.json({...healthy,health:'degraded',lastCompleteAt:null,nextFreshnessDeadline:null,
+      lastRun:{status:'completed',complete:true,committed:true,creationWindow:{from:'2026-10-14T22:00:00Z',to:'2026-10-15T22:00:00Z',endExclusive:true}}}));
+    await act(async()=>root.render(<SourceStatusPanel/>));
+    expect(container.textContent).toContain('published yesterday');
+    expect(container.textContent).toContain('Europe/Paris');
+    expect(container.textContent).toContain('Day collection completed');
+    expect(container.textContent).toContain('awaiting an application-link check remain suppressed');
+    expect(container.textContent).not.toContain('synchronization failed');
+  });
   it("keeps stale and failed evidence visible until recovery and invalidates catalog", async () => {
     const onChange = vi.fn();
     await act(async () => root.render(<SourceStatusPanel onChange={onChange} />));
@@ -34,7 +44,7 @@ describe("persistent France Travail status", () => {
     expect(container.textContent).toContain("0 available · 3 stale");
     current = { ...current, health: "degraded", lastError: "SOURCE_REQUEST_FAILED" as never };
     await act(async () => { await vi.advanceTimersByTimeAsync(30_000); });
-    expect(container.querySelector('[role="alert"]')?.textContent).toContain("failed or is incomplete");
+    expect(container.querySelector('[role="alert"]')?.textContent).toContain("nationwide coverage is incomplete");
     expect(container.textContent).toContain("SOURCE_REQUEST_FAILED");
     current = { ...healthy };
     await act(async () => { await vi.advanceTimersByTimeAsync(30_000); });

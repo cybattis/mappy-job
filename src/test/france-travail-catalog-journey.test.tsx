@@ -126,17 +126,19 @@ it("synchronizes nationwide FT beyond offset cap, browses real HTTP, replays and
     await expect(synchronize("ft-journey-detail-failure")).rejects.toThrow("Source ingestion failed");
     expect(await snapshot()).toEqual(stable);
     replay.fail(null); replay.exclude(null); retryDestination = true;
-    await expect(synchronize("ft-journey-destination-failure")).rejects.toThrow("Source destination check failed");
-    expect(await snapshot()).toEqual(stable);
+    expect(await synchronize("ft-journey-destination-failure")).toMatchObject({complete:true,status:"completed",counts:{accepted:3201,withdrawn:0}});
+    const pendingDestinations = await snapshot();
+    expect(pendingDestinations.listings.every(row=>row.lifecycle==='suppressed'&&row.suppression_reason==='destination-unchecked')).toBe(true);
+    expect(pendingDestinations.destinations.every(row=>row.check_status==='pending')).toBe(true);
     retryDestination = false;
     await sql`create function fail_ft_journey_history() returns trigger language plpgsql as $$
       begin raise exception 'intentional journey transaction failure'; end $$;
       create trigger fail_ft_journey_history before insert on change_log for each row execute function fail_ft_journey_history();`.execute(database);
     replay.records[0].intitule = "Must roll back";
     await expect(synchronize("ft-journey-sql-failure")).rejects.toThrow("Source ingestion failed");
-    expect(await snapshot()).toEqual(stable);
+    expect(await snapshot()).toEqual(pendingDestinations);
     const failed = (await receipts()).filter(row => row.status === "failed");
-    expect(failed).toHaveLength(4);
+    expect(failed).toHaveLength(3);
     for (const row of failed) {
       const collectionFailure = ["ft-journey-collection-failure", "ft-journey-detail-failure"].includes(row.run_key);
       expect(row.manifest).toEqual({ code: "ingestion-failed",

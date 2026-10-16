@@ -13,6 +13,7 @@ import { franceTravailPolicy } from "../source-ingestion/france-travail-policy.j
 import { evaluateSourcePermission } from "../source-ingestion/permission.js";
 import { readFranceTravailCredentials } from "../source-ingestion/france-travail-credentials.js";
 import type { DestinationDependencies } from "../source-ingestion/check-destination.js";
+import { nextFranceTravailDay, yesterdayFranceTravailWindow } from "./france-travail-day.js";
 
 const SOURCE = "france-travail";
 const CADENCE = 15 * 60_000;
@@ -27,7 +28,7 @@ export type OperationReport = {
   failure?: AdapterFailureDetails;
   counts: SourceIngestionResult["counts"]; ingestionRunId: string | null;
   progress?: { phase: "collecting" | "committing"; updatedAt: string };
-  creationWindow?: { from: string; to: string };
+  creationWindow?: { from: string; to: string; endExclusive?: true };
 };
 export type FranceTravailStatus = {
   sourceKey: typeof SOURCE; health: "healthy" | "degraded" | "stale" | "unconfigured" | "denied";
@@ -55,7 +56,7 @@ const operationSchema = z.object({
   counts: z.object({ fetched: boundedCount, accepted: boundedCount, quarantined: boundedCount, updated: boundedCount, withdrawn: boundedCount }).strict(),
   ingestionRunId: z.uuid().nullable(),
   progress: z.object({ phase: z.enum(["collecting", "committing"]), updatedAt: timestamp }).strict().optional(),
-  creationWindow: z.object({ from: timestamp, to: timestamp }).strict().optional(),
+  creationWindow: z.object({ from: timestamp, to: timestamp, endExclusive:z.literal(true).optional() }).strict().optional(),
   failure: adapterFailureSchema.optional(),
 }).strict();
 const failureCodes: Record<AdapterFailureDetails["reason"], string> = {
@@ -165,7 +166,8 @@ export function createFranceTravailOperations(options: Options) {
       const registry = await reserved.selectFrom("source_registry").select("source_key").where("source_key", "=", SOURCE).executeTakeFirst();
       if (!registry) throw new Error("FRANCE_TRAVAIL_SYNCHRONIZATION_DENIED");
       const requestedMode = optionsRun.mode ?? "manual";
-      const requestedScope = optionsRun.scope;
+      const requestedScope = optionsRun.scope === undefined ? undefined :
+        optionsRun.scope === "complete" && saved && !saved.creationWindow ? "complete" : "incremental";
       const assertReplayPermission = async () => {
         const gate = await configured(reserved);
         if (gate === "denied") throw new Error("FRANCE_TRAVAIL_SYNCHRONIZATION_DENIED");
@@ -210,10 +212,8 @@ export function createFranceTravailOperations(options: Options) {
         throw new Error("FRANCE_TRAVAIL_RATE_LIMITED");
       }
       const current = await reserved.selectFrom("source_sync_state").selectAll().where("source_key", "=", SOURCE).executeTakeFirst();
-      const end = new Date(Math.floor(now().getTime() / 1_000) * 1_000);
-      const creationWindow = { from: new Date(end.getTime() - 3 * 24 * 60 * 60_000).toISOString().replace(".000Z", "Z"),
-        to: end.toISOString().replace(".000Z", "Z") };
-      const report: OperationReport = { runId, mode: optionsRun.mode ?? "manual", scope: optionsRun.scope ?? "incremental",
+      const creationWindow = yesterdayFranceTravailWindow(now());
+      const report: OperationReport = { runId, mode: optionsRun.mode ?? "manual", scope: "incremental",
         creationWindow,
         startedAt: now().toISOString(), completedAt: null, baseCheckpoint: current?.checkpoint ?? null,
         checkpoint: current?.checkpoint ?? null, attempts: 0, retries: 0, rateLimits: 0, retryAfterSeconds: null,
@@ -272,7 +272,7 @@ export function createFranceTravailOperations(options: Options) {
               expected: manifest.data.collection.expectedPartitions.length, completed: manifest.data.collection.completedPartitions.length,
             } : { expected: 0, completed: 0 };
           if (!result.complete) lastError = "FRANCE_TRAVAIL_INCOMPLETE";
-          else if (report.scope === "complete") lastError = null;
+          else lastError = null;
           break;
         } catch (error) {
           lastError = errorCode(error, abort);
@@ -305,11 +305,7 @@ export function createFranceTravailOperations(options: Options) {
       report.completedAt = now().toISOString();
       let next: Date | null = lastError === "FRANCE_TRAVAIL_RATE_LIMIT_UNSUPPORTED" ? null :
         new Date(Math.max(now().getTime() + CADENCE, deferredUntil?.getTime() ?? 0));
-      if (report.committed && report.complete && next) {
-        const committedState = await reserved.selectFrom("source_sync_state").select("last_complete_at")
-          .where("source_key", "=", SOURCE).executeTakeFirst();
-        if (committedState?.last_complete_at) next = new Date(Math.min(next.getTime(), committedState.last_complete_at.getTime() + FRESHNESS));
-      }
+      if (report.committed && report.complete && next) next = nextFranceTravailDay(new Date(report.startedAt));
       await persist(reserved, report, lastError, next);
       return report;
     });

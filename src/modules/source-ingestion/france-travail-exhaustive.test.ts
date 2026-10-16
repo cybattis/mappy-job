@@ -16,7 +16,7 @@ const makePage = (rows: ReturnType<typeof row>[], range = "0-149"): FranceTravai
   const last = first + resultats.length - 1;
   return {status:last === rows.length - 1 ? 200 : 206,contentRange:`offres ${first}-${last}/${rows.length}`,body:{resultats}};
 };
-function fixture(rows: ReturnType<typeof row>[], previous: string[] = [], detail: FranceTravailPage = { status: 204, contentRange: null }, scope: "complete" | "incremental" = "complete", creationWindow?: { from: string; to: string }) {
+function fixture(rows: ReturnType<typeof row>[], previous: string[] = [], detail: FranceTravailPage = { status: 204, contentRange: null }, scope: "complete" | "incremental" = "complete", creationWindow?: { from: string; to: string; endExclusive?:true }) {
   const searches: FranceTravailSearch[] = [];
   const details: string[] = [];
   const transport: FranceTravailTransport = Object.assign(async () => makePage(rows), {
@@ -41,6 +41,16 @@ function fixture(rows: ReturnType<typeof row>[], previous: string[] = [], detail
   return { transport, searches, details, collect, adapter };
 }
 describe("exhaustive France Travail traversal", () => {
+  it("completes a half-open publication day without importing the following midnight or losing fractional final seconds", async () => {
+    const creationWindow = {from:"2026-01-02T00:00:00Z",to:"2026-01-03T00:00:00Z",endExclusive:true as const};
+    const input = [row('LOWER',86400),{...row('FINAL',172799),dateCreation:'2026-01-02T23:59:59.999Z'},row('NEXT',172800)];
+    const {collect,details} = fixture(input,['OLD'],undefined,'complete',creationWindow);
+    const events = await collect();
+    expect(events.filter(event=>event.kind==='observation').map(event=>event.kind==='observation'&&event.observation.sourceListingId)).toEqual(['FINAL','LOWER']);
+    expect(details).toEqual([]);
+    expect(events.at(-1)).toMatchObject({kind:'manifest',manifest:{scope:'incremental',complete:true,observedCount:2,
+      completedPartitions:['publication-window'],proposedCheckpoint:null}});
+  });
   it("fetches only the frozen publication window, including boundaries, without global requests or withdrawals", async () => {
     const creationWindow = { from: "2026-01-02T00:00:00Z", to: "2026-01-05T00:00:00Z" };
     const input = [row("OLD", 86399), row("LOWER", 86400), row("UPPER", 345600), row("FUTURE", 345601)];
@@ -49,7 +59,7 @@ describe("exhaustive France Travail traversal", () => {
     expect(events.filter(event => event.kind === "observation").map(event => event.kind === "observation" && event.observation.sourceListingId)).toEqual(["LOWER", "UPPER"]);
     expect(searches).toEqual([{ minCreationDate: creationWindow.from, maxCreationDate: creationWindow.to }]);
     expect(details).toEqual([]);
-    expect(events.at(-1)).toMatchObject({kind:"manifest",manifest:{scope:"incremental",complete:false,proposedCheckpoint:null,completedPartitions:[]}});
+    expect(events.at(-1)).toMatchObject({kind:"manifest",manifest:{scope:"incremental",complete:true,proposedCheckpoint:null,completedPartitions:["publication-window"]}});
   });
   it("keeps every partition inside the publication window beyond the provider offset cap", async () => {
     const creationWindow = { from: "2026-01-02T00:00:00Z", to: "2026-01-05T00:00:00Z" };
@@ -59,7 +69,7 @@ describe("exhaustive France Travail traversal", () => {
     expect(events.filter(event => event.kind === "observation")).toHaveLength(3201);
     expect(searches.every(query => Date.parse(query.minCreationDate!) >= Date.parse(creationWindow.from) &&
       Date.parse(query.maxCreationDate!) <= Date.parse(creationWindow.to))).toBe(true);
-    expect(events.at(-1)).toMatchObject({kind:"manifest",manifest:{complete:false,proposedCheckpoint:null}});
+    expect(events.at(-1)).toMatchObject({kind:"manifest",manifest:{scope:"incremental",complete:true,proposedCheckpoint:null}});
   });
   it("quarantines out-of-window and undated rows even when the provider ignores its date filters", async () => {
     const creationWindow = { from: "2026-01-02T00:00:00Z", to: "2026-01-05T00:00:00Z" };

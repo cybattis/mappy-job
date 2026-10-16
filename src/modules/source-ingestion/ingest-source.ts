@@ -177,7 +177,9 @@ export async function ingestSource(options: SourceIngestionOptions): Promise<Sou
             const rule = policy.applicationUrlRules?.find((candidate) => candidate.hostname === destination.hostname);
             if (!rule) throw new SourceIngestionError("Source ingestion denied: invalid URL policy");
             const result = await checkDestination(destination.url, rule, options.destinationDependencies);
-            if (result.status === "retry") throw new SourceIngestionError("Source destination check failed");
+            // Observation-only imports can retain an unchecked destination as
+            // pending/suppressed. One job host failure must not replay the batch.
+            if (result.status === "retry" && !options.allowPartialObservations) throw new SourceIngestionError("Source destination check failed");
             checks.push({ url: destination.url, result, checkedAt: new Date().toISOString() });
           }
           prepared.destinationChecks = checks;

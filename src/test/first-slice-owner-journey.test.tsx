@@ -13,6 +13,7 @@ import { listSearchAnchors } from "../modules/geography/resolve-location.js";
 import { geocodingStatus } from "../modules/geography/geocode.js";
 import { listPossibleDuplicates, reviewPossibleDuplicate } from "../modules/grouping/grouping.js";
 import { createFranceTravailOperations } from "../modules/local-operations/france-travail-operations.js";
+import { yesterdayFranceTravailWindow } from "../modules/local-operations/france-travail-day.js";
 import { buildLiveReadinessDependencies } from "../modules/local-operations/create-readiness-provider.js";
 import { checkReadiness } from "../modules/local-operations/readiness.js";
 import { createDatabase } from "../server/database.js";
@@ -28,7 +29,7 @@ it("proves first-slice owner synchronization, safe inspection, lifecycle recover
   const isolated = await startIsolatedPostgis();
   const directory = await mkdtemp(join(tmpdir(), "first-slice-owner-"));
   const replay = createFranceTravailReplay(4);
-  replay.records.forEach((record,index)=>{record.dateCreation=new Date(Date.now()-86_400_000+index*1000).toISOString();});
+  replay.records.forEach((record,index)=>{record.dateCreation=new Date(Date.parse(yesterdayFranceTravailWindow(new Date()).from)+3_600_000+index*1000).toISOString();});
   const nativeFetch = globalThis.fetch;
   const originalUrl = window.location.href;
   let database = createDatabase(isolated.connectionString);
@@ -114,9 +115,9 @@ it("proves first-slice owner synchronization, safe inspection, lifecycle recover
     expect((await nativeFetch(`${address}/api/sources/france-travail/run-now`, { method: "POST",
       headers: { Origin: "https://evil.example", "Content-Type": "application/json" }, body: "{}" })).status).toBe(403);
     const first = await run("owner-full-first", "complete");
-    expect(first).toMatchObject({ scope: "complete", complete: false, committed: true, status: "incomplete", checkpoint:null, counts: { fetched: 4, accepted: 4, updated: 4 } });
+    expect(first).toMatchObject({ scope: "incremental", complete: true, committed: true, status: "completed", checkpoint:null, counts: { fetched: 4, accepted: 4, updated: 4 } });
     expect(first.coverage).toBeNull();
-    expect(Date.parse(first.creationWindow.to)-Date.parse(first.creationWindow.from)).toBe(3*86_400_000);
+    expect(first.creationWindow).toEqual(yesterdayFranceTravailWindow(new Date()));
     const initial = await snapshot();
     expect(initial.listings.map(row => row.source_listing_id).sort()).toEqual(["J00000", "J00001", "J00002", "J00003"]);
     for (const listing of initial.listings) {
@@ -170,7 +171,7 @@ it("proves first-slice owner synchronization, safe inspection, lifecycle recover
     replay.records[0].intitule = "Updated replay engineer";
     replay.records[0].dateActualisation = new Date().toISOString();
     const incremental = await run("owner-incremental", "incremental");
-    expect(incremental).toMatchObject({ scope: "incremental", committed: true, complete:false, counts: { fetched: 4, accepted: 4, updated: 1, withdrawn: 0 } });
+    expect(incremental).toMatchObject({ scope: "incremental", committed: true, complete:true, counts: { fetched: 4, accepted: 4, updated: 1, withdrawn: 0 } });
     const updated = await snapshot();
     expect(updated.state[0].checkpoint).toBe(initial.state[0].checkpoint);
     expect(updated.state[0].last_complete_at).toEqual(initial.state[0].last_complete_at);
@@ -196,11 +197,11 @@ it("proves first-slice owner synchronization, safe inspection, lifecycle recover
     const failedStatus = await json("/api/sources/france-travail/status");
     expect(failedStatus).toMatchObject({ health: "degraded", lastError: "FRANCE_TRAVAIL_NETWORK_FAILED" });
     expect(JSON.stringify(failedStatus)).not.toContain("PRIVATE_PROVIDER_BODY"); sourceException = false;
-    await remount(); expect(container.querySelector('[role="alert"]')?.textContent).toContain("failed or is incomplete");
+    await remount(); expect(container.querySelector('[role="alert"]')?.textContent).toContain("nationwide coverage is incomplete");
 
     const removed = replay.records.splice(3, 1)[0];
     const limited = await run("owner-window-omission", "complete");
-    expect(limited).toMatchObject({ complete: false, committed: true, counts: { withdrawn: 0 } });
+    expect(limited).toMatchObject({ complete: true, committed: true, counts: { withdrawn: 0 } });
     const omitted = await database.selectFrom("job_listing").selectAll().where("source_listing_id", "=", removed.id).executeTakeFirstOrThrow();
     expect(omitted).toEqual(partial.listings.find(row=>row.source_listing_id===removed.id));
     await database.updateTable("job_listing").set({ lifecycle: "suppressed", suppression_reason: "owner-hide" }).where("source_listing_id", "=", "J00001").execute();
@@ -243,7 +244,7 @@ it("proves first-slice owner synchronization, safe inspection, lifecycle recover
     await wait(() => expect(container.querySelectorAll(".search-card")).toHaveLength(1));
     const recovered = await json("/api/sources/france-travail/status");
     expect(recovered).toMatchObject({ health: "degraded", counts: { available: 1, stale: 1, suppressed: 2, withdrawn: 0 },
-      lastError: "FRANCE_TRAVAIL_INCOMPLETE", lastRun: { mode: "manual", scope: "incremental", complete: false, committed: true } });
+      lastError: null, lastRun: { mode: "manual", scope: "incremental", complete: true, committed: true } });
     expect(await database.selectFrom("job_listing").select(["lifecycle", "suppression_reason"]).where("source_listing_id", "=", "J00001").executeTakeFirstOrThrow())
       .toEqual({ lifecycle: "suppressed", suppression_reason: "owner-hide" });
     const durable = await snapshot();

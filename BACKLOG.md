@@ -21,10 +21,13 @@ recovery, Source status, and the repeatable owner journey. Verification uses
 authored Source responses; no live nationwide synchronization is claimed.
 
 France Travail status and controls now have a dedicated page. Synchronization
-currently fetches only listings published in the last three days, under the
-owner's 2026-10-16 override. Manual, CLI and scheduled runs use a frozen 72-hour
-creation-date window, save validated observations as partial coverage, and never
-withdraw omitted listings or advance complete reconciliation. MapLibre's worker
+currently fetches only listings published yesterday in Europe/Paris. Manual, CLI
+and scheduled runs use fixed midnight boundaries, including daylight-saving
+changes. A fully collected day is complete for that bounded scope; it never
+withdraws omitted listings or advances nationwide reconciliation. Completed days
+wait until the next calendar day before automatic collection runs again. An
+application-link timeout, 429 or 5xx now leaves that listing pending/suppressed
+instead of aborting and replaying the entire batch. MapLibre's worker
 is bundled explicitly so production maps can render tiles instead of a flat color.
 Synchronization
 accepts valid terminal HTTP 206 pages and headerless empty HTTP 204 responses;
@@ -46,8 +49,11 @@ The most recent full `pnpm test:owner-journey` run passed typecheck, build, 928 
 files, three Chromium journeys, disposable startup/restart and credential
 exclusion, including the owner-approved partial-availability policy. See the [real search journey](docs/real-search-journey.md)
 and [owner runtime guide](docs/first-slice-owner-journey.md).
-The subsequent three-day collection and map-worker fixes pass 152 focused tests,
-three Chromium journeys, typecheck/build and live tile rendering on both map pages.
+The earlier three-day collection and map-worker fixes passed 152 focused tests,
+three Chromium journeys and live tile rendering on both map pages. The latest
+previous-day collection and destination-failure fix passes 267 focused tests and
+typecheck/build. Live collection is restricted to yesterday; its final commit
+has not yet been observed.
 
 An owner-authorized live partial import on 2026-10-16 committed 150 observations:
 147 listings have checked application links and are searchable; three remain

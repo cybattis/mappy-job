@@ -54,7 +54,7 @@ it("commits only the publication window without refreshing omitted listings or c
   const callsBefore = replay.calls.length;
   const result = await synchronizeFranceTravail({ database, runId:"publication-window", env:replay.env, fetch:replay.fetch,
     destinationDependencies:destinations, scope:"complete", creationWindow:{from:"2026-01-02T00:00:00Z",to:"2026-01-05T00:00:00Z"} });
-  expect(result).toMatchObject({complete:false,status:"incomplete",checkpoint:before.state[0].checkpoint,
+  expect(result).toMatchObject({complete:true,status:"completed",checkpoint:before.state[0].checkpoint,
     counts:{fetched:1,accepted:1,updated:1,withdrawn:0}});
   const after = await snapshot();
   expect(after.state[0]).toEqual({...before.state[0],revision:before.state[0].revision+1});

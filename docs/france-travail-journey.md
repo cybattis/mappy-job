@@ -2,16 +2,24 @@
 
 ## Current live collection policy
 
-The owner's 2026-10-16 override limits manual, CLI and scheduled fetches to
-listings published in the last three days: a rolling 72-hour UTC creation-date
-window frozen at run start and retained across retries and all partitions.
-Every observed row is checked against that window, even if the provider ignores
-its filters. Unknown dates and out-of-window rows are quarantined. Previously
-stored listings are preserved and age under their own observation freshness.
-These runs explicitly commit partial coverage, never confirm absence, withdraw
-omitted records, or advance the full checkpoint/reconciliation clock. The Source
-page displays the policy and the sanitized run's `creationWindow` bounds.
-Lower-level nationwide collection remains covered by the isolated proof below.
+The owner's latest 2026-10-16 override limits manual, CLI and scheduled fetches
+to listings published yesterday, from midnight to midnight in Europe/Paris.
+The frozen half-open bounds include the final fractional second and exclude the
+following midnight; daylight-saving days contain 23 or 25 hours as appropriate.
+Every request retains those bounds. Out-of-window and unknown dates remain
+excluded. A complete traversal is a completed incremental day collection, with
+one completed publication-window partition and no nationwide coverage claim.
+Its checkpoint and the last nationwide reconciliation remain unchanged, and
+omitted listings are not withdrawn. A completed day waits until the next Paris
+calendar day before automatic collection; manual Run now remains available.
+
+A transient application-link failure no longer aborts an observation import or
+replays successful checks. That listing is stored with pending destination
+evidence and remains suppressed, with a sanitized failure code. Successfully
+checked listings can be Available when the batch commits. Missing Source pages,
+coverage anomalies and malformed records still cannot be declared complete.
+The Source page distinguishes day completion from nationwide coverage. The
+lower-level nationwide capability is covered by the isolated proof below.
 
 Run the isolated offline journey from the repository root:
 
@@ -27,7 +35,7 @@ The production destination checker receives a simulated public DNS result and HE
 
 The test then starts the actual HTTP server and renders `CatalogPanel` against that server. It selects a catalog entry and checks the description, employer information, salary, experience, working time, normalized codes, publication/update/observation/check dates, Source attribution, license, local France Travail logo, and official Apply link. The Apply link opens a new tab with `noopener noreferrer`. Contact names are omitted from display.
 
-Reusing the same run key must make zero additional upstream or destination requests and leave every canonical row and receipt unchanged. A new run with identical records must preserve listing identities and hashes, opportunities, memberships, and history. Collection failure, an unresolved previous listing detail, a retryable destination failure, and a SQL trigger failure must preserve the entire canonical snapshot and checkpoint. Each failed attempt may create only its sanitized failure receipt.
+Reusing the same run key must make zero additional upstream or destination requests and leave every canonical row and receipt unchanged. A new run with identical records must preserve listing identities and hashes, opportunities, memberships, and history. Collection failure, an unresolved previous listing detail, and a SQL trigger failure must preserve the entire canonical snapshot and checkpoint. Under the latest owner override, transient destination-check failures instead retain pending destinations and suppress affected listings without aborting other validated observations. Each failed attempt may create only its sanitized failure receipt.
 
 The test allows 180 seconds for Docker startup, migrations, repeated collection, and real SQL transactions. This is an offline integration proof, not evidence that live provider credentials, current live responses, or live destination availability work.
 

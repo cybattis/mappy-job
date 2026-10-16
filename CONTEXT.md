@@ -24,7 +24,7 @@ _Avoid_: Duplicate, probable match
 A visible Job Listing that its Source presents as open, remains current under the Source freshness policy, retains a permitted application destination, and has no active suppression. A validated France Travail observation may remain current for 24 hours after observation even when its import has incomplete coverage; incomplete coverage must be disclosed.
 _Avoid_: Active job, live job
 
-France Travail live collection currently fetches only listings published within a rolling 72-hour UTC window, under the owner's 2026-10-16 override. This is partial Source coverage: it cannot advance complete reconciliation, refresh omitted records or authorize withdrawals from absence.
+France Travail live collection currently fetches only listings published yesterday, bounded by Europe/Paris midnights, under the owner's 2026-10-16 override. A fully collected day is complete for that incremental scope, without advancing nationwide reconciliation or its checkpoint, refreshing omitted records, or authorizing withdrawals from absence. Application-link checks that cannot complete leave the observed listing pending and suppressed; successful checks remain publishable.
 
 **Stale Job Listing**:
 A hidden Job Listing whose freshness evidence has expired under its Source policy. For France Travail, freshness follows the last validated observation; a partial import does not renew missing or rejected listings or prove complete Source reconciliation.
