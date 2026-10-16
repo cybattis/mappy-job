@@ -57,36 +57,38 @@ passed every check and took 2.529 seconds with serial, separate connections vers
 0.578 seconds with four pooled workers (12 versus four HTTPS connections). This
 measures destination checking only, not a complete synchronization.
 
-The most recent full `pnpm test:owner-journey` run passed typecheck, build, 928 tests across 53
-files, three Chromium journeys, disposable startup/restart and credential
-exclusion, including the owner-approved partial-availability policy. See the [real search journey](docs/real-search-journey.md)
-and [owner runtime guide](docs/first-slice-owner-journey.md).
-The earlier three-day collection and map-worker fixes passed 152 focused tests,
-three Chromium journeys and live tile rendering on both map pages. The latest
-previous-day collection and destination-failure fix passes 267 focused tests and
-typecheck/build. Live collection is restricted to yesterday; its final commit
-has not yet been observed.
+The most recent full `pnpm test:owner-journey` run passed typecheck, production
+build, 985 tests across 54 files, all three Chromium journeys, disposable Compose
+startup/restart/private networking and credential exclusion. The CLI collection
+regression now verifies bounded same-page network retries without replaying the
+first page. See the [real search journey](docs/real-search-journey.md) and
+[owner runtime guide](docs/first-slice-owner-journey.md).
 
-An owner-authorized live partial import on 2026-10-16 committed 150 observations:
-147 listings have checked application links and are searchable; three remain
-suppressed by territory checks. Coverage is explicitly incomplete, with no full
-reconciliation or checkpoint advanced. Scheduled synchronization is enabled.
-Live browser checks cover 50-to-100 pagination, Source details/application links
-and 390 px layout; long Source titles now wrap inside the detail sheet. All three
-Chromium journeys pass after that CSS fix. Owner confirmation of the real-data
-journey and actual browser zoom remains outstanding for ticket 31.
+The live 2026-10-16 previous-day run committed 38,857 validated observations in
+one attempt, without quarantines, withdrawals or whole-run retries. Coverage
+remains incomplete; nationwide reconciliation and its checkpoint remain
+unchanged. After publication the catalog contains 37,926 Available and 1,081
+Suppressed listings, including the earlier bounded import. Automatic scheduling
+remains enabled.
 
-Remaining implementation is tracked in issues 28–37. Issue 28 is in progress
-with offline La bonne alternance groundwork; production synchronization remains
-open. Geography, real search, ranking and grouping are verified in issues 29,
-30, 32 and 33. Real search/map interaction in issue 31 awaits owner confirmation
-of real-data journeys. Extended trust controls, operations and full-discovery
-acceptance remain open.
+Read-only live Chromium checks confirm 100 distinct real opportunities across
+two pages, card/marker synchronization, checked official application links,
+Source/geography detail, explicit pan behavior and usable 390 px layout/focus.
+An IGN network error produced the expected warning while the catalog remained
+usable. The owner explicitly confirmed all applicable real-data journeys and
+actual 200% browser zoom on 2026-10-16. Tickets 29–31 are resolved; all their
+acceptance criteria are checked with current evidence.
+
+Remaining implementation is tracked in issue 28 and issues 34–37. Issue 28 has
+offline La bonne alternance groundwork; production synchronization remains open.
+Geography, real search/map interaction, ranking and grouping are verified in
+issues 29–33. Extended trust controls, operations and full-discovery acceptance
+remain open.
 
 ## Remaining work
 
 <!-- backlog:start -->
-6 open issues; 28 unchecked acceptance criteria; 9 closed issues.
+5 open issues; 27 unchecked acceptance criteria; 10 closed issues.
 
 Counts reflect recorded acceptance, not a fresh implementation audit. Follow each issue link for all remaining criteria and verification gaps.
 
@@ -95,7 +97,6 @@ Counts reflect recorded acceptance, not a fresh implementation audit. Follow eac
 | Issue | Status | Unchecked / total | Dependencies |
 | --- | --- | --- | --- |
 | [28: La bonne alternance Source synchronization](.scratch/france-job-map/issues/28-la-bonne-alternance-source-sync.md) | in-progress (post-MVP); offline export/atomic-ingestion groundwork only, no production synchronization | 5 / 5 | 23/Local runtime foundation, 24/Fixture Source through trustworthy catalog. Independent of France Travail availability. |
-| [31: Real search and map interaction](.scratch/france-job-map/issues/31-search-map-ui.md) | in-progress (post-MVP) | 1 / 7 | 30/Real catalog search, filters, and geographic results; 32/Deterministic ranking for sort controls; 33/Grouping for grouped markers and review drawer. |
 
 ### Pending
 
@@ -117,6 +118,7 @@ Counts reflect recorded acceptance, not a fresh implementation audit. Follow eac
 | [27: First-slice owner journey verification](.scratch/france-job-map/issues/27-first-slice-owner-journey-verification.md) | resolved; repeatable combined owner journey and all required gates pass | 0 / 7 | 26/France Travail incremental lifecycle. |
 | [29: France geography reference and location resolution](.scratch/france-job-map/issues/29-geography-reference-and-geocoding.md) | resolved | 0 / 6 | 24/Fixture Source through trustworthy catalog. Issue 30 consumes the resulting location claims. |
 | [30: Real catalog search, filters, and geographic results](.scratch/france-job-map/issues/30-real-search-and-facets.md) | resolved | 0 / 6 | 24/Fixture Source through trustworthy catalog, 29/France geography reference and location resolution. Live Source population can follow 25 and 28 independently. |
+| [31: Real search and map interaction](.scratch/france-job-map/issues/31-search-map-ui.md) | resolved | 0 / 7 | 30/Real catalog search, filters, and geographic results; 32/Deterministic ranking for sort controls; 33/Grouping for grouped markers and review drawer. |
 | [32: Deterministic result ranking](.scratch/france-job-map/issues/32-deterministic-result-ranking.md) | resolved | 0 / 6 | 30/Real catalog search, filters, and geographic results; 33/Opportunity grouping for group recency. |
 | [33: Opportunity grouping and duplicate review](.scratch/france-job-map/issues/33-opportunity-grouping-and-review.md) | resolved | 0 / 5 | 24/Fixture Source through trustworthy catalog. Test cross-Source grouping after 25 and 28; issue 30 consumes group membership. |
 <!-- backlog:end -->

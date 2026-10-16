@@ -35,3 +35,20 @@ Source journeys, not a claim of live Source population.
 See [refresh, rollback and owner journey](../../../docs/real-search-journey.md).
 The full owner verification command and focused geography tests pass. Private
 application data and credentials were not used.
+
+
+## Current-state acceptance audit (2026-10-16)
+
+All six criteria remain verified. The ten geography database tests cover pinned
+bundle/overseas integrity, coordinate order and postal ambiguity, honest Source
+precision, permitted/private geocoding with bounded retry/cache and stale-work
+rejection, atomic reference rebuilding, and every supported geodesic radius.
+The 13 search database tests and three Chromium journeys cover consumer radius
+semantics and approximate commune/precise Source-point detail. The owner has now
+confirmed all applicable real-data checks, including actual 200% browser zoom,
+as recorded in ticket 31.
+
+The complete current-worktree `pnpm test:owner-journey` passes: typecheck,
+production build, 985 tests across 54 files, three Chromium journeys, isolated
+Compose startup/restart/private networking and credential-exclusion proof.
+Verification does not claim a live complete nationwide Source reconciliation.

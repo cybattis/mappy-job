@@ -145,4 +145,7 @@ For owner acceptance, use synchronized real data in **Verified catalog**:
 5. Inspect a Possible Duplicate and submit a reasoned decision only when the
    evidence supports it. Confirm Source differences remain visible.
 
-Ticket 31 remains open until the owner confirms these real-data journeys.
+The owner confirmed all applicable real-data checks, including actual 200%
+browser zoom, on 2026-10-16. Ticket 31 is resolved; retain these steps for future
+manual regression checks. Its closure audit records the current automated and
+live-data evidence.

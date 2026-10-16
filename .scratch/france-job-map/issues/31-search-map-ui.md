@@ -4,7 +4,7 @@
 
 **Blocked by:** 30/Real catalog search, filters, and geographic results; 32/Deterministic ranking for sort controls; 33/Grouping for grouped markers and review drawer.
 
-**Status:** in-progress (post-MVP)
+**Status:** resolved
 
 - [x] Render ranked real-result cards beside sticky synchronized map on desktop; default to list on narrow viewport with sticky `List | Map` switch. Marker selection scrolls/highlights card; card selection focuses marker.
 - [x] Show `Search this area` after pan/zoom; activation creates explicit map-center Search Anchor and keeps radius. Changing viewport alone never mutates query/results.
@@ -12,11 +12,11 @@
 - [x] Cluster markers at viewport/zoom; fan out coincident points without invented coordinates. Load 50 results then `Load 50 more`, not endless scrolling.
 - [x] Fully remote section begins open when allowed; broad-location section begins collapsed with count and explanation. Preserve search/list/detail when tiles fail and show clear map warning. Keep IGN PLAN.IGN attribution and caching visible, with manual OSM Standard fallback only; no silent provider switch.
 - [x] Provide separate Possible Duplicate utility drawer with evidence and reasoned Merge/Keep separate once issue 33 supplies review actions; do not auto-merge based on visual proximity.
-- [ ] Responsive UI and integration tests cover marker/list sync, filters, pan-before-search, pagination, clusters, coincident markers, review flow, offline tiles, keyboard use, and 390 px view. Owner confirms real-data journeys.
+- [x] Responsive UI and integration tests cover marker/list sync, filters, pan-before-search, pagination, clusters, coincident markers, review flow, offline tiles, keyboard use, and 390 px view. Owner confirms real-data journeys.
 
 **Scope:** [spec: Search and Map Interaction](../spec.md#search-and-map-interaction). Visual reference: [Atlas prototype](../prototypes/search-map-prototype.html); decision ticket 10.
 
-## Verification and remaining acceptance
+## Verification and owner acceptance
 
 `src/client/RealSearchPanel.test.tsx` and the Source lifecycle journey cover
 explicit search, facets, stale evidence, details, focus and review behavior.
@@ -28,10 +28,14 @@ trapping/restoration, offline map/list/detail behavior, reasoned duplicate
 review, and HTTP validation/origin boundaries. Native Chromium CSS zoom at 200%
 and a separate 640 px reflow case provide automated enlarged-layout proof.
 
-The last criterion remains unchecked: the owner must confirm synchronized
-real-data journeys, including the actual browser zoom setting. Automated
-authored-data proof does not replace that confirmation. Follow the
-[owner acceptance steps](../../../docs/real-search-journey.md).
+On 2026-10-16 the owner explicitly confirmed: “All applicable owner checks passed,
+including 200% browser zoom.” The confirmation covers the live Verified catalog,
+searches/filters, list/map selection, pagination, keyboard/narrow layout and the
+actual browser zoom setting. This satisfies the final criterion together with the
+automated responsive/integration proof. The [owner acceptance steps](../../../docs/real-search-journey.md)
+remain the manual regression checklist.
+
+## Historical verification and live-data recovery
 
 Owner live synchronization on 2026-10-06 reported `date-filter-count` with
 479,518 unfiltered results and 479,517 date-filtered results, before any records
@@ -125,3 +129,42 @@ All three Chromium journeys pass. A live unmocked Chromium session loads one
 worker and four IGN vector tiles, reports zero failed requests, and visibly
 renders roads, labels and coastlines. This fixes both map pages through their
 shared client entry; native browser-zoom owner acceptance remains outstanding.
+
+
+## Closure audit (2026-10-16)
+
+All seven acceptance criteria are satisfied. The current worktree passes the full
+`pnpm test:owner-journey`: typecheck, production build, 985 tests across 54 files,
+all three Chromium journeys, disposable Compose startup/restart/private-network
+proof and credential exclusion across browser assets, HTTP, database, logs and
+decoded backups. Chromium used temporary user-local shared libraries; the
+proof did not install system packages or use the live database/credentials.
+
+The only new test edit aligns the manual collection regression with the network
+recovery fix: three later-page attempts (initial plus two retries), one authentication
+request, a sanitized terminal failure and no first-page replay, within five HTTP
+calls total. All 17 CLI collection tests pass independently as well.
+
+Live run `2828d4ab-1e7e-4d4d-98ed-bcbdea006ad1` committed 38,857 accepted observations
+at 2026-10-16T16:56:23.235Z, with no quarantines, withdrawals or whole-run retries.
+Coverage remained incomplete; no complete-reconciliation checkpoint or clock
+advanced. The catalog contained 37,926 Available and 1,081 Suppressed listings,
+including the earlier bounded import. Owner acceptance therefore used actual
+synchronized listings rather than injected fixtures.
+
+A separate read-only live Chromium check confirms 100 distinct opportunity IDs
+across two pages, no initial unconstrained query, bidirectional card/marker focus,
+Source/geography details, a checked official application link with `noopener`,
+pan without search mutation, 390 px document width without horizontal overflow,
+and filter focus trapping/restoration. One real map worker loaded. IGN returned
+`net::ERR_NETWORK_CHANGED` in that browser; the explicit warning appeared while
+list, map selection and details stayed usable. No real duplicate decision was
+invented. The authored browser suite separately proves explicit area search,
+clusters/coincident markers, reasoned review, tile outage, keyboard use and zoom
+reflow. Actual 200% browser zoom is covered by the owner's explicit confirmation.
+
+Local proof logs: `.scratch/france-job-map/29-31-current-owner-final.log` and
+`.scratch/france-job-map/29-31-live-discovery-final.log`. Screenshots and the live
+probe are retained under `test-results/live-2026-10-16/`; these operational
+artifacts are excluded from version control. Full-discovery load/performance and
+broader Source/trust/operations work remain governed by their own open tickets.

@@ -35,3 +35,20 @@ uses this search path after database restart.
 See [query behavior and owner checks](../../../docs/real-search-journey.md).
 Proof uses authored or sanitized Source records; live population acceptance is
 separately retained in ticket 31 and the remaining discovery backlog.
+
+
+## Current-state acceptance audit (2026-10-16)
+
+All six criteria remain verified. All 13 search database tests cover French
+normalization/stemming, official ROME ancestry, AND/OR/missing-value facets,
+constrained search and valid anchors, single-member qualification, remote/broad
+sections, geodesic boundaries, stable 50-item section cursors and deterministic
+rebuilds. The three Chromium journeys verify their production HTTP/UI consumers.
+A read-only live catalog check paginated 100 distinct real opportunities; the
+owner explicitly confirmed applicable searches, filters, map/list interaction,
+keyboard/narrow layout and actual browser zoom in ticket 31.
+
+The complete current-worktree `pnpm test:owner-journey` passes: typecheck,
+production build, 985 tests across 54 files, three Chromium journeys, isolated
+Compose startup/restart/private networking and credential-exclusion proof.
+Verification does not claim a live complete nationwide Source reconciliation.
