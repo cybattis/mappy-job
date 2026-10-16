@@ -97,7 +97,10 @@ describe("explicit manual France Travail collection", () => {
     }).catch((caught: unknown) => caught);
     expect(String(error)).toBe("Error: FRANCE_TRAVAIL_COLLECTION_FAILED");
     expect(error).not.toHaveProperty("cause");
-    expect(fetch).toHaveBeenCalledTimes(3);
+    expect(fetch).toHaveBeenCalledTimes(5);
+    expect(fetch.mock.calls.slice(2).map(([url]) => new URL(String(url)).searchParams.get("range")))
+      .toEqual(["150-150", "150-150", "150-150"]);
+    expect(fetch.mock.calls.filter(([url]) => String(url).includes("/access_token"))).toHaveLength(1);
   });
 
   it("sanitizes cancellation exception reason", async () => {
