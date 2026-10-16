@@ -1,4 +1,5 @@
 import { sql, type Kysely, type SelectQueryBuilder, type Transaction } from "kysely";
+import { evaluateSourcePermission } from "./permission.js";
 import type { DatabaseSchema } from "../../server/database.js";
 
 export const AUTOMATIC_SUPPRESSION_REASONS = ["unsafe-destination", "missing-destination", "outside-territory",
@@ -37,11 +38,29 @@ Promise<{ stale: number; withdrawn: number }> {
     const expired = tx.selectFrom("job_listing").select("id").where("source_key", "=", "france-travail")
       .where("lifecycle", "!=", "withdrawn").where("expires_at", "<=", now);
     const withdrawn = await withdrawCanonicalListings(tx, expired, { at: now, runId: null, origin: "system_rule" });
-    const fresh = tx.selectFrom("source_sync_state").select("source_key").where("source_key", "=", "france-travail")
-      .where("last_complete_at", ">", new Date(now.getTime() - 24 * 60 * 60 * 1_000)).where("last_complete_at", "<=", now);
+    const deadline = new Date(now.getTime() - 24 * 60 * 60 * 1_000);
     const stale = await tx.updateTable("job_listing").set({ lifecycle: "stale" })
       .where("source_key", "=", "france-travail").where("lifecycle", "=", "available")
-      .where("source_key", "not in", fresh).executeTakeFirstOrThrow();
+      .where((eb) => eb.or([eb("last_observed_at", "<=", deadline), eb("last_observed_at", ">", now)]))
+      .executeTakeFirstOrThrow();
+    const source = await tx.selectFrom("source_registry").selectAll().where("source_key", "=", "france-travail").executeTakeFirst();
+    if (source && evaluateSourcePermission(source) === "permitted") {
+      // Reuse stored successful checks; recovery never invents a network validation.
+      await tx.updateTable("job_listing").set({ lifecycle: "available" })
+        .where("source_key", "=", "france-travail").where("lifecycle", "=", "stale")
+        .where("suppression_reason", "is", null).where("last_observed_at", ">", deadline).where("last_observed_at", "<=", now)
+        .where((eb) => eb.or([eb("expires_at", "is", null), eb("expires_at", ">", now)]))
+        .where(sql<boolean>`source_listing_id ~ '^[A-Za-z0-9]{1,128}$'`)
+        .where(sql<boolean>`exists (select 1 from application_destination d where d.job_listing_id = job_listing.id
+          and d.check_status = 'valid' and d.last_checked_at > ${deadline} and d.last_checked_at <= ${now}
+          and d.domain = 'candidat.francetravail.fr'
+          and d.domain = any(${source.permitted_domains.split(",").map((domain) => domain.trim())}::text[])
+          and d.url = 'https://candidat.francetravail.fr/offres/recherche/detail/' || job_listing.source_listing_id)`)
+        .where(sql<boolean>`not exists (select 1 from local_override h where h.kind = 'hide' and h.cleared_at is null
+          and h.created_at <= ${now} and (h.job_listing_id = job_listing.id or h.opportunity_id in
+            (select m.opportunity_id from opportunity_membership m where m.job_listing_id = job_listing.id)))`)
+        .execute();
+    }
     return { stale: Number(stale.numUpdatedRows), withdrawn };
   });
 }

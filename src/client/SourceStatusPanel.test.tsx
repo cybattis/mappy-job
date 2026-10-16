@@ -92,15 +92,16 @@ describe("persistent France Travail status", () => {
   });
 
   it("explains a committed partial import without claiming fresh or complete coverage", async () => {
-    fetchMock.mockResolvedValue(Response.json({ ...healthy, health: "stale", lastCompleteAt: null,
-      nextFreshnessDeadline: null, counts: { available: 0, stale: 149, withdrawn: 0, suppressed: 0 },
+    fetchMock.mockResolvedValue(Response.json({ ...healthy, health: "degraded", lastCompleteAt: null,
+      nextFreshnessDeadline: null, counts: { available: 149, stale: 0, withdrawn: 0, suppressed: 0 },
       lastError: "FRANCE_TRAVAIL_INCOMPLETE", lastRun: { status: "incomplete", committed: true, complete: false,
         counts: { fetched: 149, accepted: 149, updated: 149, quarantined: 0, withdrawn: 0 } } }));
     await act(async () => root.render(<SourceStatusPanel />));
     expect(container.textContent).toContain("Observed listings were saved with partial coverage");
     expect(container.textContent).toContain("Missing listings were not withdrawn");
-    expect(container.textContent).toContain("Source freshness was not renewed");
-    expect(container.textContent).toContain("0 available · 149 stale");
+    expect(container.textContent).toContain("the last complete reconciliation was not changed");
+    expect(container.textContent).toContain("checked application links remain searchable");
+    expect(container.textContent).toContain("149 available · 0 stale");
   });
 
   it("shows live attempt counts and activity, then distinguishes saving from collection", async () => {

@@ -42,6 +42,19 @@ it("starts complete on clean state, persists status and operation-key replay wit
   expect(await operations.status()).toMatchObject({ health: "healthy", running: false, counts: { available: 1 }, lastRun: result, lastError: null });
   expect((await operations.status()).nextRunAt).toBe(new Date(clock.getTime() + 900_000).toISOString());
 });
+it("keeps current validated partial listings available with degraded coverage and no full checkpoint", async () => {
+  const replay = createFranceTravailReplay(2);
+  replay.records[1].intitule = "";
+  const operations = manager(replay);
+  expect(await operations.runNow({runId:"visible-partial"})).toMatchObject({status:"incomplete",complete:false,
+    committed:true,checkpoint:null,counts:{accepted:1,quarantined:1,updated:1,withdrawn:0}});
+  expect(await operations.status()).toMatchObject({health:"degraded",lastCompleteAt:null,nextFreshnessDeadline:null,
+    counts:{available:1,stale:0},lastError:"FRANCE_TRAVAIL_INCOMPLETE"});
+  clock = new Date(clock.getTime() + 900_001);
+  expect((await operations.tick())?.scope).toBe("complete");
+  clock = new Date(clock.getTime() + 86_400_001);
+  expect(await operations.status()).toMatchObject({health:"stale",counts:{available:0,stale:1},lastCompleteAt:null});
+});
 it("reports current observations before commit and activity during coverage validation", { timeout: 20_000 }, async () => {
   const replay = createFranceTravailReplay(151);
   let release!: () => void;
@@ -321,7 +334,7 @@ it("older committed operation replay uses immutable receipts after a newer opera
 it("future complete timestamps never report healthy", async () => {
   const replay = createFranceTravailReplay(1); await manager(replay).runNow({ runId: "future-time" });
   await database.updateTable("source_sync_state").set({ last_complete_at: new Date(clock.getTime() + 60_000) }).execute();
-  expect(await manager(replay).status()).toMatchObject({ health: "stale", counts: { stale: 1, available: 0 } });
+  expect(await manager(replay).status()).toMatchObject({ health: "degraded", counts: { stale: 0, available: 1 } });
 });
 
 it("preserves degradation throughout held recovery and clears only after complete commit", async () => {

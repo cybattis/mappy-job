@@ -27,18 +27,22 @@ beforeAll(async () => {
 afterAll(async () => { await database?.destroy(); await isolated?.stop(); if (directory) await rm(directory, { recursive: true, force: true }); });
 beforeEach(async () => {
   await sql`truncate source_sync_state, ingestion_run, job_listing, employment_opportunity cascade`.execute(database);
+  await database.updateTable("source_registry").set({ permission_status: "approved", allowed_operations: "authenticated API ingestion",
+    permitted_domains: "api.francetravail.io,candidat.francetravail.fr" }).where("source_key", "=", "france-travail").execute();
   replay = createFranceTravailReplay(3); await synchronize("initial");
 });
 
-it("stores Stale at the missed complete deadline; incremental evidence cannot restore it or refresh full freshness", async () => {
+it("stores Stale per listing; incremental evidence restores observed rows without refreshing full freshness", async () => {
   const deadline = new Date(Date.now() - 25 * 3_600_000);
   await database.updateTable("source_sync_state").set({ last_complete_at: deadline }).where("source_key", "=", "france-travail").execute();
+  await database.updateTable("job_listing").set({ last_observed_at: deadline }).execute();
   expect(await refreshFranceTravailLifecycle(database)).toEqual({ stale: 3, withdrawn: 0 });
   expect((await listings()).every((row) => row.lifecycle === "stale")).toBe(true);
   replay.records[0].dateActualisation = new Date().toISOString();
   replay.records[0].intitule = "Updated during degraded freshness";
   await synchronize("incremental", "incremental");
-  expect((await listings())[0].lifecycle).toBe("stale");
+  expect((await listings())[0].lifecycle).toBe("available");
+  expect((await listings()).slice(1).map(row => row.lifecycle)).toEqual(["stale", "stale"]);
   expect((await database.selectFrom("source_sync_state").selectAll().execute())[0].last_complete_at).toEqual(deadline);
   await database.updateTable("job_listing").set({ lifecycle: "suppressed", suppression_reason: "privacy-owner-hold" })
     .where("source_listing_id", "=", replay.records[1].id).execute();
@@ -89,3 +93,40 @@ it("failed collection cannot change lifecycle or checkpoint", async () => {
   expect(await listings()).toEqual(initial);
   expect(await database.selectFrom("source_sync_state").selectAll().execute()).toEqual(state);
 });
+
+it("uses exact observation deadline and rejects future observations independently of complete freshness", async () => {
+  const now = new Date(); const rows = await listings();
+  await database.updateTable("job_listing").set({ last_observed_at: new Date(now.getTime() - 86_400_000) }).where("id", "=", rows[0].id).execute();
+  await database.updateTable("job_listing").set({ last_observed_at: new Date(now.getTime() + 1) }).where("id", "=", rows[1].id).execute();
+  await database.updateTable("source_sync_state").set({ last_complete_at: null }).execute();
+  expect(await refreshFranceTravailLifecycle(database, now)).toEqual({ stale: 2, withdrawn: 0 });
+  expect((await listings()).map(row => row.lifecycle)).toEqual(["stale", "stale", "available"]);
+});
+
+it("recovers recent stored stale listings only with approved exact gateway checks and preserves source freshness", async () => {
+  await database.updateTable("job_listing").set({ lifecycle: "stale" }).execute();
+  await database.updateTable("source_sync_state").set({ last_complete_at: null }).execute();
+  const state = await database.selectFrom("source_sync_state").selectAll().execute();
+  expect(await refreshFranceTravailLifecycle(database)).toEqual({ stale: 0, withdrawn: 0 });
+  expect((await listings()).map(row => row.lifecycle)).toEqual(["available", "available", "available"]);
+  expect(await database.selectFrom("source_sync_state").selectAll().execute()).toEqual(state);
+});
+
+it.each(["missing", "invalid", "pending", "expired-check", "future-check", "wrong-url", "unapproved", "invalid-registry", "unpermitted", "suppression", "local-hide"] as const)(
+  "never recovers stale listing with %s evidence", async (failure) => {
+    const row = (await listings())[0]; const now = new Date();
+    await database.updateTable("job_listing").set({ lifecycle: "stale" }).where("id", "=", row.id).execute();
+    const destinations = database.updateTable("application_destination").where("job_listing_id", "=", row.id);
+    if (failure === "missing") await database.deleteFrom("application_destination").where("job_listing_id", "=", row.id).execute();
+    if (failure === "invalid" || failure === "pending") await destinations.set({ check_status: failure }).execute();
+    if (failure === "expired-check") await destinations.set({ last_checked_at: new Date(now.getTime() - 86_400_000) }).execute();
+    if (failure === "future-check") await destinations.set({ last_checked_at: new Date(now.getTime() + 1) }).execute();
+    if (failure === "wrong-url") await destinations.set({ url: "https://candidat.francetravail.fr/offres/recherche/detail/OTHER" }).execute();
+    if (failure === "unapproved") await database.updateTable("source_registry").set({ permission_status: "denied" }).where("source_key", "=", "france-travail").execute();
+    if (failure === "invalid-registry") await database.updateTable("source_registry").set({ allowed_operations: "wrong" }).where("source_key", "=", "france-travail").execute();
+    if (failure === "unpermitted") await database.updateTable("source_registry").set({ permitted_domains: "api.francetravail.io" }).where("source_key", "=", "france-travail").execute();
+    if (failure === "suppression") await database.updateTable("job_listing").set({ suppression_reason: "manual-safety-hold" }).where("id", "=", row.id).execute();
+    if (failure === "local-hide") await database.insertInto("local_override").values({ job_listing_id: row.id, kind: "hide", reason: "Owner hold", created_at: now }).execute();
+    await refreshFranceTravailLifecycle(database, now);
+    expect((await listings())[0].lifecycle).toBe("stale");
+  });

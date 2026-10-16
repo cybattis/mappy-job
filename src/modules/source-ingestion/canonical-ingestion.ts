@@ -33,11 +33,6 @@ export async function writeCanonicalObservations(tx: Transaction<DatabaseSchema>
   await lockGrouping(tx);
   const counts = { updated: 0, withdrawn: 0 };
   const changedListingIds: string[] = [];
-  const state = sourceKey === "france-travail" ? await tx.selectFrom("source_sync_state").select("last_complete_at")
-    .where("source_key", "=", sourceKey).executeTakeFirst() : undefined;
-  const fresh = options.completeReconciliation === true || (state?.last_complete_at !== null &&
-    state?.last_complete_at !== undefined && state.last_complete_at.getTime() > started.getTime() - 86_400_000 &&
-    state.last_complete_at <= started);
   const seen = new Map<string, string | null>();
   let ordinal = 0;
   for await (const observation of observations) {
@@ -52,8 +47,7 @@ export async function writeCanonicalObservations(tx: Transaction<DatabaseSchema>
       const publication = listingPublication(observation);
       const explicitSuppression = existing?.suppression_reason &&
         !AUTOMATIC_SUPPRESSION_REASONS.some((reason) => reason === existing.suppression_reason);
-      const lifecycle: DatabaseSchema["job_listing"]["lifecycle"] = explicitSuppression ? "suppressed" : publication.lifecycle === "available" && sourceKey === "france-travail" &&
-        (!fresh || (existing?.lifecycle === "stale" && !options.completeReconciliation)) ? "stale" : publication.lifecycle;
+      const lifecycle: DatabaseSchema["job_listing"]["lifecycle"] = explicitSuppression ? "suppressed" : publication.lifecycle;
       const suppressionReason = explicitSuppression ? existing.suppression_reason : publication.suppressionReason;
       const changed = !existing || existing.content_hash !== observation.contentHash || existing.lifecycle !== lifecycle ||
         existing.suppression_reason !== suppressionReason;

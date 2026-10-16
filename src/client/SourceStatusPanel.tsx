@@ -5,7 +5,7 @@ import type { CoverageFailureDetails } from "../modules/source-ingestion/adapter
 const date = (value: string | null) => value ?? "Not yet recorded";
 const healthMessage: Record<FranceTravailStatus["health"], string> = {
   healthy: "France Travail synchronization is healthy.",
-  degraded: "France Travail synchronization failed or is incomplete. Available listings may exclude recent changes.",
+  degraded: "France Travail synchronization failed or is incomplete. Individually current listings with checked application links remain searchable; coverage may be incomplete.",
   stale: "France Travail freshness deadline has passed. Stale listings are excluded from the catalog.",
   unconfigured: "France Travail credentials are not configured. Sample and offline datasets remain available.",
   denied: "France Travail Source approval or permitted domains do not allow synchronization.",
@@ -121,7 +121,7 @@ export const SourceStatusPanel: React.FC<{ mode?: "page" | "banner" | "hidden"; 
       {" "}Counts restart on each attempt. Coverage validation can continue without increasing them. Listings are saved when the attempt finishes.
     </p>}
     {status?.lastRun?.status === "incomplete" && status.lastRun.committed && <p role="status">
-      Observed listings were saved with partial coverage. Missing listings were not withdrawn, and Source freshness was not renewed.
+      Observed listings were saved with partial coverage. Validated listings with current, checked application links remain searchable. Missing listings were not withdrawn, and the last complete reconciliation was not changed.
     </p>}
     {status?.lastRun?.failure?.coverage && <p role="alert">Coverage check: {coverageMessage[status.lastRun.failure.coverage.check]}</p>}
     {retryUnsupported ? <p role="alert">France Travail requested a retry delay that cannot be scheduled safely. Synchronization is paused.</p> :
@@ -130,7 +130,7 @@ export const SourceStatusPanel: React.FC<{ mode?: "page" | "banner" | "hidden"; 
       <dl>
         <dt>Health</dt><dd>{status.health}{status.running ? " · Synchronization running" : ""}</dd>
         <dt>Last complete reconciliation</dt><dd>{date(status.lastCompleteAt)}</dd>
-        <dt>Next freshness deadline</dt><dd>{date(status.nextFreshnessDeadline)}</dd>
+        <dt>Complete reconciliation deadline</dt><dd>{date(status.nextFreshnessDeadline)}</dd>
         <dt>Next scheduled run</dt><dd>{date(status.nextRunAt)}</dd>
         <dt>Job Listings</dt><dd>{status.counts.available} available · {status.counts.stale} stale · {status.counts.withdrawn} withdrawn · {status.counts.suppressed} suppressed</dd>
         <dt>Last sanitized error</dt><dd>{status.lastError ?? "None recorded"}</dd>

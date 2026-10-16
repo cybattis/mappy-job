@@ -26,7 +26,9 @@ specific safe failure reasons replace generic errors when evidence is available.
 Owner-authorized one-record count discrepancies and accumulated partition gaps
 save validated observations as partial imports, without withdrawals or
 checkpoint/freshness advancement.
-Initial partial imports remain stale until complete reconciliation succeeds.
+Validated partial France Travail observations remain searchable for 24 hours
+with checked application links and an incomplete-coverage warning. Missing and
+rejected listings are not refreshed; full reconciliation remains separate.
 Short HTTP rate limits retry the affected request, preserving prepared work;
 exhausted HTTP retries defer or fail without replaying the whole collection.
 Malformed France Travail records are quarantined without discarding valid
@@ -34,10 +36,9 @@ observations; rejected payloads are not stored or published.
 Running synchronization reports current-attempt counts, collection/save phase
 and the last observed activity time; retries reset counts and receipt identity.
 
-The latest `pnpm test:owner-journey` passes typecheck, build, 831 tests across 53
+The latest `pnpm test:owner-journey` passes typecheck, build, 928 tests across 53
 files, three Chromium journeys, disposable startup/restart and credential
-exclusion. The final retention fix subsequently passes 41 focused tests,
-typecheck and server build. See the [real search journey](docs/real-search-journey.md)
+exclusion, including the owner-approved partial-availability policy. See the [real search journey](docs/real-search-journey.md)
 and [owner runtime guide](docs/first-slice-owner-journey.md).
 
 Remaining implementation is tracked in issues 28–37. Issue 28 is in progress
@@ -77,7 +78,7 @@ Counts reflect recorded acceptance, not a fresh implementation audit. Follow eac
 | [23: Local runtime foundation](.scratch/france-job-map/issues/23-local-runtime-foundation.md) | resolved | 0 / 7 | None (can start immediately). |
 | [24: Fixture Source through trustworthy catalog](.scratch/france-job-map/issues/24-fixture-source-through-trustworthy-catalog.md) | resolved | 0 / 7 | 23/Local runtime foundation. |
 | [25: France Travail complete synchronization](.scratch/france-job-map/issues/25-france-travail-complete-synchronization.md) | resolved; complete synchronization and trustworthy catalog journey verified with sanitized replay | 0 / 7 | 24/Fixture Source through trustworthy catalog. |
-| [26: France Travail incremental lifecycle](.scratch/france-job-map/issues/26-france-travail-incremental-lifecycle.md) | resolved; scheduled lifecycle, Source status and combined owner journey verified | 0 / 8 | 25/France Travail complete synchronization. |
+| [26: France Travail incremental lifecycle](.scratch/france-job-map/issues/26-france-travail-incremental-lifecycle.md) | resolved; owner-approved partial availability and lifecycle verified | 0 / 8 | 25/France Travail complete synchronization. |
 | [27: First-slice owner journey verification](.scratch/france-job-map/issues/27-first-slice-owner-journey-verification.md) | resolved; repeatable combined owner journey and all required gates pass | 0 / 7 | 26/France Travail incremental lifecycle. |
 | [29: France geography reference and location resolution](.scratch/france-job-map/issues/29-geography-reference-and-geocoding.md) | resolved | 0 / 6 | 24/Fixture Source through trustworthy catalog. Issue 30 consumes the resulting location claims. |
 | [30: Real catalog search, filters, and geographic results](.scratch/france-job-map/issues/30-real-search-and-facets.md) | resolved | 0 / 6 | 24/Fixture Source through trustworthy catalog, 29/France geography reference and location resolution. Live Source population can follow 25 and 28 independently. |

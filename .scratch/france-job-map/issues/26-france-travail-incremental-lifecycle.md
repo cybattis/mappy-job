@@ -4,12 +4,12 @@
 
 **Blocked by:** 25/France Travail complete synchronization.
 
-**Status:** resolved; scheduled lifecycle, Source status and combined owner journey verified
+**Status:** resolved; owner-approved partial availability and lifecycle verified
 
 - [x] Scheduler catches a missed freshness deadline at startup, runs France Travail incremental collection from the committed checkpoint, and performs complete nationwide reconciliation at least every 24 hours while an advisory lock prevents concurrent jobs.
 - [x] Manual `Run now` and automatic scheduling use the same Source Ingestion interface, preserve idempotency, and report run identity, mode, checkpoint, timings, counts, partition coverage, retries, rate limits, completeness, commit result, and sanitized errors.
 - [x] Explicit Source closure, expiry, deletion, or absence from a successful complete view marks a Job Listing Withdrawn; partial or failed collection never proves withdrawal.
-- [x] France Travail Job Listings become Stale and disappear from visible catalog results after 24 hours without successful complete reconciliation; Source recovery may return validated listings to Available unless suppression forbids it.
+- [x] Under the owner's 2026-10-15 partial-availability override, France Travail Job Listings become Stale after 24 hours without a validated observation. A committed validated partial observation may return a listing to Available when approved active application evidence and suppression permit it; Source coverage stays degraded until complete reconciliation, and missing or rejected listings are not refreshed.
 - [x] Withdrawal immediately removes body, contact, and public projection data while retaining only permitted minimal lifecycle tombstone evidence.
 - [x] System status shows last successful complete reconciliation, next freshness deadline, health, counts, last sanitized error, and `Run now`; persistent banner reports failed, degraded, or stale Source state.
 - [x] Three bounded retries use exponential backoff, jitter, and Source retry/rate-limit hints; exhaustion marks Source degraded without an infinite retry loop or damage to prior committed state.
@@ -112,3 +112,31 @@ the second coverage walk, and prove retry reset and the UI save phase. Live
 collection was explicitly requested by the owner and uses the local private
 environment without printing credentials or listing payloads. It remains active;
 no live complete reconciliation is claimed by this evidence.
+
+## Owner-approved partial availability verification (2026-10-16)
+
+The owner explicitly chose **Allow validated partial listings**. The recorded
+[override](../../../docs/mvp-v2-progress.md#owner-override-partial-france-travail-availability-2026-10-15)
+reconciles the former Source-wide hiding rule. Current validated observations
+can support availability for 24 hours, including partial imports and recovery
+of observed stale records. Missing and rejected records retain prior evidence.
+No partial run advances complete reconciliation, checkpoint or withdrawals.
+
+Canonical ingestion, lifecycle recovery, catalog list/detail, geographic search
+and status now apply that rule together. Stored stale recovery requires approved
+Source permission, an exact permitted official gateway, a current successful
+stored check, no expiry/suppression and no local hide. Public reads independently
+exclude the exact observation deadline and future timestamps. Fixture and LBA
+freshness gates remain unchanged. Current partial availability produces degraded
+coverage, never healthy complete coverage. The catalog warning and Source page
+disclose that distinction.
+
+The complete `pnpm test:owner-journey` gate passes: typecheck, production build,
+**928 tests across 53 files**, three Chromium journeys, disposable Compose
+startup/restart/private networking and credential exclusion. Chromium used
+temporary user-local shared libraries because this environment lacks system
+dependencies; no system package installation was required. Proof projects reset
+their own database port bindings and remain isolated alongside the live stack.
+The shell harness also verifies that a published proof database fails closed.
+Independent review found no actionable issues. Owner confirmation of the actual
+real-data/native-browser-zoom journey remains a separate ticket-31 requirement.

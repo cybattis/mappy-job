@@ -19,6 +19,8 @@ const sourceLicense = (sourceKey: string): CatalogListing["source"]["license"] =
   }
 };
 const uuid = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+// France Travail availability uses each checked observation, including partial imports.
+// Complete reconciliation still controls coverage and withdrawals, not these read gates.
 export const eligible = (includeFixture: boolean) => sql<boolean>`exists (
   select 1 from opportunity_membership m
   join job_listing j on j.id = m.job_listing_id
@@ -27,13 +29,14 @@ export const eligible = (includeFixture: boolean) => sql<boolean>`exists (
   where m.opportunity_id = employment_opportunity.id
     and ((j.source_key = 'fixture' and ${includeFixture} and s.permission_status = 'offline-fixture')
       or (s.permission_status = 'approved' and j.source_key in ('france-travail', 'la-bonne-alternance')))
-    and sync.last_complete_at between now() - case when j.source_key = 'la-bonne-alternance'
-      then interval '36 hours' else interval '24 hours' end and now()
+    and (j.source_key = 'france-travail' or sync.last_complete_at between now() - case when j.source_key = 'la-bonne-alternance'
+      then interval '36 hours' else interval '24 hours' end and now())
     and (j.source_key <> 'la-bonne-alternance' or
       sync.source_view_updated_at between now() - interval '36 hours' and now())
     and j.lifecycle = 'available' and j.suppression_reason is null
     and j.last_observed_at between now() - case when j.source_key = 'la-bonne-alternance'
       then interval '36 hours' else interval '24 hours' end and now()
+    and (j.source_key <> 'france-travail' or j.last_observed_at > now() - interval '24 hours')
     and (j.expires_at is null or j.expires_at > now())
     and not exists (select 1 from local_override h where h.kind = 'hide'
       and h.cleared_at is null and h.created_at <= now()
@@ -43,13 +46,14 @@ export const eligible = (includeFixture: boolean) => sql<boolean>`exists (
       and d.last_checked_at <= now())
 )`;
 export const visibleListing = sql<boolean>`(s.permission_status = 'approved' or (j.source_key = 'fixture' and s.permission_status = 'offline-fixture'))
-  and sync.last_complete_at between now() - case when j.source_key = 'la-bonne-alternance'
-    then interval '36 hours' else interval '24 hours' end and now()
+  and (j.source_key = 'france-travail' or sync.last_complete_at between now() - case when j.source_key = 'la-bonne-alternance'
+    then interval '36 hours' else interval '24 hours' end and now())
   and (j.source_key <> 'la-bonne-alternance' or
     sync.source_view_updated_at between now() - interval '36 hours' and now())
   and j.lifecycle = 'available' and j.suppression_reason is null
   and j.last_observed_at between now() - case when j.source_key = 'la-bonne-alternance'
     then interval '36 hours' else interval '24 hours' end and now()
+  and (j.source_key <> 'france-travail' or j.last_observed_at > now() - interval '24 hours')
   and (j.expires_at is null or j.expires_at > now())
   and not exists (select 1 from local_override h where h.kind = 'hide'
     and h.cleared_at is null and h.created_at <= now()

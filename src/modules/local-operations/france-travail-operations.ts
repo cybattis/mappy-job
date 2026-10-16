@@ -139,7 +139,8 @@ export function createFranceTravailOperations(options: Options) {
     const [state, operation, locked, gate, rows] = await Promise.all([
       database.selectFrom("source_sync_state").selectAll().where("source_key", "=", SOURCE).executeTakeFirst(),
       stored(), isFranceTravailLocked(database), configured(),
-      database.selectFrom("job_listing").select(["lifecycle", sql<number>`count(*)::integer`.as("count")])
+      database.selectFrom("job_listing").select(["lifecycle", sql<number>`count(*)::integer`.as("count"),
+        sql<boolean>`bool_or(last_observed_at > ${new Date(now().getTime() - FRESHNESS)} and last_observed_at <= ${now()})`.as("current")])
         .where("source_key", "=", SOURCE).groupBy("lifecycle").execute(),
     ]);
     const last = readReport(operation?.report);
@@ -153,9 +154,10 @@ export function createFranceTravailOperations(options: Options) {
     const stale = !deadline || deadline.getTime() <= now().getTime() || state!.last_complete_at!.getTime() > now().getTime();
     const counts = { available: 0, stale: 0, withdrawn: 0, suppressed: 0 };
     for (const row of rows) counts[row.lifecycle] = row.count;
+    const currentListings = rows.some(row => row.lifecycle === "available" && row.current);
     return { sourceKey: SOURCE, running: locked, lastCompleteAt, nextFreshnessDeadline: instant(deadline),
       nextRunAt: instant(operation?.next_run_at), counts,
-      health: gate !== "configured" ? gate : stale ? "stale" : lastError || interrupted || corrupt || last?.status === "incomplete" ? "degraded" : "healthy",
+      health: gate !== "configured" ? gate : stale ? currentListings ? "degraded" : "stale" : lastError || interrupted || corrupt || last?.status === "incomplete" ? "degraded" : "healthy",
       lastError: interrupted ? "FRANCE_TRAVAIL_INTERRUPTED" : corrupt ? "FRANCE_TRAVAIL_INVALID_OPERATION_STATE" : lastError,
       lastRun: last ? { ...last, ...(interrupted ? { status: "failed" as const, complete: false, committed: false } : {}) } : null };
   }

@@ -66,11 +66,14 @@ evidence and other Sources retain their existing atomic rejection behavior.
 Partial imports commit atomically with `complete=false`, no coverage proof and
 no proposed checkpoint. Missing listings remain unchanged; previous-ID deletion
 checks are skipped. The database revision advances to fence concurrent writers,
-but checkpoint, last complete reconciliation and freshness deadline do not.
-Without a recent complete reconciliation, newly recorded listings remain stale
-and are excluded from available search results. The Source page explains that
-observed listings were saved with partial coverage. Other Sources retain their
-existing incomplete-run persistence policy.
+but checkpoint, last complete reconciliation and its deadline do not. Under the
+owner's partial-availability override, individually validated observations can
+remain searchable for 24 hours after observation when active application checks,
+territorial rules and suppression permit it. Missing and rejected listings keep
+their prior observation time and expire normally. The Source page and catalog
+warning disclose incomplete coverage; Source health remains degraded until
+complete coverage is restored. Other Sources retain their existing freshness
+and incomplete-run persistence policies.
 
 During a running attempt, the Source page shows fetched, accepted and quarantined
 counts, the collection or save phase, and `progress.updatedAt`. Progress is

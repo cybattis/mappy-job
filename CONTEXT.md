@@ -21,11 +21,11 @@ A pair or set of Job Listings with similar evidence but no shared stable identit
 _Avoid_: Duplicate, probable match
 
 **Available Job Listing**:
-A visible Job Listing that its Source presents as open, remains current under the Source freshness policy, retains a permitted application destination, and has no active suppression.
+A visible Job Listing that its Source presents as open, remains current under the Source freshness policy, retains a permitted application destination, and has no active suppression. A validated France Travail observation may remain current for 24 hours after observation even when its import has incomplete coverage; incomplete coverage must be disclosed.
 _Avoid_: Active job, live job
 
 **Stale Job Listing**:
-A hidden Job Listing whose Source has not completed a successful reconciliation within the permitted freshness period.
+A hidden Job Listing whose freshness evidence has expired under its Source policy. For France Travail, freshness follows the last validated observation; a partial import does not renew missing or rejected listings or prove complete Source reconciliation.
 _Avoid_: Old job, expired job
 
 **Withdrawn Job Listing**:

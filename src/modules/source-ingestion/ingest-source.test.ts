@@ -224,7 +224,7 @@ it("creates initial partial state without claiming reconciliation, and partial d
     complete: false, revision: 1, checkpoint: null, counts: { updated: 1, withdrawn: 0 } });
   const after = await canonical();
   expect(after.state[0]).toMatchObject({ revision: 1, checkpoint: null, last_complete_at: null, source_view_updated_at: null });
-  expect(after.listings[0]?.lifecycle).toBe("stale");
+  expect(after.listings[0]?.lifecycle).toBe("available");
 });
 
 it.each(["throw", "missing", "invalid"] as const)("never salvages opted-in partial observations after %s terminal evidence", async (failure) => {

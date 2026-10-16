@@ -88,3 +88,11 @@ omit an approved link, retaining existing URL and active-check boundaries.
 one actual supplied gateway passed the existing pinned active check. The live
 container is left running to preserve its ongoing canonical transaction. This
 does not replace owner confirmation of real-data journeys or native browser zoom.
+
+The owner approved searchable validated partial observations on 2026-10-15.
+Per-listing observation freshness now governs FT availability without advancing
+full-reconciliation evidence. The complete owner gate passes 928 tests, three
+Chromium journeys, typecheck/build and isolated runtime/privacy proofs. The
+Source warning explicitly discloses incomplete coverage. Owner confirmation of
+the real-data and actual browser-zoom journey is still required; the policy
+choice and automated tests do not satisfy that confirmation.

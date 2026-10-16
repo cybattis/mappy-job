@@ -122,6 +122,17 @@ it("links La bonne alternance service terms without trusting ingested license UR
   expect((await createCatalog(db).detail(opportunity.id))?.listings[0].source.license).toEqual({
     label: "La bonne alternance CGU / Licence Ouverte 2.0", url: "https://api.apprentissage.beta.gouv.fr/fr/cgu",
   });
+  for (const lastComplete of [null, new Date(Date.now() - 37 * 3600_000)]) {
+    await db.updateTable("source_sync_state").set({ last_complete_at: lastComplete })
+      .where("source_key", "=", "la-bonne-alternance").execute();
+    expect(await createCatalog(db).detail(opportunity.id)).toBeNull();
+    expect((await createCatalog(db).list()).items).toEqual([]);
+  }
+  await db.updateTable("source_sync_state").set({ last_complete_at: now,
+    source_view_updated_at: new Date(Date.now() - 37 * 3600_000) })
+    .where("source_key", "=", "la-bonne-alternance").execute();
+  expect(await createCatalog(db).detail(opportunity.id)).toBeNull();
+  expect((await createCatalog(db).list()).items).toEqual([]);
 });
 it("pages eligible opportunities and excludes expired, stale, hidden, and unchecked ones", async () => {
   await ingest();
@@ -291,3 +302,67 @@ it("returns only closed curated details and approved detail disclosures", async 
     details: { ...details, rawProviderContacts: "secret" } }) }).where("id", "=", id).execute();
   expect((await catalog.detail(opportunityId))!.listings[0].details).toBeNull();
 });
+
+it.each([null, new Date(Date.now() - 48 * 3600_000)])(
+  "reads current checked France Travail observations without a current complete reconciliation (%s)", async (lastComplete) => {
+    await ingest();
+    const id = await trust("one");
+    const fixture = await db.selectFrom("job_listing").selectAll().where("id", "=", id).executeTakeFirstOrThrow();
+    const { id: _id, ...values } = fixture;
+    await db.insertInto("source_sync_state").values({ source_key: "france-travail", last_complete_at: lastComplete,
+      checkpoint: null, revision: 1, source_view_updated_at: null }).execute();
+    const listing = await db.insertInto("job_listing").values({ ...values, source_key: "france-travail",
+      source_listing_id: "Partial01", last_run_id: null, original_values: JSON.stringify(fixture.original_values),
+      normalized_values: JSON.stringify(fixture.normalized_values), normalization_metadata: JSON.stringify(fixture.normalization_metadata),
+    }).returning("id").executeTakeFirstOrThrow();
+    const opportunity = await db.insertInto("employment_opportunity").values({ created_at: new Date() }).returning("id").executeTakeFirstOrThrow();
+    await db.insertInto("opportunity_membership").values({ job_listing_id: listing.id, opportunity_id: opportunity.id, joined_at: new Date() }).execute();
+    await db.insertInto("application_destination").values({ job_listing_id: listing.id,
+      url: "https://candidat.francetravail.fr/offres/recherche/detail/Partial01", domain: "candidat.francetravail.fr",
+      check_status: "valid", last_checked_at: new Date() }).execute();
+    const catalog = createCatalog(db);
+    const visible = async () => {
+      expect((await catalog.list()).items.map((item) => item.id)).toEqual([opportunity.id]);
+      expect((await catalog.detail(opportunity.id))?.listings.map((item) => item.id)).toEqual([listing.id]);
+    };
+    const hidden = async () => {
+      expect((await catalog.list()).items).toEqual([]);
+      expect(await catalog.detail(opportunity.id)).toBeNull();
+    };
+    await visible();
+    await db.transaction().execute(async (transaction) => {
+      await sql`update job_listing set last_observed_at = now() - interval '24 hours' where id = ${listing.id}::uuid`.execute(transaction);
+      const atBoundary = createCatalog(transaction);
+      expect((await atBoundary.list()).items).toEqual([]);
+      expect(await atBoundary.detail(opportunity.id)).toBeNull();
+    });
+    for (const timestamp of [new Date(Date.now() - 25 * 3600_000), new Date(Date.now() + 3600_000)]) {
+      await db.updateTable("job_listing").set({ last_observed_at: timestamp }).where("id", "=", listing.id).execute();
+      await hidden();
+    }
+    await db.updateTable("job_listing").set({ last_observed_at: new Date() }).where("id", "=", listing.id).execute();
+    for (const timestamp of [new Date(Date.now() - 25 * 3600_000), new Date(Date.now() + 3600_000)]) {
+      await db.updateTable("application_destination").set({ last_checked_at: timestamp }).where("job_listing_id", "=", listing.id).execute();
+      await hidden();
+    }
+    await db.updateTable("application_destination").set({ last_checked_at: new Date(), check_status: "pending" }).where("job_listing_id", "=", listing.id).execute();
+    await hidden();
+    await db.updateTable("application_destination").set({ check_status: "valid" }).where("job_listing_id", "=", listing.id).execute();
+    await db.updateTable("job_listing").set({ suppression_reason: "owner" }).where("id", "=", listing.id).execute();
+    await hidden();
+    await db.updateTable("job_listing").set({ suppression_reason: null, expires_at: new Date(Date.now() - 1000) }).where("id", "=", listing.id).execute();
+    await hidden();
+    await db.updateTable("job_listing").set({ expires_at: null }).where("id", "=", listing.id).execute();
+    await visible();
+    await db.updateTable("source_registry").set({ permission_status: "revoked" }).where("source_key", "=", "france-travail").execute();
+    await hidden();
+    await db.updateTable("source_registry").set({ permission_status: "approved" }).where("source_key", "=", "france-travail").execute();
+    await db.insertInto("local_override").values({ job_listing_id: listing.id, opportunity_id: null,
+      kind: "hide", reason: "Owner hide", value: null, created_at: new Date(), cleared_at: null }).execute();
+    await hidden();
+    const state = await db.selectFrom("source_sync_state").selectAll().where("source_key", "=", "france-travail").executeTakeFirstOrThrow();
+    expect(state.last_complete_at).toEqual(lastComplete);
+    expect(state.checkpoint).toBeNull();
+    expect(state.source_view_updated_at).toBeNull();
+  },
+);

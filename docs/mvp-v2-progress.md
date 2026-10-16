@@ -18,6 +18,27 @@ variables/types remain compatible but do not authorize anything. Legacy staging
 terms columns retain informational metadata; `not-required` means no accepted
 version captured, not approval. No registry approvals or migrations changed.
 
+## Owner override: partial France Travail availability (2026-10-15)
+
+The owner explicitly chose **Allow validated partial listings** so real searches
+can use observed jobs without waiting for an entirely complete nationwide view.
+A committed, individually validated France Travail observation may support
+availability for 24 hours after observation, subject to approved application
+destinations, successful active checks, territorial rules and suppression.
+The UI must disclose incomplete coverage. Partial imports do not refresh missing
+or rejected listings, prove withdrawals, advance the complete-reconciliation
+checkpoint or claim healthy complete Source coverage. Older observations expire
+normally. Other Sources retain their current freshness policy.
+
+This reconciles the previous Source-wide initial-partial hiding rule in the
+glossary and ticket 26. Owner confirmation of the actual real-data and native
+browser-zoom journey in ticket 31 remains required; this choice is not that
+confirmation. The implementation passes the full owner verification gate:
+typecheck, production build, 928 tests across 53 files, three Chromium journeys,
+disposable startup/restart/private networking and credential exclusion. The
+rendered owner journey proves quarantine isolation, checked incremental recovery
+and unchanged missing records. No live full-reconciliation claim is made.
+
 ## Local runtime foundation completion (2026-10-04)
 
 Issue [23](../.scratch/france-job-map/issues/23-local-runtime-foundation.md) is

@@ -179,11 +179,17 @@ it("proves first-slice owner synchronization, safe inspection, lifecycle recover
     expect(await run("owner-incomplete", "complete")).toMatchObject({ committed: false, complete: false, status: "failed", attempts: 4, retries: 3 });
     expect(await snapshot()).toEqual(updated); replay.fail(null);
     const originalId = replay.records[0].id; replay.records[0].id = "";
-    expect(await run("owner-malformed", "complete")).toMatchObject({ committed: false, complete: false, status: "failed" });
-    expect(await snapshot()).toEqual(updated); replay.records[0].id = originalId;
+    expect(await run("owner-malformed", "complete")).toMatchObject({ committed: true, complete: false, status: "incomplete",
+      counts: { fetched: 4, accepted: 3, quarantined: 1, updated: 0, withdrawn: 0 } });
+    const partial = await snapshot();
+    expect(partial.listings.find(row => row.source_listing_id === originalId)).toEqual(updated.listings.find(row => row.source_listing_id === originalId));
+    expect(partial.state[0]).toEqual({ ...updated.state[0], revision: updated.state[0].revision + 1 });
+    expect(partial.history).toEqual(updated.history);
+    expect(partial.memberships).toEqual(updated.memberships);
+    replay.records[0].id = originalId;
     sourceException = true;
     expect(await run("owner-source-exception", "complete")).toMatchObject({ committed: false, status: "failed" });
-    expect(await snapshot()).toEqual(updated);
+    expect(await snapshot()).toEqual(partial);
     const failedStatus = await json("/api/sources/france-travail/status");
     expect(failedStatus).toMatchObject({ health: "degraded", lastError: "FRANCE_TRAVAIL_NETWORK_FAILED" });
     expect(JSON.stringify(failedStatus)).not.toContain("PRIVATE_PROVIDER_BODY"); sourceException = false;
@@ -204,6 +210,7 @@ it("proves first-slice owner synchronization, safe inspection, lifecycle recover
     await act(async () => container.querySelector<HTMLButtonElement>(".review-source")!.click());
     await wait(() => expect(document.querySelector(".catalog-apply")).not.toBeNull());
     await database.updateTable("source_sync_state").set({ last_complete_at: new Date(Date.now() - 86_400_001) }).where("source_key", "=", "france-travail").execute();
+    await database.updateTable("job_listing").set({ last_observed_at: new Date(Date.now() - 86_400_001) }).where("source_key", "=", "france-travail").execute();
     const stale = await json("/api/sources/france-travail/status");
     expect(stale).toMatchObject({ health: "stale", counts: { available: 0, stale: 2, suppressed: 1, withdrawn: 1 } });
     expect((await json("/api/opportunities")).items).toEqual([]);
@@ -215,8 +222,9 @@ it("proves first-slice owner synchronization, safe inspection, lifecycle recover
     replay.records[0].dateActualisation = new Date().toISOString();
     const staleUpdate = await run("owner-stale-incremental", "incremental");
     expect(staleUpdate.committed).toBe(true);
-    expect((await json("/api/opportunities")).items).toEqual([]);
-    expect((await json("/api/sources/france-travail/status")).health).toBe("stale");
+    expect((await json("/api/opportunities")).items).toHaveLength(1);
+    expect(await json("/api/sources/france-travail/status")).toMatchObject({ health: "degraded",
+      counts: { available: 1, stale: 1, suppressed: 1, withdrawn: 1 } });
     // One supplied gateway disappears: full recovery must not publish that listing or an owner-hidden listing.
     replay.records[2].contact.courriel = "";
     await remount();
@@ -226,7 +234,7 @@ it("proves first-slice owner synchronization, safe inspection, lifecycle recover
     const runButton = container.querySelector<HTMLButtonElement>(".source-status button")!;
     await act(async () => runButton.click());
     await wait(() => expect(container.querySelector('[role="alert"]')).toBeNull());
-    expect(container.textContent).toContain("Next freshness deadline"); expect(container.textContent).toContain("Last synchronization run");
+    expect(container.textContent).toContain("Complete reconciliation deadline"); expect(container.textContent).toContain("Last synchronization run");
     await act(async () => container.querySelectorAll<HTMLButtonElement>(".source-nav button")[1].click());
     await act(async () => {
       const input = container.querySelector<HTMLInputElement>('.search-bar input')!;

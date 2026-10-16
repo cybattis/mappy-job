@@ -216,6 +216,7 @@ it("recovers 149-row responses advertised as 150 before committing matched recor
 it("commits observed rows after persistent short pages without withdrawing missing listings or advancing checkpoint", { timeout: 20_000 }, async () => {
   const replay = createFranceTravailReplay(300);
   await run(replay, "before-short-partial");
+  await database.updateTable("job_listing").set({ lifecycle: "stale", last_observed_at: new Date(Date.now() - 25 * 3_600_000) }).execute();
   const before = await snapshot();
   // Every actually observed row changes; the missing last listing must stay unchanged.
   for (const row of replay.records) row.intitule = "Observed update";
@@ -239,6 +240,8 @@ it("commits observed rows after persistent short pages without withdrawing missi
   const after = await snapshot();
   expect(after.state[0]).toEqual({ ...before.state[0], revision: (before.state[0]?.revision ?? 0) + 1 });
   expect(after.listings).toHaveLength(300);
+  expect(after.listings.filter(row => row.lifecycle === "available")).toHaveLength(299);
+  expect(after.listings.filter(row => row.lifecycle === "stale")).toHaveLength(1);
   const missingId = replay.records[299]?.id;
   expect(after.listings.find(row => row.source_listing_id === missingId)).toEqual(before.listings.find(row => row.source_listing_id === missingId));
   const receipt = await database.selectFrom("ingestion_run").selectAll().where("run_key", "=", "short-persistent").executeTakeFirstOrThrow();

@@ -15,7 +15,7 @@ import {
   startIsolatedPostgis,
   type IsolatedDatabase,
 } from "../../test/postgis-harness.js";
-import { createSearch } from "./search.js";
+import { createSearch, type SearchRequest } from "./search.js";
 
 let isolated: IsolatedDatabase;
 let db: Kysely<DatabaseSchema>;
@@ -529,3 +529,55 @@ describe("real read-only search projection", () => {
     );
   });
 });
+
+it.each([null, new Date(Date.now() - 48 * 3600_000)])(
+  "searches and maps checked partial France Travail observations while retaining exact eligibility totals (%s)", async (lastComplete) => {
+    await db.updateTable("source_registry").set({ permission_status: "approved",
+      permitted_domains: "api.francetravail.io,candidat.francetravail.fr", allowed_operations: "authenticated API ingestion" })
+      .where("source_key", "=", "france-travail").execute();
+    await db.insertInto("source_sync_state").values({ source_key: "france-travail", checkpoint: null,
+      last_complete_at: lastComplete, source_view_updated_at: null }).execute();
+    const direct = await seed({ source: "france-travail" });
+    await db.updateTable("job_listing").set({ source_listing_id: "PartialSearch01" }).where("id", "=", direct.id).execute();
+    await db.updateTable("application_destination").set({
+      url: "https://candidat.francetravail.fr/offres/recherche/detail/PartialSearch01", domain: "candidat.francetravail.fr",
+    }).where("job_listing_id", "=", direct.id).execute();
+    const request: SearchRequest = { sources: ["france-travail"], anchor: { kind: "map" as const, latitude: 48.8566, longitude: 2.3522 }, radiusKm: 1 as const };
+    const read = () => createSearch(db).search(request);
+    const visible = async () => {
+      const response = await read();
+      expect(response.sections.local.total).toBe(1);
+      expect(all(response).map((item) => item.id)).toEqual([direct.opportunityId]);
+      expect(response.sections.local.items[0].location).toMatchObject({ latitude: 48.8566, longitude: 2.3522, precision: "point" });
+      expect(response.sections.remote.total + response.sections.broad.total).toBe(0);
+    };
+    const hidden = async () => {
+      const response = await read();
+      expect(all(response)).toEqual([]);
+      expect(response.sections.local.total + response.sections.remote.total + response.sections.broad.total).toBe(0);
+    };
+    await visible();
+    for (const timestamp of [new Date(Date.now() - 25 * 3600_000), new Date(Date.now() + 3600_000)]) {
+      await db.updateTable("job_listing").set({ last_observed_at: timestamp }).where("id", "=", direct.id).execute();
+      await hidden();
+    }
+    await db.updateTable("job_listing").set({ last_observed_at: new Date() }).where("id", "=", direct.id).execute();
+    for (const timestamp of [new Date(Date.now() - 25 * 3600_000), new Date(Date.now() + 3600_000)]) {
+      await db.updateTable("application_destination").set({ last_checked_at: timestamp }).where("job_listing_id", "=", direct.id).execute();
+      await hidden();
+    }
+    await db.updateTable("application_destination").set({ last_checked_at: new Date(), check_status: "pending" }).where("job_listing_id", "=", direct.id).execute();
+    await hidden();
+    await db.updateTable("application_destination").set({ check_status: "valid" }).where("job_listing_id", "=", direct.id).execute();
+    await db.updateTable("job_listing").set({ suppression_reason: "owner" }).where("id", "=", direct.id).execute();
+    await hidden();
+    await db.updateTable("job_listing").set({ suppression_reason: null }).where("id", "=", direct.id).execute();
+    await visible();
+    await db.updateTable("source_registry").set({ permission_status: "revoked" }).where("source_key", "=", "france-travail").execute();
+    await hidden();
+    const state = await db.selectFrom("source_sync_state").selectAll().where("source_key", "=", "france-travail").executeTakeFirstOrThrow();
+    expect(state.last_complete_at).toEqual(lastComplete);
+    expect(state.checkpoint).toBeNull();
+    expect(state.source_view_updated_at).toBeNull();
+  },
+);

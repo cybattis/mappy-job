@@ -1,6 +1,9 @@
 # Real search and geography journey
 
-Open `http://127.0.0.1:3081/#catalog` after a successful Source synchronization.
+Open `http://127.0.0.1:3081/#catalog` after a committed Source import containing
+current listings with checked application links. Validated France Travail
+partial imports are searchable with an incomplete-coverage warning; they do not
+claim complete reconciliation or refresh missing and rejected listings.
 The sample atlas remains explicitly synthetic. The real catalog starts empty:
 enter text, select an official commune/postal pair, or apply a category/filter,
 then select **Search**. Filters are drafts until **Apply filters** and **Search**.
