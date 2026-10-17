@@ -83,3 +83,6 @@ inspection. Ticket 31's earlier acceptance does not establish acceptance of thes
 new trust controls. Proof logs are under `.scratch/france-job-map/34-36-*.log` and
 `36-daily-backup-runtime-final.log`; live screenshots are under
 `test-results/live-trust-2026-10-17/` and are excluded from version control.
+
+Owner response on 2026-10-17: “Not checked yet.” The real-listing acceptance
+criterion remains unchecked; the ticket remains open.

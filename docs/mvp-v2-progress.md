@@ -40,6 +40,11 @@ reported as unavailable for production collection; approved stored-data maintena
 is independent of France Travail. The [local runbook](local-operations.md) describes
 the controls, commit boundaries, retention, recovery and remaining Source dependency.
 
+The owner subsequently confirmed yesterday-only Reset, reported that the new
+Tickets 34–35 acceptance checks have not yet been performed, and explicitly chose
+to leave Ticket 36 open until Ticket 28 is implemented. No additional LBA
+production integration or domain approval is implied by this work.
+
 ## Owner policy override
 
 Owner direction supersedes the old issue acceptance requirements for custom

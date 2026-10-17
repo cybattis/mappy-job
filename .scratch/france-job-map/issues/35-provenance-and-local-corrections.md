@@ -63,3 +63,6 @@ creating an owner choice.
 The last acceptance criterion remains unchecked until the owner inspects and
 corrects/reverses a representative real listing in the deployed app. The earlier
 Ticket 31 confirmation covers its original search/map journey only.
+
+Owner response on 2026-10-17: “Not checked yet.” The real correction/reversal
+acceptance criterion remains unchecked; the ticket remains open.

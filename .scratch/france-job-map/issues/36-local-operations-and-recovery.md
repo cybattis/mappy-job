@@ -94,3 +94,12 @@ resolve the actual API and signed-export authorities within explicit Source
 approval; credential presence does not authorize an unlisted host. Existing
 approved stored LBA listings can still receive lifecycle, destination,
 normalization and private-owner maintenance independently of FT failure.
+
+## Owner decisions (2026-10-17)
+
+The owner explicitly confirmed “Keep Reset limited to yesterday.” This matches
+the deployed reset behavior and does not authorize historical collection.
+
+The owner chose “Leave Ticket 36 open until Ticket 28 is implemented.” Production
+LBA integration is therefore deferred to Ticket 28; it is not added to this work.
+The remaining Source-control criterion stays unchecked and this ticket stays open.
