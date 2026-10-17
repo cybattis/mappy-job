@@ -44,7 +44,7 @@ describe("catalog listing provenance", () => {
     expect(container.querySelector("script")).toBeNull();
     for (const link of articles[0].querySelectorAll("a")) { expect(link.target).toBe("_blank"); expect(link.rel).toBe("noopener noreferrer"); }
     expect(articles[0].querySelector("a")?.href).toBe("https://example.org/license");
-    expect(articles[0].querySelector<HTMLAnchorElement>(".catalog-apply")?.href).toBe(listing.applicationDestination.url);
+    expect(articles[0].querySelector<HTMLAnchorElement>(".catalog-apply")?.getAttribute("href")).toBe(`/api/listings/${listing.id}/apply`);
   });
 
   it("renders update date, curated originals, omissions, and maintained Source logo safely", async () => {

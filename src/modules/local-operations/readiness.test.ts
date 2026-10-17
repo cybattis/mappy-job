@@ -1,9 +1,10 @@
 import { describe, expect, it } from "vitest";
+import { currentSchemaVersion } from "../../server/migrations/version.js";
 
 import { checkReadiness, type ReadinessDependencies } from "./readiness.js";
 
 const healthyDependencies = (): ReadinessDependencies => ({
-  database: async () => ({ extensions: ["postgis", "pg_trgm", "unaccent"], schemaVersion: 7 }),
+  database: async () => ({ extensions: ["postgis", "pg_trgm", "unaccent"], schemaVersion: currentSchemaVersion }),
   sourceRegistry: async () => ({
     approvedSources: ["france-travail", "la-bonne-alternance"],
     permittedSources: ["france-travail", "la-bonne-alternance"],
@@ -37,7 +38,7 @@ describe("startup readiness", () => {
     const result = await checkReadiness(dependencies);
     expect(result.overall).toBe("degraded");
     expect(result.checks.find((check) => check.name === "schema")).toEqual({
-      name: "schema", status: "degraded", message: "Expected schema version 7",
+      name: "schema", status: "degraded", message: `Expected schema version ${currentSchemaVersion}`,
     });
   });
 

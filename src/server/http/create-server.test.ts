@@ -84,6 +84,7 @@ describe("HTTP shell", () => {
   it("routes catalog pagination and detail only for local callers", async () => {
     const id = "11111111-1111-4111-8111-111111111111";
     const catalog = {
+      applicationDestination: vi.fn(async()=>null),
       list: vi.fn(async () => ({ items: [{ id, title: "Engineer", employerName: null, publishedAt: null }], nextCursor: null })),
       detail: vi.fn(async () => ({ id, listings: [] })),
     };

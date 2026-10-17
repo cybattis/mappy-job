@@ -136,6 +136,13 @@ export const createServer = async (
   }
 
   if (catalog) {
+    // The browser opens a stable local path; availability and safe destination are resolved at click time.
+    app.get<{Params:{id:string}}>("/api/listings/:id/apply",async(request,reply)=>{
+      reply.header("Cache-Control","no-store").header("Referrer-Policy","no-referrer");
+      const destination=await catalog.applicationDestination(request.params.id);
+      if(!destination)return reply.code(404).send({error:"Application link is no longer available. Refresh the listing."});
+      return reply.code(303).header("Location",destination.url).send();
+    });
     app.get<{ Querystring: { limit?: string; cursor?: string } }>("/api/opportunities", async (request, reply) => {
       reply.header("Cache-Control", "no-store");
       const { limit, cursor } = request.query;

@@ -162,7 +162,10 @@ it("proves first-slice owner synchronization, safe inspection, lifecycle recover
     expect(detail.textContent).not.toMatch(/verified live|guaranteed|Omitted contact/i);
     const apply = detail.querySelector<HTMLAnchorElement>(".catalog-apply")!;
     expect(apply.textContent).toContain("Apply on candidat.francetravail.fr");
-    expect(apply.href).toMatch(/^https:\/\/candidat\.francetravail\.fr\/offres\/recherche\/detail\/J0000[0-3]$/);
+    expect(new URL(apply.href).pathname).toMatch(/^\/api\/listings\/[a-f0-9-]+\/apply$/);
+    const outbound=await nativeFetch(`${address}${new URL(apply.href).pathname}`,{redirect:"manual"});
+    expect(outbound.status).toBe(303);
+    expect(outbound.headers.get("location")).toMatch(/^https:\/\/candidat\.francetravail\.fr\/offres\/recherche\/detail\/J0000[0-3]$/);
     expect(apply.target).toBe("_blank"); expect(apply.rel).toBe("noopener noreferrer");
     expect(detail.querySelectorAll("time")).toHaveLength(4);
     expect(container.textContent).not.toContain("Last complete reconciliation");

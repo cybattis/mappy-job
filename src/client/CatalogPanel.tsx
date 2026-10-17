@@ -338,6 +338,7 @@ export const SourceDetailView: React.FC<{
                 verified live job.
               </p>
             )}
+            {!fixture && <p>Source reports available. The Source website may require sign-in to apply.</p>}
             <dl className="catalog-provenance">
               <dt>Lifecycle</dt>
               <dd>{listing.lifecycle ?? "Unknown"}</dd>
@@ -449,7 +450,7 @@ export const SourceDetailView: React.FC<{
             </dl>
             <a
               className="catalog-apply"
-              href={listing.applicationDestination.url}
+              href={fixture ? listing.applicationDestination.url : `/api/listings/${encodeURIComponent(listing.id)}/apply`}
               target="_blank"
               rel="noopener noreferrer"
             >

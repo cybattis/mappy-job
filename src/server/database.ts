@@ -85,6 +85,8 @@ export type DatabaseSchema = {
     id: Generated<string>; job_listing_id: string; url: string; domain: string;
     check_status: Generated<"pending" | "valid" | "invalid">;
     last_checked_at: NullableTimestamp; failure_count: Generated<number>; failure_code: string | null;
+    last_attempted_at: Generated<Date | null>; next_check_at: Generated<Date | null>; first_failure_at: Generated<Date | null>;
+    suppressed_at: Generated<Date | null>; recovery_started_at: Generated<Date | null>; recovery_successes: Generated<number>;
   };
   location_claim: {
     id: Generated<string>; job_listing_id: string; ordinal: Generated<number>; original_evidence: JsonColumn;

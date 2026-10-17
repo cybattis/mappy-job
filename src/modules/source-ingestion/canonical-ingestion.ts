@@ -6,21 +6,29 @@ import type { PreparedListing, PreparedObservation } from "./prepare-observation
 import { AUTOMATIC_SUPPRESSION_REASONS, withdrawCanonicalListings } from "./listing-lifecycle.js";
 import { writeResolvedLocationClaim } from "../geography/resolve-location.js";
 import { lockGrouping, reconcileGrouping } from "../grouping/grouping.js";
+import { advanceDestinationHealth, destinationIsCurrent, pendingDestinationHealth, type DestinationHealth } from "./destination-health.js";
 
 const normalizedDate = (listing: PreparedListing, field: string): string | null =>
   listing.normalization[field]?.status === "known" ? listing.normalization[field].value ?? null : null;
 
-export function listingPublication(listing: PreparedListing): {
+export function listingPublication(listing: PreparedListing, evidence?: ReadonlyMap<string, DestinationHealth>): {
   lifecycle: "available" | "suppressed"; suppressionReason: string | null;
 } {
   if (listing.safety.status === "suppression-needed") return { lifecycle: "suppressed", suppressionReason: listing.safety.code };
   const checks = listing.destinationChecks;
-  const available = checks !== undefined && checks.length > 0 && checks.length === listing.destinations.applications.length &&
-    listing.destinations.applications.every((destination) => checks.some((check) => check.url === destination.url &&
-      check.result.status === "valid" && Number.isFinite(Date.parse(check.checkedAt)) &&
-      Date.parse(check.checkedAt) <= Date.now() && Date.parse(check.checkedAt) >= Date.now() - 24 * 60 * 60 * 1_000));
+  const available = listing.destinations.applications.length > 0 && (evidence
+    ? listing.destinations.applications.every(destination => {
+      const state = evidence.get(destination.url);
+      return state !== undefined && destinationIsCurrent(state, new Date());
+    })
+    : checks !== undefined && checks.length === listing.destinations.applications.length &&
+      listing.destinations.applications.every(destination => checks.some(check => check.url === destination.url &&
+        check.result.status === "valid" && Number.isFinite(Date.parse(check.checkedAt)) &&
+        Date.parse(check.checkedAt) <= Date.now() && Date.parse(check.checkedAt) > Date.now() - 86_400_000)));
+  const suppressed = evidence ? [...evidence.values()].some(state => state.suppressed_at !== null)
+    : checks?.some(check => check.result.status === "invalid");
   return { lifecycle: available ? "available" : "suppressed", suppressionReason: available ? null :
-    checks?.some((check) => check.result.status === "invalid") ? "invalid-destination" : "destination-unchecked" };
+    suppressed ? "invalid-destination" : "destination-unchecked" };
 }
 
 // Shared canonical mutations only; callers own authorization, evidence eligibility and transaction.
@@ -43,19 +51,26 @@ export async function writeCanonicalObservations(tx: Transaction<DatabaseSchema>
     if (observation.kind === "listing" && id === undefined) {
       const originals = observation.originals;
       const publishedAt = normalizedDate(observation, "publishedAt");
-      if (observation.destinationChecks?.some(check => check.cached)) {
-        const current = existing ? await tx.selectFrom("application_destination").select(["url", "check_status", "last_checked_at", "failure_code"])
-          .where("job_listing_id", "=", existing.id).forUpdate().execute() : [];
-        observation.destinationChecks = observation.destinationChecks.map(check => {
-          if (!check.cached || current.some(row => row.url === check.url && row.check_status === "valid" && row.failure_code === null &&
-              row.last_checked_at?.toISOString() === check.checkedAt && row.last_checked_at.getTime() > Date.now() - 86_400_000 &&
-              row.last_checked_at.getTime() <= Date.now())) return check;
-          // Never overwrite a newer invalidation with an earlier cached success.
-          return { ...check, result: { status: "retry" as const, code: "transport-error" as const } };
-        });
-      }
+      const previousDestinations = existing ? await tx.selectFrom("application_destination").selectAll()
+        .where("job_listing_id", "=", existing.id).forUpdate().execute() : [];
       const checked = observation.destinationChecks;
-      const publication = listingPublication(observation);
+      const evidence = new Map<string, DestinationHealth>();
+      for (const destination of observation.destinations.applications) {
+        const stored = previousDestinations.find(row => row.url === destination.url);
+        let state: DestinationHealth = stored ?? pendingDestinationHealth();
+        if (!stored && existing && ["invalid-destination", "unsafe-destination", "missing-destination"].includes(existing.suppression_reason ?? "")) {
+          state = { ...state, suppressed_at: existing.last_observed_at };
+        }
+        const check = checked?.find(value => value.url === destination.url);
+        if (check?.cached) {
+          // Revalidate under row locks: cached success cannot overwrite a newer invalidation.
+          if (!stored || !destinationIsCurrent(stored, new Date()) || stored.failure_code !== null ||
+              stored.last_checked_at?.toISOString() !== check.checkedAt) state = { ...state, check_status: "pending" };
+        } else if (check) state = advanceDestinationHealth(state, check.result, new Date(check.checkedAt));
+        else state = { ...state, check_status: "pending", last_checked_at: null };
+        evidence.set(destination.url, state);
+      }
+      const publication = listingPublication(observation, checked ? evidence : undefined);
       const explicitSuppression = existing?.suppression_reason &&
         !AUTOMATIC_SUPPRESSION_REASONS.some((reason) => reason === existing.suppression_reason);
       const lifecycle: DatabaseSchema["job_listing"]["lifecycle"] = explicitSuppression ? "suppressed" : publication.lifecycle;
@@ -86,26 +101,22 @@ export async function writeCanonicalObservations(tx: Transaction<DatabaseSchema>
         await tx.insertInto("opportunity_membership").values({ job_listing_id: id, opportunity_id: opportunity.id, joined_at: started }).execute();
       }
       if (changed) {
-        await tx.deleteFrom("application_destination").where("job_listing_id", "=", id).execute();
         await tx.deleteFrom("location_claim").where("job_listing_id", "=", id).execute();
-        for (const destination of observation.destinations.applications) {
-          const check = checked?.find((entry) => entry.url === destination.url);
-          await tx.insertInto("application_destination").values({ job_listing_id: id, url: destination.url, domain: destination.hostname,
-            check_status: check?.result.status === "valid" ? "valid" : check?.result.status === "invalid" ? "invalid" : "pending",
-            last_checked_at: check?.checkedAt ?? null, failure_code: check && check.result.status !== "valid" ? check.result.code : null }).execute();
-        }
         await writeResolvedLocationClaim<DatabaseSchema>(tx, id, originals.location);
         await tx.insertInto("change_log").values({ source_key: sourceKey, job_listing_id: id, opportunity_id: null,
           run_id: runId, origin: "source", action: !existing ? "listing-created" : existing.lifecycle === "withdrawn" ? "listing-reinstated" : "listing-updated", created_at: started }).execute();
         counts.updated += 1;
         changedListingIds.push(id);
-      } else if (checked) {
-        // Refresh health evidence without duplicating canonical change history or destination identities.
-        for (const check of checked) {
-          await tx.updateTable("application_destination").set({
-            check_status: check.result.status === "valid" ? "valid" : check.result.status === "invalid" ? "invalid" : "pending", last_checked_at: check.checkedAt,
-            failure_code: check.result.status === "valid" ? null : check.result.code,
-          }).where("job_listing_id", "=", id).where("url", "=", check.url).execute();
+      }
+      if (changed || checked) {
+        const urls = observation.destinations.applications.map(value => value.url);
+        let obsolete = tx.deleteFrom("application_destination").where("job_listing_id", "=", id);
+        if (urls.length) obsolete = obsolete.where("url", "not in", urls);
+        await obsolete.execute();
+        for (const destination of observation.destinations.applications) {
+          const state = evidence.get(destination.url)!;
+          await tx.insertInto("application_destination").values({ job_listing_id: id, url: destination.url, domain: destination.hostname, ...state })
+            .onConflict(conflict => conflict.columns(["job_listing_id", "url"]).doUpdateSet({ domain: destination.hostname, ...state })).execute();
         }
       }
       seen.set(observation.sourceListingId, id);

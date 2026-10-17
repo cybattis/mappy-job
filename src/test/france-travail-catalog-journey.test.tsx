@@ -103,7 +103,10 @@ it("synchronizes nationwide FT beyond offset cap, browses real HTTP, replays and
     expect(detail.textContent).not.toContain("Omitted contact");
     const apply = detail.querySelector<HTMLAnchorElement>(".catalog-apply")!;
     expect(apply.textContent).toContain("Apply on candidat.francetravail.fr");
-    expect(apply.href).toMatch(/^https:\/\/candidat\.francetravail\.fr\/offres\/recherche\/detail\/J\d{5}$/);
+    expect(new URL(apply.href).pathname).toMatch(/^\/api\/listings\/[a-f0-9-]+\/apply$/);
+    const outbound=await app.inject({url:new URL(apply.href).pathname,headers:{host:"127.0.0.1"}});
+    expect(outbound.statusCode).toBe(303);
+    expect(outbound.headers.location).toMatch(/^https:\/\/candidat\.francetravail\.fr\/offres\/recherche\/detail\/J\d{5}$/);
     expect(apply.rel).toBe("noopener noreferrer");
     expect(apply.target).toBe("_blank");
 

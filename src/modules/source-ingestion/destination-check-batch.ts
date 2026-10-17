@@ -2,6 +2,7 @@ import type { Kysely } from "kysely";
 import type { DatabaseSchema } from "../../server/database.js";
 import { checkDestination, type DestinationDependencies } from "./check-destination.js";
 import type { PreparationPolicy, PreparedObservation } from "./prepare-observation.js";
+import { concurrentChecks } from "./concurrent-checks.js";
 
 // Bound both database lookup size and in-flight work. The caller serializes
 // spool writes; a consumer failure drains started checks before cleanup.
@@ -17,7 +18,7 @@ export async function* checkDestinationBatch(options: {
     .innerJoin("job_listing as j", "j.id", "d.job_listing_id")
     .select(["j.source_listing_id", "d.url", "d.last_checked_at"])
     .where("j.source_key", "=", options.sourceKey).where("j.source_listing_id", "in", ids)
-    .where("d.check_status", "=", "valid").where("d.failure_code", "is", null)
+    .where("d.check_status", "=", "valid").where("d.failure_code", "is", null).where("d.suppressed_at", "is", null)
     .where("d.last_checked_at", ">", new Date(now.getTime() - 86_400_000)).where("d.last_checked_at", "<=", now).execute() : [];
   const cache = new Map(stored.map(row => [JSON.stringify([row.source_listing_id, row.url]), row.last_checked_at!]));
   const prepare = async (row: PreparedObservation): Promise<PreparedObservation> => {
@@ -40,21 +41,5 @@ export async function* checkDestinationBatch(options: {
     row.destinationChecks = checks;
     return row;
   };
-  let cursor = 0;
-  type Outcome = { index: number; value: PreparedObservation } | { index: number; error: unknown };
-  const pending = new Map<number, Promise<Outcome>>();
-  const launch = () => {
-    const index = cursor++;
-    pending.set(index, prepare(observations[index]).then(value => ({ index, value }), error => ({ index, error })));
-  };
-  try {
-    while (cursor < Math.min(options.concurrency, observations.length)) launch();
-    while (pending.size) {
-      const outcome = await Promise.race(pending.values());
-      pending.delete(outcome.index);
-      if ("error" in outcome) throw outcome.error;
-      yield outcome.value;
-      if (cursor < observations.length) launch();
-    }
-  } finally { await Promise.all(pending.values()); }
+  yield* concurrentChecks(observations, options.concurrency, prepare);
 }

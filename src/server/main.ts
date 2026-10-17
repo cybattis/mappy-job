@@ -7,6 +7,7 @@ import { createFixturePreview } from "../modules/catalog/read-fixture-preview.js
 import { checkReadiness } from "../modules/local-operations/readiness.js";
 import { buildLiveReadinessDependencies } from "../modules/local-operations/create-readiness-provider.js";
 import { pruneFailedRuns } from "../modules/source-ingestion/failed-runs.js";
+import { maintainListings } from "../modules/local-operations/listing-maintenance.js";
 import { createFranceTravailOperations } from "../modules/local-operations/france-travail-operations.js";
 import { createSearch } from "../modules/search/search.js";
 import { listSearchAnchors } from "../modules/geography/resolve-location.js";
@@ -22,6 +23,7 @@ export const startApp = async () => {
   const maintenanceAbort = new AbortController();
   const pruneFailures = () => {
     if (!maintenance) maintenance = pruneFailedRuns(db)
+      .then(() => maintainListings(db,{franceTravailEnabled:config.FRANCE_TRAVAIL_SYNC_ENABLED,signal:maintenanceAbort.signal}))
       .then(() => drainGeocodingQueue(db, { signal: maintenanceAbort.signal }))
       .then(() => undefined)
       .catch(() => { console.warn("Source maintenance unavailable"); })

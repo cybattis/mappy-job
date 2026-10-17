@@ -42,7 +42,7 @@ export const eligible = (includeFixture: boolean) => sql<boolean>`exists (
       and h.cleared_at is null and h.created_at <= now()
       and (h.job_listing_id = j.id or h.opportunity_id = employment_opportunity.id))
     and exists (select 1 from application_destination d where d.job_listing_id = j.id
-      and d.check_status = 'valid' and d.last_checked_at >= now() - interval '24 hours'
+      and d.check_status = 'valid' and d.suppressed_at is null and d.last_checked_at > now() - interval '24 hours'
       and d.last_checked_at <= now())
 )`;
 export const visibleListing = sql<boolean>`(s.permission_status = 'approved' or (j.source_key = 'fixture' and s.permission_status = 'offline-fixture'))
@@ -59,7 +59,7 @@ export const visibleListing = sql<boolean>`(s.permission_status = 'approved' or 
     and h.cleared_at is null and h.created_at <= now()
     and (h.job_listing_id = j.id or h.opportunity_id = m.opportunity_id))
   and exists (select 1 from application_destination d where d.job_listing_id = j.id
-    and d.check_status = 'valid' and d.last_checked_at >= now() - interval '24 hours'
+    and d.check_status = 'valid' and d.suppressed_at is null and d.last_checked_at > now() - interval '24 hours'
     and d.last_checked_at <= now())`;
 
 const object = (value: unknown): Record<string, unknown> =>
@@ -73,8 +73,8 @@ const timestamp = (value: Date | null): string | null => value?.toISOString() ??
 export const catalogVisibleListing = (sourceKeys: readonly string[]) => sql<boolean>`
   ${visibleListing} and j.source_key = any(${sourceKeys}::text[])
   and exists (select 1 from application_destination destination
-    where destination.job_listing_id = j.id and destination.check_status = 'valid'
-      and destination.last_checked_at between now() - interval '24 hours' and now()
+    where destination.job_listing_id = j.id and destination.check_status = 'valid' and destination.suppressed_at is null
+      and destination.last_checked_at > now() - interval '24 hours' and destination.last_checked_at <= now()
       and destination.domain = any(string_to_array(regexp_replace(s.permitted_domains, '[[:space:]]', '', 'g'), ','))
       and destination.domain ~ '^[a-z0-9.-]+$'
       and destination.domain like '%.%'
@@ -118,6 +118,27 @@ export const createCatalog = (db: Database, _acceptedTermsVersions: Readonly<Rec
   options: { includeFixture?: boolean } = {}) => {
   const includeFixture = options.includeFixture === true;
   return {
+  async applicationDestination(listingId: string): Promise<{url:string;domain:string}|null> {
+    if (!uuid.test(listingId)) return null;
+    const rows = await db.selectFrom("opportunity_membership as m")
+      .innerJoin("job_listing as j", "j.id", "m.job_listing_id")
+      .innerJoin("source_registry as s", "s.source_key", "j.source_key")
+      .innerJoin("source_sync_state as sync", "sync.source_key", "j.source_key")
+      .innerJoin("employment_opportunity as e", "e.id", "m.opportunity_id")
+      .innerJoin("application_destination as d", "d.job_listing_id", "j.id")
+      .selectAll("s").select(["j.source_listing_id", "d.url", "d.domain"])
+      .where("j.id", "=", listingId).where("e.suppressed", "=", false)
+      .where(catalogVisibleListing(["france-travail", "la-bonne-alternance"]))
+      .where("d.check_status", "=", "valid").where("d.suppressed_at", "is", null)
+      .where("d.last_checked_at", ">", new Date(Date.now()-86_400_000)).where("d.last_checked_at", "<=", new Date())
+      .orderBy("d.id").execute();
+    for (const row of rows) {
+      if (evaluateSourcePermission(row) !== "permitted" || !row.permitted_domains.split(",").map(value=>value.trim()).includes(row.domain)) continue;
+      const url=publicDestination(row.url,row.domain);
+      if (url && (row.source_key !== "france-travail" || franceTravailListingUrl(url,row.source_listing_id))) return {url,domain:row.domain};
+    }
+    return null;
+  },
   async list(input: { limit?: number; cursor?: string } = {}): Promise<{ items: CatalogCard[]; nextCursor: string | null }> {
     const limit = input.limit ?? 20;
     if (!Number.isInteger(limit) || limit < 1 || limit > MAX_PAGE ||
@@ -173,8 +194,8 @@ export const createCatalog = (db: Database, _acceptedTermsVersions: Readonly<Rec
       }) !== "permitted") continue;
       const destinations = await db.selectFrom("application_destination")
         .select(["url", "domain", "last_checked_at"]).where("job_listing_id", "=", row.id)
-        .where("check_status", "=", "valid")
-        .where("last_checked_at", ">=", new Date(Date.now() - FRESH_HOURS * 60 * 60 * 1000))
+        .where("check_status", "=", "valid").where("suppressed_at", "is", null)
+        .where("last_checked_at", ">", new Date(Date.now() - FRESH_HOURS * 60 * 60 * 1000))
         .where("last_checked_at", "<=", new Date())
         .orderBy("id", "asc").execute();
       const domains = row.permitted_domains.split(",").map((domain) => domain.trim());

@@ -97,14 +97,14 @@ Counts reflect recorded acceptance, not a fresh implementation audit. Follow eac
 | Issue | Status | Unchecked / total | Dependencies |
 | --- | --- | --- | --- |
 | [28: La bonne alternance Source synchronization](.scratch/france-job-map/issues/28-la-bonne-alternance-source-sync.md) | in-progress (post-MVP); offline export/atomic-ingestion groundwork only, no production synchronization | 5 / 5 | 23/Local runtime foundation, 24/Fixture Source through trustworthy catalog. Independent of France Travail availability. |
+| [34: Listing availability and application-link safety](.scratch/france-job-map/issues/34-availability-and-application-links.md) | in-progress (post-MVP) | 5 / 5 | 24/Fixture Source through trustworthy catalog; 25/France Travail complete synchronization or 28/La bonne alternance Source synchronization for live exercise. Builds on the URL validator from issue 24. |
+| [35: Provenance, detail, and private local corrections](.scratch/france-job-map/issues/35-provenance-and-local-corrections.md) | in-progress (post-MVP) | 6 / 6 | 24/Fixture Source through trustworthy catalog, 33/Opportunity grouping and duplicate review, 34/Listing availability and application-link safety. |
+| [36: Local Source operations, backup restore, and recovery](.scratch/france-job-map/issues/36-local-operations-and-recovery.md) | in-progress (post-MVP) | 6 / 6 | 23/Local runtime foundation, 24/Fixture Source through trustworthy catalog; live Source controls integrate 25, 26, and 28. |
 
 ### Pending
 
 | Issue | Status | Unchecked / total | Dependencies |
 | --- | --- | --- | --- |
-| [34: Listing availability and application-link safety](.scratch/france-job-map/issues/34-availability-and-application-links.md) | ready-for-agent (post-MVP) | 5 / 5 | 24/Fixture Source through trustworthy catalog; 25/France Travail complete synchronization or 28/La bonne alternance Source synchronization for live exercise. Builds on the URL validator from issue 24. |
-| [35: Provenance, detail, and private local corrections](.scratch/france-job-map/issues/35-provenance-and-local-corrections.md) | ready-for-agent (post-MVP) | 6 / 6 | 24/Fixture Source through trustworthy catalog, 33/Opportunity grouping and duplicate review, 34/Listing availability and application-link safety. |
-| [36: Local Source operations, backup restore, and recovery](.scratch/france-job-map/issues/36-local-operations-and-recovery.md) | ready-for-agent (post-MVP) | 6 / 6 | 23/Local runtime foundation, 24/Fixture Source through trustworthy catalog; live Source controls integrate 25, 26, and 28. |
 | [37: Post-MVP real-discovery acceptance and performance](.scratch/france-job-map/issues/37-full-discovery-acceptance.md) | ready-for-agent (post-MVP) | 5 / 5 | 25-26/France Travail, 28/La bonne alternance, 29-36/real geography, search/map, ranking, grouping, lifecycle, trust, and operations. |
 
 ### Closed
