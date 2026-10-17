@@ -131,7 +131,7 @@ draft facets, unavailable tiles, Source detail and reasoned duplicate review.
 Zoom proof uses native Chromium CSS zoom at 200% and a separate 640 px reflow
 case. Owner acceptance still checks the actual browser zoom setting on real data.
 
-For owner acceptance, use synchronized real data in **Verified catalog**:
+For owner acceptance, use synchronized real data in **Job catalog**:
 
 1. Search a known role with a commune/postal anchor and inspect an approximate
    commune result plus a precise Source point when supplied. Compare original

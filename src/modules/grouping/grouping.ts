@@ -200,6 +200,8 @@ function overridePair(value: unknown): [string, string] | null {
     : null;
 }
 export async function lockGrouping(tx: Tx): Promise<void> {
+  const maintenance=await sql<{locked:boolean}>`select pg_try_advisory_xact_lock_shared(736279,0) as locked`.execute(tx);
+  if(!maintenance.rows[0]?.locked)throw new Error("Source busy");
   await sql`select pg_advisory_xact_lock(73129,33)`.execute(tx);
 }
 
@@ -209,6 +211,7 @@ export async function reconcileGrouping(
   at: Date,
 ): Promise<GroupingResult> {
   await lockGrouping(tx);
+  await sql`select refresh_owner_pair_identities()`.execute(tx);
   const rows = (
     await sql<Listing>`select j.*,m.opportunity_id,o.created_at,o.earliest_published_at,o.suppressed,o.grouping_evidence,s.permitted_domains
     from job_listing j join opportunity_membership m on m.job_listing_id=j.id join employment_opportunity o on o.id=m.opportunity_id
@@ -455,6 +458,20 @@ export async function reconcileGrouping(
   for (const override of overrides)
     if (override.kind === "hide" && override.opportunity_id)
       hideByOpportunity.set(override.opportunity_id, override);
+  const opportunitiesBySourceIdentity=new Map<string,Set<string>>();
+  for(const row of rows){
+    const key=JSON.stringify([row.source_key,row.source_listing_id]);
+    const ids=opportunitiesBySourceIdentity.get(key)??new Set<string>();ids.add(row.opportunity_id);opportunitiesBySourceIdentity.set(key,ids);
+  }
+  for(const override of overrides){
+    if(override.kind!=="hide"||!override.opportunity_id||!override.value||typeof override.value!=="object")continue;
+    const identities=(override.value as Record<string,unknown>).sourceIdentities;if(!Array.isArray(identities))continue;
+    for(const identity of identities){
+      if(!identity||typeof identity!=="object"||typeof identity.sourceKey!=="string"||typeof identity.sourceListingId!=="string")continue;
+      for(const id of opportunitiesBySourceIdentity.get(JSON.stringify([identity.sourceKey,identity.sourceListingId]))??[])
+        if(!hideByOpportunity.has(id))hideByOpportunity.set(id,override);
+    }
+  }
   const reviewedByComponent = new Map<string, [string, string][]>();
   for (const override of overrides)
     if (override.kind === "merge") {
@@ -545,7 +562,7 @@ export async function reconcileGrouping(
         });
         moved++;
       }
-    if (!hideByOpportunity.has(opportunityId))
+    if (hideByOpportunity.get(opportunityId)?.opportunity_id!==opportunityId)
       for (const oldId of oldIds) {
         const hide = hideByOpportunity.get(oldId);
         if (hide) {

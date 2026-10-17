@@ -8,6 +8,7 @@ type DefaultedJsonColumn = ColumnType<unknown, string | undefined, string>;
 type NullableJsonColumn = ColumnType<unknown, string | null, string | null>;
 
 export type DatabaseSchema = {
+  destination_host_cooldown: {source_key:string;hostname:string;retry_at:NullableTimestamp;unsupported:boolean};
   geography_reference: { singleton: Generated<boolean>; version: string; manifest: JsonColumn; imported_at: Timestamp };
   geography_commune: { code: string; name: string; parent_code: string | null; department_code: string; region_code: string;
     latitude: number; longitude: number; reference_version: string; point_method: string;
@@ -102,13 +103,14 @@ export type DatabaseSchema = {
   };
   local_override: {
     id: Generated<string>; job_listing_id: string | null; opportunity_id: string | null;
+    source_key: Generated<string | null>; source_listing_id: Generated<string | null>;
     kind: "hide" | "correct" | "merge" | "keep-separate";
     value: NullableJsonColumn; reason: string; created_at: Timestamp; cleared_at: NullableTimestamp;
   };
   change_log: {
     id: Generated<string>; source_key: string | null; job_listing_id: string | null; opportunity_id: string | null;
     run_id: string | null; origin: "source" | "system_rule" | "private_owner";
-    action: string; created_at: Timestamp;
+    action: string; created_at: Timestamp; override_id: Generated<string | null>;
   };
 };
 

@@ -68,6 +68,9 @@ type RankedRow = {
   updated_at: Date | null;
   source_key: string;
   display_name: string;
+  upstream_publisher_name: string|null;
+  upstream_listing_id: string|null;
+  locally_corrected: boolean;
   members: number;
   sources: number;
   qualifying_members: number;
@@ -265,7 +268,9 @@ export const createSearch = (
         when p.heading_document @@ plainto_tsquery('french',${query.text}) then 2 else 1 end`
           : sql`0`;
         const qualified = sql`with matches as (
-        select o.id,j.id as listing_id,j.original_values,j.published_at,p.updated_at,j.source_key,s.display_name,
+        select o.id,j.id as listing_id,j.original_values || catalog_local_values(j.id) as original_values,
+          j.published_at,p.updated_at,j.source_key,s.display_name,j.upstream_publisher_name,j.upstream_listing_id,
+          catalog_local_values(j.id)<>'{}'::jsonb as locally_corrected,
           p.work_location_mode,${tier} as tier,coalesce(loc.precision,broad_loc.precision) as precision,loc.latitude,loc.longitude,coalesce(loc.original_evidence,broad_loc.original_evidence)->>'label' as label,
           loc.distance,loc.in_radius,
           -- A publisher name alone does not prove ownership of an arbitrary
@@ -273,7 +278,7 @@ export const createSearch = (
           -- contract currently supplies positive direct-publisher evidence.
           (search_normalize(j.upstream_publisher_name)='france travail' and exists (
             select 1 from application_destination direct where direct.job_listing_id=j.id
-              and direct.check_status='valid' and direct.last_checked_at between now()-interval '24 hours' and now()
+              and direct.check_status='valid' and direct.suppressed_at is null and direct.last_checked_at>now()-interval '24 hours' and direct.last_checked_at<=now()
               and direct.domain='candidat.francetravail.fr'
               and direct.domain=any(regexp_split_to_array(s.permitted_domains, '\\s*,\\s*'))
               and j.upstream_listing_id ~ '^[A-Za-z0-9]+$'
@@ -286,8 +291,8 @@ export const createSearch = (
             when loc.point_geography is not null then 'local' else 'broad' end as section,
           coalesce(o.earliest_published_at,(select min(current.published_at) from job_listing current join opportunity_membership all_members
             on all_members.job_listing_id=current.id where all_members.opportunity_id=o.id and current.lifecycle='available'),'0001-01-01'::timestamptz) as recency,
-          (select max(last_checked_at) from application_destination where job_listing_id=j.id and check_status='valid'
-            and last_checked_at between now()-interval '24 hours' and now()
+          (select max(last_checked_at) from application_destination where job_listing_id=j.id and check_status='valid' and suppressed_at is null
+            and last_checked_at>now()-interval '24 hours' and last_checked_at<=now()
             and domain=any(regexp_split_to_array(s.permitted_domains, '\\s*,\\s*'))
             and url like 'https://' || domain || '/%' and url !~ '[[:space:]\\\\@?#]'
             and (j.source_key<>'france-travail' or url='https://candidat.francetravail.fr/offres/recherche/detail/'||j.source_listing_id)) as destination_checked_at,
@@ -386,6 +391,7 @@ export const createSearch = (
             if (row.distance !== null && section === "local")
               reasons.push("Distance from selected Search Anchor");
             reasons.push("Earliest known publication within opportunity");
+            if(row.locally_corrected)reasons.push("Private owner correction; Source originals remain in detail");
             return {
               id: row.id,
               listingId: row.listing_id,
@@ -397,6 +403,8 @@ export const createSearch = (
               publishedAt: timestamp(row.published_at),
               updatedAt: timestamp(row.updated_at),
               source: { key: row.source_key, name: row.display_name },
+              upstreamPublisher: row.upstream_publisher_name?{name:row.upstream_publisher_name,listingId:row.upstream_listing_id}:null,
+              locallyCorrected: row.locally_corrected,
               memberCount: row.members,
               sourceCount: row.sources,
               qualifyingMemberCount: row.qualifying_members,

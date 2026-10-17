@@ -74,6 +74,8 @@ export type SearchCard = {
   publishedAt: string | null;
   updatedAt: string | null;
   source: { key: string; name: string };
+  upstreamPublisher?: {name:string;listingId:string|null}|null;
+  locallyCorrected?: boolean;
   memberCount: number;
   qualifyingMemberCount: number;
   sourceCount: number;

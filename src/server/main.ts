@@ -3,6 +3,8 @@ import { loadConfig } from "./config.js";
 import { createDatabase } from "./database.js";
 import { createServer } from "./http/create-server.js";
 import { createCatalog } from "../modules/catalog/read-catalog.js";
+import { createSystemOperations } from "../modules/local-operations/system-operations.js";
+import { createLocalChanges } from "../modules/local-changes/local-changes.js";
 import { createFixturePreview } from "../modules/catalog/read-fixture-preview.js";
 import { checkReadiness } from "../modules/local-operations/readiness.js";
 import { buildLiveReadinessDependencies } from "../modules/local-operations/create-readiness-provider.js";
@@ -17,16 +19,19 @@ import { listPossibleDuplicates, reviewPossibleDuplicate } from "../modules/grou
 export const startApp = async () => {
   const config = loadConfig();
   const db = createDatabase(config.DATABASE_URL);
-  const sourceOperations = createFranceTravailOperations({ database: db });
-  if (config.FRANCE_TRAVAIL_SYNC_ENABLED) sourceOperations.start();
+  let systemOperations:ReturnType<typeof createSystemOperations>;
+  const sourceOperations = createFranceTravailOperations({ database: db, onRunCompleted:report=>systemOperations.afterSync(report) });
   let maintenance: Promise<void> | undefined;
   const maintenanceAbort = new AbortController();
+  systemOperations=createSystemOperations({database:db,config,sourceOperations,signal:maintenanceAbort.signal});
+  await systemOperations.log({event:"app-started"});
+  if(config.FRANCE_TRAVAIL_SYNC_ENABLED)sourceOperations.start();
   const pruneFailures = () => {
     if (!maintenance) maintenance = pruneFailedRuns(db)
       .then(() => maintainListings(db,{franceTravailEnabled:config.FRANCE_TRAVAIL_SYNC_ENABLED,signal:maintenanceAbort.signal}))
       .then(() => drainGeocodingQueue(db, { signal: maintenanceAbort.signal }))
-      .then(() => undefined)
-      .catch(() => { console.warn("Source maintenance unavailable"); })
+      .then(async () => {const state=await sourceOperations.status();await systemOperations.dailyBackup(state.lastRun);})
+      .catch(() => { void systemOperations.log({event:"maintenance-failed"}); })
       .finally(() => { maintenance = undefined; });
   };
   pruneFailures();
@@ -49,13 +54,14 @@ export const startApp = async () => {
   }), createFixturePreview(db), sourceOperations, {
     search: createSearch(db), anchors: query => listSearchAnchors(db, query), geocodingStatus: () => geocodingStatus(db),
     possibleDuplicates: input => listPossibleDuplicates(db, input), reviewDuplicate: input => reviewPossibleDuplicate(db, input),
-  });
+  },createLocalChanges(db),systemOperations);
 
   const close = async () => {
     clearInterval(maintenanceTimer);
     maintenanceAbort.abort();
     await sourceOperations.stop();
     await maintenance;
+    await systemOperations.close();
     await app.close();
     await db.destroy();
   };
@@ -77,8 +83,8 @@ export const startApp = async () => {
 };
 
 if (process.argv[1]?.endsWith("main.ts") || process.argv[1]?.endsWith("main.js")) {
-  startApp().catch((err) => {
-    console.error("Failed to start application:", err);
+  startApp().catch(() => {
+    console.error(JSON.stringify({event:"app-start-failed"}));
     process.exit(1);
   });
 }

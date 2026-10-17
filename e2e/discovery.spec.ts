@@ -3,12 +3,20 @@ import { Migrator, sql } from "kysely";
 import type { FastifyInstance } from "fastify";
 import { resolve } from "node:path";
 import { randomUUID } from "node:crypto";
+import { mkdtemp, rm } from "node:fs/promises";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
 import { createDatabase } from "../src/server/database.js";
 import { AppMigrationProvider } from "../src/server/migrations/provider.js";
 import { createServer } from "../src/server/http/create-server.js";
 import { createCatalog } from "../src/modules/catalog/read-catalog.js";
 import { createSearch } from "../src/modules/search/search.js";
 import { createFranceTravailOperations } from "../src/modules/local-operations/france-travail-operations.js";
+import { createSystemOperations } from "../src/modules/local-operations/system-operations.js";
+import { createLocalChanges } from "../src/modules/local-changes/local-changes.js";
+import { loadConfig } from "../src/server/config.js";
+import { writeResolvedLocationClaim } from "../src/modules/geography/resolve-location.js";
+import type { DatabaseSchema } from "../src/server/database.js";
 import { listSearchAnchors } from "../src/modules/geography/resolve-location.js";
 import { geocodingStatus } from "../src/modules/geography/geocode.js";
 import {
@@ -31,6 +39,8 @@ let database: ReturnType<typeof createDatabase>;
 let app: FastifyInstance;
 let address: string;
 let operations: ReturnType<typeof createFranceTravailOperations>;
+let system:ReturnType<typeof createSystemOperations>;
+let directory:string;
 
 test.beforeAll(async () => {
   isolated = await startIsolatedPostgis();
@@ -44,6 +54,8 @@ test.beforeAll(async () => {
   if (migration.error) throw migration.error;
   const allowedOrigins: string[] = [];
   operations = createFranceTravailOperations({ database, env: {} });
+  directory=await mkdtemp(join(tmpdir(),"browser-operations-"));
+  system=createSystemOperations({database,sourceOperations:operations,config:loadConfig({DATABASE_URL:isolated.connectionString,BACKUP_DIR:directory,FRANCE_TRAVAIL_SYNC_ENABLED:"false"})});
   app = await createServer(
     { allowedOrigins, staticRoot: resolve("dist/client") },
     async () => ({
@@ -61,6 +73,8 @@ test.beforeAll(async () => {
       possibleDuplicates: (input) => listPossibleDuplicates(database, input),
       reviewDuplicate: (input) => reviewPossibleDuplicate(database, input),
     },
+    createLocalChanges(database),
+    system,
   );
   address = await app.listen({ host: "127.0.0.1", port: 0 });
   allowedOrigins.push(address);
@@ -68,9 +82,11 @@ test.beforeAll(async () => {
 
 test.afterAll(async () => {
   await operations?.stop();
+  await system?.close();
   await app?.close();
   await database?.destroy();
   await isolated?.stop();
+  if(directory)await rm(directory,{recursive:true,force:true});
 });
 
 test.beforeEach(async ({ context }) => {
@@ -492,4 +508,46 @@ test("discovery HTTP rejects cross-origin mutation, invalid geometry, unconstrai
       await request.get(`${address}/api/geography/anchors?q=${"x".repeat(101)}`)
     ).status(),
   ).toBe(400);
+});
+
+test("private corrections preserve Source facts, hide reversibly, and keep owner controls usable at 390 px and enlarged layout",async({page})=>{
+  const listing=randomUUID(),opportunity=randomUUID(),sourceId="OWNERBROWSER1",now=new Date();
+  const title="Unique trust inspection engineer";
+  const original={title,description:"Authored Source body",employerName:"Authored Source employer",publishedAt:now.toISOString(),updatedAt:now.toISOString(),expiresAt:null,
+    originalUrl:`https://candidat.francetravail.fr/offres/recherche/detail/${sourceId}`,applicationUrls:[`https://candidat.francetravail.fr/offres/recherche/detail/${sourceId}`],contractCode:"CDI",occupationCodes:["M1805"],workLocationMode:"on-site",upstreamPublisher:null,
+    location:{label:"Paris",communeCode:"75056",postalCode:"75001",latitude:48.8566,longitude:2.3522,precision:"commune"}};
+  await database.transaction().execute(async tx=>{
+    await tx.updateTable("source_registry").set({permission_status:"approved"}).where("source_key","=","france-travail").execute();
+    await tx.insertInto("source_sync_state").values({source_key:"france-travail",checkpoint:null,last_complete_at:null,source_view_updated_at:null}).execute();
+    await tx.insertInto("job_listing").values({id:listing,source_key:"france-travail",source_listing_id:sourceId,original_values:JSON.stringify(original),normalized_values:JSON.stringify({workLocationMode:"on-site",publishedAt:now.toISOString(),updatedAt:now.toISOString()}),normalization_metadata:JSON.stringify({publishedAt:{version:"prepare-v2",status:"known",timezone:"UTC"}}),transformation_version:"prepare-v2",lifecycle:"available",first_observed_at:now,last_observed_at:now,published_at:now}).execute();
+    await tx.insertInto("employment_opportunity").values({id:opportunity,created_at:now,earliest_published_at:now}).execute();
+    await tx.insertInto("opportunity_membership").values({job_listing_id:listing,opportunity_id:opportunity,joined_at:now}).execute();
+    await tx.insertInto("application_destination").values({job_listing_id:listing,url:original.originalUrl,domain:"candidat.francetravail.fr",check_status:"valid",last_checked_at:now,last_attempted_at:now,next_check_at:new Date(now.getTime()+86400000)}).execute();
+    await writeResolvedLocationClaim<DatabaseSchema>(tx,listing,original.location);
+  });
+  await page.setViewportSize({width:390,height:844});
+  await page.goto(`${address}/#catalog`);await search(page,"unique trust");
+  await page.getByRole("button",{name:"Review Sources and apply"}).click();
+  const detail=page.getByRole("dialog");
+  await expect(detail.getByRole("heading",{name:title,exact:true})).toBeVisible();
+  await expect(detail).toContainText("Source reports available");await expect(detail).toContainText("may require sign-in");
+  await expect(detail.getByRole("link",{name:"Original Source listing",exact:true})).toHaveAttribute("href",`/api/listings/${listing}/original`);
+  await detail.getByLabel("Private value").fill("Astrophysicien privé browser");await detail.getByLabel("Reason",{exact:true}).fill("Private browser preference");
+  await detail.getByRole("button",{name:"Save local correction"}).click();await expect(detail).not.toBeVisible();
+  await search(page,"astrophysicien");await expect(page.locator(".search-card")).toHaveCount(1);await expect(page.locator(".search-card")).toContainText("Private owner correction");
+  await page.getByRole("button",{name:"Review Sources and apply"}).click();await expect(detail.getByRole("heading",{name:title,exact:true})).toBeVisible();
+  await detail.getByLabel("Private action").selectOption("hide");await detail.getByLabel("Reason",{exact:true}).fill("Private browser hide");await detail.getByRole("button",{name:"Hide listing",exact:true}).click();
+  await expect(detail).not.toBeVisible();await expect(page.locator(".search-card")).toHaveCount(0);
+  expect((await page.request.get(`${address}/api/listings/${listing}/apply`,{maxRedirects:0})).status()).toBe(404);
+  await page.getByRole("button",{name:"Local changes",exact:true}).click();
+  const hide=page.locator("li").filter({has:page.getByRole("heading",{name:"Hidden listing",exact:true})});
+  await hide.getByRole("button",{name:"Reverse private change"}).click();await expect(hide).toContainText("Reversed");
+  const correction=page.locator("li").filter({has:page.getByRole("heading",{name:"Local title",exact:true})});await correction.getByRole("button",{name:"Reverse private change"}).click();await expect(correction).toContainText("Reversed");
+  expect((await database.selectFrom("job_listing").select("original_values").where("id","=",listing).executeTakeFirstOrThrow()).original_values).toEqual(original);
+  await page.getByRole("button",{name:"System status",exact:true}).click();await expect(page.getByRole("heading",{name:"System status",exact:true})).toBeVisible();
+  await page.getByRole("button",{name:"Rebuild search",exact:true}).click();await expect(page.getByRole("status").filter({hasText:"Action completed"})).toBeVisible();
+  expect(await page.evaluate(()=>document.documentElement.scrollWidth<=window.innerWidth)).toBe(true);
+  await page.evaluate(()=>{document.documentElement.style.zoom="2"});
+  expect(await page.evaluate(()=>document.documentElement.scrollWidth<=window.innerWidth)).toBe(true);
+  await expect(page.getByRole("button",{name:"Restore backup",exact:true})).toBeDisabled();
 });

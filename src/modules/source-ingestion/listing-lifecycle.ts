@@ -48,6 +48,8 @@ export async function refreshListingLifecycle(database: Kysely<DatabaseSchema>, 
 Promise<{ stale: number; withdrawn: number }> {
   if (!Number.isFinite(now.getTime())) throw new Error("Invalid lifecycle clock");
   return database.transaction().execute(async (tx) => {
+    const maintenance=await sql<{locked:boolean}>`select pg_try_advisory_xact_lock_shared(736279,0) as locked`.execute(tx);
+    if(!maintenance.rows[0]?.locked)return {stale:0,withdrawn:0};
     const lock = await sql<{ locked: boolean }>`select pg_try_advisory_xact_lock(736279, ${SOURCE_LOCKS[sourceKey]}) as locked`.execute(tx);
     if (!lock.rows[0]?.locked) return { stale: 0, withdrawn: 0 };
     const expired = tx.selectFrom("job_listing").select("id").where("source_key", "=", sourceKey)

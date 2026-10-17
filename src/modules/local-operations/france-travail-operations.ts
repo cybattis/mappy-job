@@ -14,6 +14,7 @@ import { evaluateSourcePermission } from "../source-ingestion/permission.js";
 import { readFranceTravailCredentials } from "../source-ingestion/france-travail-credentials.js";
 import type { DestinationDependencies } from "../source-ingestion/check-destination.js";
 import { nextFranceTravailDay, yesterdayFranceTravailWindow } from "./france-travail-day.js";
+import { pruneFailedRuns } from "../source-ingestion/failed-runs.js";
 
 const SOURCE = "france-travail";
 const CADENCE = 15 * 60_000;
@@ -40,6 +41,7 @@ type Options = {
   database: Kysely<DatabaseSchema>; env?: NodeJS.ProcessEnv; fetch?: typeof globalThis.fetch;
   destinationDependencies?: DestinationDependencies; signal?: AbortSignal; now?: () => Date;
   sleep?: (milliseconds: number, signal: AbortSignal) => Promise<void>; random?: () => number;
+  onRunCompleted?: (report:OperationReport)=>Promise<void>;
 };
 const timestamp = z.iso.datetime({ offset: true }).max(128);
 const checkpointSchema = z.union([z.iso.datetime({ offset: false }), z.iso.datetime({ offset: false, precision: -1 })]).refine((value) => value.length <= 64);
@@ -67,6 +69,7 @@ const failureCodes: Record<AdapterFailureDetails["reason"], string> = {
   redirect: "FRANCE_TRAVAIL_REDIRECT_REJECTED", "invalid-response": "FRANCE_TRAVAIL_RESPONSE_INVALID",
   http: "FRANCE_TRAVAIL_HTTP_FAILED", "coverage-incomplete": "FRANCE_TRAVAIL_COVERAGE_INCOMPLETE",
 };
+const expiredOperationSchema=z.object({expired:z.literal(true),retryAfterUnsupported:z.boolean()}).strict();
 const errors = new Set(["FRANCE_TRAVAIL_CANCELLED", "FRANCE_TRAVAIL_SYNCHRONIZATION_DENIED", "FRANCE_TRAVAIL_CREDENTIALS_REQUIRED",
   "FRANCE_TRAVAIL_CREDENTIALS_INVALID", "FRANCE_TRAVAIL_BUSY", "FRANCE_TRAVAIL_SYNCHRONIZATION_FAILED", "FRANCE_TRAVAIL_INCOMPLETE", "FRANCE_TRAVAIL_RATE_LIMITED", "FRANCE_TRAVAIL_RATE_LIMIT_UNSUPPORTED",
   "FRANCE_TRAVAIL_DESTINATION_CHECK_FAILED", ...Object.values(failureCodes)]);
@@ -107,6 +110,7 @@ export function createFranceTravailOperations(options: Options) {
   let interval: ReturnType<typeof setInterval> | undefined;
   let active: Promise<OperationReport | null> | undefined;
   let background: Promise<OperationReport | null> | undefined;
+  let dryRunActive: Promise<SourceIngestionResult> | undefined;
   const signal = () => options.signal ? AbortSignal.any([controller.signal, options.signal]) : controller.signal;
   async function configured(db = database): Promise<"configured" | "unconfigured" | "denied"> {
     const entry = await db.selectFrom("source_registry").selectAll().where("source_key", "=", SOURCE).executeTakeFirst();
@@ -128,9 +132,11 @@ export function createFranceTravailOperations(options: Options) {
       .doUpdateSet(values)).execute();
   }
   async function status(): Promise<FranceTravailStatus> {
+    await pruneFailedRuns(database,now());
     await refreshFranceTravailLifecycle(database, now());
     await database.updateTable("source_operation_state").set({ last_error: null }).where("source_key", "=", SOURCE)
-      .where("updated_at", "<=", new Date(now().getTime() - FRESHNESS)).where("last_error", "is not", null).execute();
+      .where("updated_at", "<=", new Date(now().getTime() - FRESHNESS)).where("last_error", "is not", null)
+      .where("last_error","!=","FRANCE_TRAVAIL_RATE_LIMIT_UNSUPPORTED").execute();
     const [state, operation, locked, gate, rows] = await Promise.all([
       database.selectFrom("source_sync_state").selectAll().where("source_key", "=", SOURCE).executeTakeFirst(),
       stored(), isFranceTravailLocked(database), configured(),
@@ -139,10 +145,11 @@ export function createFranceTravailOperations(options: Options) {
         .where("source_key", "=", SOURCE).groupBy("lifecycle").execute(),
     ]);
     const last = readReport(operation?.report);
-    const lastError = last?.retryAfterUnsupported ? "FRANCE_TRAVAIL_RATE_LIMIT_UNSUPPORTED" :
+    const expired=expiredOperationSchema.safeParse(operation?.report);
+    const lastError = last?.retryAfterUnsupported||expired.success&&expired.data.retryAfterUnsupported ? "FRANCE_TRAVAIL_RATE_LIMIT_UNSUPPORTED" :
       operation && operation.updated_at.getTime() > now().getTime() - FRESHNESS &&
       operation.last_error && errors.has(operation.last_error) ? operation.last_error : null;
-    const corrupt = operation !== undefined && last === null;
+    const corrupt = operation !== undefined && last === null&&!expired.success;
     const interrupted = last?.status === "running" && !locked;
     const lastCompleteAt = instant(state?.last_complete_at);
     const deadline = state?.last_complete_at ? new Date(state.last_complete_at.getTime() + FRESHNESS) : null;
@@ -223,7 +230,7 @@ export function createFranceTravailOperations(options: Options) {
           "FRANCE_TRAVAIL_SYNCHRONIZATION_FAILED" : null;
       let deferredUntil: Date | null = null;
       const abort = signal();
-      for (let attempt = 1; attempt <= 4; attempt++) {
+      for (let attempt = 1; attempt <= 3; attempt++) {
         report.attempts = attempt; report.retries = attempt - 1;
         delete report.failure;
         report.counts = emptyCounts(); report.ingestionRunId = null;
@@ -294,7 +301,7 @@ export function createFranceTravailOperations(options: Options) {
           }
           // HTTP, timeout and network retries already ran against the same request in the transport.
           // Replaying collection here would discard and repeat all prepared work.
-          if (attempt === 4 || !retryable(lastError, report.failure) || ["FRANCE_TRAVAIL_HTTP_FAILED", "FRANCE_TRAVAIL_REQUEST_TIMEOUT", "FRANCE_TRAVAIL_NETWORK_FAILED"].includes(lastError)) break;
+          if (attempt === 3 || !retryable(lastError, report.failure) || ["FRANCE_TRAVAIL_HTTP_FAILED", "FRANCE_TRAVAIL_REQUEST_TIMEOUT", "FRANCE_TRAVAIL_NETWORK_FAILED"].includes(lastError)) break;
           const jitter = 1 + Math.min(1, Math.max(0, random())) * 100;
           const milliseconds = Math.min(2_000, Math.max(250 * 2 ** (attempt - 1) + jitter, (attemptHint ?? 0) * 1_000));
           await persist(reserved, report, lastError, null);
@@ -307,11 +314,12 @@ export function createFranceTravailOperations(options: Options) {
         new Date(Math.max(now().getTime() + CADENCE, deferredUntil?.getTime() ?? 0));
       if (report.committed && report.complete && next) next = nextFranceTravailDay(new Date(report.startedAt));
       await persist(reserved, report, lastError, next);
+      await options.onRunCompleted?.(report).catch(()=>undefined);
       return report;
     });
   }
   function runNow(runOptions: Parameters<typeof run>[0] = {}) {
-    if (active) return Promise.reject(new Error("FRANCE_TRAVAIL_BUSY"));
+    if (active||dryRunActive) return Promise.reject(new Error("FRANCE_TRAVAIL_BUSY"));
     const pending = run(runOptions).catch((error: unknown) => {
       if (error instanceof Error && ["FRANCE_TRAVAIL_INVALID_RUN_ID", "FRANCE_TRAVAIL_OPERATION_CONFLICT", "FRANCE_TRAVAIL_INVALID_OPERATION_STATE"].includes(error.message)) throw error;
       throw new Error(errorCode(error, signal()));
@@ -319,6 +327,17 @@ export function createFranceTravailOperations(options: Options) {
     active = pending;
     void pending.finally(() => { if (active === pending) active = undefined; }).catch(() => undefined);
     return pending;
+  }
+  function dryRun(){
+    if(active||dryRunActive)return Promise.reject(new Error("FRANCE_TRAVAIL_BUSY"));
+    const pending=withFranceTravailLock(database,async reserved=>{
+      if(await configured(reserved)!=="configured")throw new Error("FRANCE_TRAVAIL_SYNCHRONIZATION_DENIED");
+      const previous=await stored(reserved);
+      if(readReport(previous?.report)?.retryAfterUnsupported||previous?.last_error==="FRANCE_TRAVAIL_RATE_LIMIT_UNSUPPORTED"||
+        (previous?.last_error==="FRANCE_TRAVAIL_RATE_LIMITED"&&previous.next_run_at&&previous.next_run_at>now()))throw new Error("FRANCE_TRAVAIL_RATE_LIMITED");
+      return synchronizeFranceTravail({...options,database:reserved,runId:randomUUID(),mode:"dry-run",creationWindow:yesterdayFranceTravailWindow(now()),signal:signal(),transportRetryLimit:2});
+    });
+    dryRunActive=pending;void pending.finally(()=>{if(dryRunActive===pending)dryRunActive=undefined}).catch(()=>undefined);return pending;
   }
   async function tick(): Promise<OperationReport | null> {
     await refreshFranceTravailLifecycle(database, now());
@@ -345,7 +364,7 @@ export function createFranceTravailOperations(options: Options) {
   async function stop() {
     if (interval) clearInterval(interval);
     interval = undefined; controller.abort();
-    await Promise.all([active?.catch(() => undefined), background?.catch(() => undefined)]);
+    await Promise.all([active?.catch(() => undefined), background?.catch(() => undefined),dryRunActive?.catch(()=>undefined)]);
   }
-  return { status, runNow, tick, start, stop };
+  return { status, runNow, dryRun, tick, start, stop };
 }

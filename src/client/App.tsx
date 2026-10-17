@@ -3,15 +3,19 @@ import { Map as MapLibre, Marker, NavigationControl } from "maplibre-gl";
 import { sampleJobs, type SampleJob } from "./sample-jobs.js";
 import { RealSearchPanel } from "./RealSearchPanel.js";
 import { SourceStatusPanel } from "./SourceStatusPanel.js";
+import { LocalChangesPanel } from "./LocalChangesPanel.js";
+import { SystemPanel } from "./SystemPanel.js";
+import "./owner-controls.css";
+import { AboutData } from "./AboutData.js";
 import { FixturePreview } from "./FixturePreview.js";
 
 const styleUrl =
   "https://data.geopf.fr/annexes/ressources/vectorTiles/styles/PLAN.IGN/standard.json";
 
-type Page = "sample" | "catalog" | "fixture" | "france-travail";
+type Page = "sample" | "catalog" | "fixture" | "france-travail" | "local-changes" | "about" | "system";
 const currentPage = (): Page => {
   const page = window.location.hash.slice(1);
-  return page === "catalog" || page === "fixture" || page === "france-travail"
+  return page === "catalog" || page === "fixture" || page === "france-travail" || page === "local-changes" || page === "about" || page === "system"
     ? page
     : "sample";
 };
@@ -56,7 +60,7 @@ export const App: React.FC = () => {
           aria-pressed={view === "catalog"}
           onClick={() => navigate("catalog")}
         >
-          Verified catalog
+          Job catalog
         </button>
         <button
           type="button"
@@ -72,21 +76,27 @@ export const App: React.FC = () => {
         >
           France Travail synchronization
         </button>
+        <button type="button" aria-pressed={view === "local-changes"} onClick={() => navigate("local-changes")}>Local changes</button>
+        <button type="button" aria-pressed={view === "about"} onClick={() => navigate("about")}>About the data</button>
+        <button type="button" aria-pressed={view === "system"} onClick={() => navigate("system")}>System status</button>
       </nav>
       <SourceStatusPanel
         mode={
           view === "france-travail"
             ? "page"
-            : view === "catalog"
-              ? "banner"
-              : "hidden"
+            : view === "catalog" ? "banner" : "hidden"
         }
         onChange={refreshCatalog}
       />
+      {view !== "sample" && view !== "fixture" && <SystemPanel mode={view === "system" ? "page" : "banner"} />}
       {view === "catalog" ? (
         <RealSearchPanel key={catalogRevision} />
       ) : view === "fixture" ? (
         <FixturePreview />
+      ) : view === "local-changes" ? (
+        <LocalChangesPanel />
+      ) : view === "about" ? (
+        <AboutData />
       ) : view === "sample" ? (
         <SampleAtlas />
       ) : null}

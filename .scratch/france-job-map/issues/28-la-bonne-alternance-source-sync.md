@@ -6,7 +6,7 @@
 
 **Status:** in-progress (post-MVP); offline export/atomic-ingestion groundwork only, no production synchronization
 
-- [ ] Require explicit owner acceptance of an identifiable current terms version and approved permitted domains, operations, attribution, retention, and non-commercial use before any network request. Keep API key server-side; fail closed on missing or changed terms.
+- [ ] Require explicit Source approval and approved permitted domains, operations, attribution, retention, and non-commercial use before any network request. Keep the API key server-side; accepted terms versions remain informational under the recorded owner override.
 - [ ] Adapter fetches the jobs export after 03:00 Europe/Paris, follows only an approved signed export URL without leaking the key, parses `jobs` only, retains Upstream Publisher and its stable ID, and emits Source-neutral observations plus complete-view evidence. Search-result caps must not masquerade as complete export coverage.
 - [ ] Handle quota/rate-limit, expired export URL, partial download, malformed records, and unstable identities; incomplete runs preserve committed checkpoint and existing listings and prove no absence withdrawals. Replays remain idempotent.
 - [ ] Commit a successful export atomically for this Source only; reconcile withdrawn IDs, calculate freshness from export `lastUpdate` (Stale after 36 hours), and retain only permitted evidence. Avoid claiming application links valid until issue 34 validates them.
@@ -31,3 +31,12 @@ Offline LBA adapter/parser/staging tests pass. Full `npm test`: 557 passed, 1 ge
 Next: reviewed terms gate, authorized export transport, complete-sync integration/freshness/replay/withdrawal proof and independent LBA owner journey.
 
 **Scope:** [spec: Sources](../spec.md#sources), [Ingestion](../spec.md#ingestion), [Synchronization and Lifecycle](../spec.md#synchronization-and-lifecycle). Decision tickets 01, 04, 05, 08, 17. Deferred by revised [MVP acceptance gates](13-mvp-acceptance-gates.md).
+
+## Applicable owner policy (2026-10-17)
+
+The root progress document’s owner override supersedes the historical custom-terms
+acceptance/change-detection gap above. Missing or changed terms metadata alone is
+not an authorization blocker. Explicit Source approval, exact data/authentication
+authorities, positive destination rules and the remaining production transport,
+export, quota and completeness criteria still apply. This policy reconciliation
+checks no acceptance box and makes no production LBA synchronization claim.

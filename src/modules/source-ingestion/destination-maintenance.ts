@@ -2,7 +2,7 @@ import { sql, type Kysely } from "kysely";
 import type { DatabaseSchema } from "../../server/database.js";
 import { evaluateSourcePermission, type SourceRegistryEntry } from "./permission.js";
 import { checkDestination, destinationCheckConcurrency, type DestinationDependencies, type DestinationResult } from "./check-destination.js";
-import { createPinnedDestinationDependencies } from "./pinned-destination-transport.js";
+import { createStoredDestinationDependencies } from "./destination-cooldown.js";
 import { franceTravailListingUrl, franceTravailPolicy } from "./france-travail-policy.js";
 import { advanceDestinationHealth, destinationIsCurrent } from "./destination-health.js";
 import { concurrentChecks } from "./concurrent-checks.js";
@@ -31,7 +31,7 @@ export async function checkStoredDestinations(database: Kysely<DatabaseSchema>, 
       options.signal?.throwIfAborted();const current=await readSource();
       if(!current||evaluateSourcePermission(current)!=="permitted"||fingerprint(current)!==captured)throw new Error("Application checks denied");
     };
-    const owned=options.dependencies?undefined:createPinnedDestinationDependencies({signal:options.signal,concurrency});
+    const owned=options.dependencies?undefined:createStoredDestinationDependencies(connection,options.sourceKey,{signal:options.signal,concurrency});
     const dependencies=options.dependencies??owned!;
     const guarded:DestinationDependencies={resolve:async hostname=>{await authorize();return dependencies.resolve(hostname)},
       head:async request=>{await authorize();return dependencies.head(request)}};

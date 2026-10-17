@@ -240,7 +240,7 @@ it("requires explicit search and renders Source/check ages, precise grouping and
     "2 listings · 2 Sources · 1 qualifying",
   );
   expect(element.textContent).toContain("commune (approximate)");
-  expect(element.textContent).toContain("Destination checked");
+  expect(element.textContent).toContain("Last checked");
   expect(
     fetch.mock.calls.find(([url]) => url === "/api/search")?.[1],
   ).toMatchObject({

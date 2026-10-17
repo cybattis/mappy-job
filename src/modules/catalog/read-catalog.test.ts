@@ -94,7 +94,7 @@ it("hides pending fixture destinations, then exposes only explicitly trusted cur
     .where("job_listing_id", "=", firstId).executeTakeFirstOrThrow();
   expect(detail?.listings[0].lastObservedAt).toBe(stored.last_observed_at.toISOString());
   expect(detail?.listings[0].destinationCheckedAt).toBe(checked.last_checked_at?.toISOString());
-  expect(detail?.listings[0]).not.toHaveProperty("originalUrl");
+  expect(detail?.listings[0].originalUrl).toBe("https://jobs.example.org/listing/one");
   expect(detail?.listings[0]).not.toHaveProperty("applicationUrls");
   expect(detail?.listings[0].normalizationMetadata.originalUrl).toEqual({ version: "prepare-v2", status: "known" });
 });

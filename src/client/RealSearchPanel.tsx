@@ -426,7 +426,7 @@ export const RealSearchPanel: React.FC = () => {
           <p className="eyebrow">Current Source evidence / France</p>
           <h1>Find your next place.</h1>
           <p className="intro">
-            Search verified opportunities. One listing must match every selected
+            Search current Source listings. One listing must match every selected
             condition. Source dates and location precision remain visible.
           </p>
         </div>
@@ -684,7 +684,8 @@ export const RealSearchPanel: React.FC = () => {
                               <strong>{card.title}</strong>
                               <span>
                                 {card.employerName ?? "Employer not specified"}{" "}
-                                · {card.source.name}
+                                · Provided by {card.source.name}
+                                {card.upstreamPublisher ? ` · Publisher: ${card.upstreamPublisher.name}` : ""}
                               </span>
                               <small>
                                 {card.memberCount} listing
@@ -694,7 +695,7 @@ export const RealSearchPanel: React.FC = () => {
                                 {card.qualifyingMemberCount} qualifying
                               </small>
                               <span>
-                                Published {date(card.publishedAt)} · Destination
+                                Published {date(card.publishedAt)} · Last
                                 checked {date(card.destinationCheckedAt)}
                               </span>
                               <span>
@@ -707,6 +708,7 @@ export const RealSearchPanel: React.FC = () => {
                                   ? ` · ${(card.location.distanceMeters / 1000).toFixed(1)} km`
                                   : ""}
                               </span>
+                              {card.locallyCorrected && <small>Private owner correction · Source originals in detail</small>}
                               <small>{card.rankingReasons.join(" · ")}</small>
                             </button>
                             <button
@@ -985,6 +987,7 @@ export const RealSearchPanel: React.FC = () => {
             <SourceDetailView
               detail={detail}
               primaryListingId={primary?.listingId}
+              onLocalChange={() => {setDetailOpen(false); if(applied) void run(applied);}}
             />
           )}
         </FocusSheet>

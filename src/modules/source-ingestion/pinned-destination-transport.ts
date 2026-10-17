@@ -15,7 +15,7 @@ class PinnedAgent extends Agent {
 }
 
 /** Private per-run pool: no Source credentials, cross-host or cross-IP socket reuse. */
-export function createPinnedDestinationDependencies(options: { signal?: AbortSignal; concurrency?: number } = {}): DestinationDependencies & { close(): void } {
+export function createPinnedDestinationDependencies(options: { signal?: AbortSignal; concurrency?: number; onCooldown?:(hostname:string,seconds:number)=>Promise<void> } = {}): DestinationDependencies & { close(): void } {
   const concurrency = destinationCheckConcurrency(options.concurrency);
   const controller = new AbortController();
   const signal = options.signal ? AbortSignal.any([options.signal, controller.signal]) : controller.signal;
@@ -78,14 +78,17 @@ export function createPinnedDestinationDependencies(options: { signal?: AbortSig
           // Redirect policy belongs to checkDestination. Never expose malformed header values.
           const safeLocation = typeof location === "string" && location.length <= 2_048 &&
             !/[\u0000-\u0020\u007f\\]/.test(location) ? location : undefined;
+          let saveCooldown:Promise<void>|undefined;
           if (response.statusCode === 429) {
             const raw = response.headers["retry-after"];
             const seconds = retryHintSeconds(typeof raw === "string" ? raw : null) ?? 1;
             cooldown.set(hostname, Math.max(cooldown.get(hostname) ?? 0, Date.now() + Math.max(1, seconds) * 1_000));
+            saveCooldown=options.onCooldown?.(hostname,seconds);
+            void saveCooldown?.catch(()=>undefined);
           }
           response.once("error", reject);
           response.once("aborted", reject);
-          response.once("end", () => resolve({ status: response.statusCode ?? 0, ...(safeLocation ? { location: safeLocation } : {}) }));
+          response.once("end", () => {void Promise.resolve(saveCooldown).then(()=>resolve({ status: response.statusCode ?? 0, ...(safeLocation ? { location: safeLocation } : {}) }),reject)});
           response.resume();
         });
         connection.once("error", reject);

@@ -1,3 +1,5 @@
+import { ListingCorrections } from "./LocalChangesPanel.js";
+import lbaLogo from "./assets/la-bonne-alternance.svg";
 import franceTravailLogo from "./assets/france-travail.svg";
 import React, { useEffect, useRef, useState } from "react";
 
@@ -244,7 +246,8 @@ export const CatalogPanel: React.FC = () => {
 export const SourceDetailView: React.FC<{
   detail: CatalogDetail;
   primaryListingId?: string;
-}> = ({ detail, primaryListingId }) => {
+  onLocalChange?: () => void;
+}> = ({ detail, primaryListingId, onLocalChange }) => {
   const listings = [...detail.listings].sort(
     (left, right) =>
       Number(right.id === primaryListingId) -
@@ -276,7 +279,7 @@ export const SourceDetailView: React.FC<{
         <p className="source-differences">
           {listings.length} Source listings.{" "}
           {differences.length
-            ? `Source claims differ: ${differences.join(", ")}.`
+            ? `Sources differ: ${differences.join(", ")}.`
             : "Shown values agree; each Source retains its own evidence."}{" "}
           Review each Source below.
         </p>
@@ -297,6 +300,7 @@ export const SourceDetailView: React.FC<{
               Source: {listing.source.name}
               {fixture && " · Synthetic fixture"}
             </p>
+            {listing.source.key === "la-bonne-alternance" && <img src={lbaLogo} alt="La bonne alternance logo" width="120" />}
             <h2>{listing.title}</h2>
             <p>
               {listing.employerName ?? "Employer not specified"}
@@ -342,6 +346,8 @@ export const SourceDetailView: React.FC<{
             <dl className="catalog-provenance">
               <dt>Lifecycle</dt>
               <dd>{listing.lifecycle ?? "Unknown"}</dd>
+              <dt>Source listing ID</dt>
+              <dd>{listing.sourceListingId ?? "Unknown"}</dd>
               <dt>Source</dt>
               <dd>
                 {listing.source.name} ({listing.source.key})
@@ -427,6 +433,7 @@ export const SourceDetailView: React.FC<{
                   "No transformations disclosed"
                 )}
               </dd>
+              {listing.sourceDates && <><dt>Original date evidence</dt><dd><ul>{Object.entries(listing.sourceDates).map(([field,evidence])=><li key={field}>{field}: {evidence.original ?? "Not supplied"} · UTC: {evidence.utc ?? "Unknown"} · Timezone: {evidence.timezone ?? "Not supplied"} · {evidence.status}</li>)}</ul></dd></>}
               <dt>Attribution</dt>
               <dd>{listing.source.attribution}</dd>
               <dt>Source terms</dt>
@@ -448,6 +455,7 @@ export const SourceDetailView: React.FC<{
                 )}
               </dd>
             </dl>
+            {!fixture && listing.originalUrl && <p><a href={`/api/listings/${encodeURIComponent(listing.id)}/original`} target="_blank" rel="noopener noreferrer">Original Source listing</a></p>}
             <a
               className="catalog-apply"
               href={fixture ? listing.applicationDestination.url : `/api/listings/${encodeURIComponent(listing.id)}/apply`}
@@ -457,6 +465,7 @@ export const SourceDetailView: React.FC<{
               {fixture ? "Open synthetic fixture destination at" : "Apply on"}{" "}
               {listing.applicationDestination.domain} ↗
             </a>
+            {!fixture && <ListingCorrections key={listing.id} listing={listing} onChange={onLocalChange} />}
           </article>
         );
       })}

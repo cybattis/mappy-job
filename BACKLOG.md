@@ -58,7 +58,7 @@ passed every check and took 2.529 seconds with serial, separate connections vers
 measures destination checking only, not a complete synchronization.
 
 The most recent full `pnpm test:owner-journey` run passed typecheck, production
-build, 985 tests across 54 files, all three Chromium journeys, disposable Compose
+build, 1,029 tests across 59 files, all four Chromium journeys, disposable Compose
 startup/restart/private networking and credential exclusion. The CLI collection
 regression now verifies bounded same-page network retries without replaying the
 first page. See the [real search journey](docs/real-search-journey.md) and
@@ -82,13 +82,15 @@ acceptance criteria are checked with current evidence.
 Remaining implementation is tracked in issue 28 and issues 34–37. Issue 28 has
 offline La bonne alternance groundwork; production synchronization remains open.
 Geography, real search/map interaction, ranking and grouping are verified in
-issues 29–33. Extended trust controls, operations and full-discovery acceptance
-remain open.
+issues 29–33. Trust controls, private corrections, System status and verified
+backup/recovery are implemented and deployed. Tickets 34–35 await new owner
+acceptance; ticket 36 still requires the LBA production integration in ticket 28.
+Full-discovery acceptance remains open. See the [local runbook](docs/local-operations.md).
 
 ## Remaining work
 
 <!-- backlog:start -->
-5 open issues; 27 unchecked acceptance criteria; 10 closed issues.
+5 open issues; 13 unchecked acceptance criteria; 10 closed issues.
 
 Counts reflect recorded acceptance, not a fresh implementation audit. Follow each issue link for all remaining criteria and verification gaps.
 
@@ -97,9 +99,9 @@ Counts reflect recorded acceptance, not a fresh implementation audit. Follow eac
 | Issue | Status | Unchecked / total | Dependencies |
 | --- | --- | --- | --- |
 | [28: La bonne alternance Source synchronization](.scratch/france-job-map/issues/28-la-bonne-alternance-source-sync.md) | in-progress (post-MVP); offline export/atomic-ingestion groundwork only, no production synchronization | 5 / 5 | 23/Local runtime foundation, 24/Fixture Source through trustworthy catalog. Independent of France Travail availability. |
-| [34: Listing availability and application-link safety](.scratch/france-job-map/issues/34-availability-and-application-links.md) | in-progress (post-MVP) | 5 / 5 | 24/Fixture Source through trustworthy catalog; 25/France Travail complete synchronization or 28/La bonne alternance Source synchronization for live exercise. Builds on the URL validator from issue 24. |
-| [35: Provenance, detail, and private local corrections](.scratch/france-job-map/issues/35-provenance-and-local-corrections.md) | in-progress (post-MVP) | 6 / 6 | 24/Fixture Source through trustworthy catalog, 33/Opportunity grouping and duplicate review, 34/Listing availability and application-link safety. |
-| [36: Local Source operations, backup restore, and recovery](.scratch/france-job-map/issues/36-local-operations-and-recovery.md) | in-progress (post-MVP) | 6 / 6 | 23/Local runtime foundation, 24/Fixture Source through trustworthy catalog; live Source controls integrate 25, 26, and 28. |
+| [34: Listing availability and application-link safety](.scratch/france-job-map/issues/34-availability-and-application-links.md) | in-progress (post-MVP) | 1 / 5 | 24/Fixture Source through trustworthy catalog; 25/France Travail complete synchronization or 28/La bonne alternance Source synchronization for live exercise. Builds on the URL validator from issue 24. |
+| [35: Provenance, detail, and private local corrections](.scratch/france-job-map/issues/35-provenance-and-local-corrections.md) | in-progress (post-MVP) | 1 / 6 | 24/Fixture Source through trustworthy catalog, 33/Opportunity grouping and duplicate review, 34/Listing availability and application-link safety. |
+| [36: Local Source operations, backup restore, and recovery](.scratch/france-job-map/issues/36-local-operations-and-recovery.md) | in-progress (post-MVP) | 1 / 6 | 23/Local runtime foundation, 24/Fixture Source through trustworthy catalog; live Source controls integrate 25, 26, and 28. |
 
 ### Pending
 

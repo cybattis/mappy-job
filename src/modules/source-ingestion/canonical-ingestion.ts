@@ -40,6 +40,9 @@ export async function writeCanonicalObservations(tx: Transaction<DatabaseSchema>
   const { sourceKey, observations, assessment, runId, started, assertActive } = options;
   await lockGrouping(tx);
   const counts = { updated: 0, withdrawn: 0 };
+  const orphanedOverrides = new Set((await tx.selectFrom("local_override").select("source_listing_id")
+    .where("source_key", "=", sourceKey).where("job_listing_id", "is", null).where("opportunity_id", "is", null).execute())
+    .map(value=>value.source_listing_id));
   const changedListingIds: string[] = [];
   const seen = new Map<string, string | null>();
   let ordinal = 0;
@@ -99,6 +102,11 @@ export async function writeCanonicalObservations(tx: Transaction<DatabaseSchema>
           first_observed_at: started }).returning("id").executeTakeFirstOrThrow()).id;
         const opportunity = await tx.insertInto("employment_opportunity").values({ earliest_published_at: publishedAt, created_at: started }).returning("id").executeTakeFirstOrThrow();
         await tx.insertInto("opportunity_membership").values({ job_listing_id: id, opportunity_id: opportunity.id, joined_at: started }).execute();
+      }
+      if (orphanedOverrides.has(observation.sourceListingId)) {
+        await tx.updateTable("local_override").set({job_listing_id:id}).where("source_key","=",sourceKey)
+          .where("source_listing_id","=",observation.sourceListingId).where("job_listing_id","is",null).where("opportunity_id","is",null).execute();
+        orphanedOverrides.delete(observation.sourceListingId);
       }
       if (changed) {
         await tx.deleteFrom("location_claim").where("job_listing_id", "=", id).execute();

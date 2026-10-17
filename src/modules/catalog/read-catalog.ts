@@ -3,6 +3,7 @@ import type { DatabaseSchema } from "../../server/database.js";
 import { listingDetailsSchema, type ListingDetails } from "../source-ingestion/listing-details.js";
 import { evaluateSourcePermission } from "../source-ingestion/permission.js";
 import { franceTravailListingUrl } from "../source-ingestion/france-travail-policy.js";
+import { activeLocalCorrections, type LocalChange } from "../local-changes/local-changes.js";
 
 type Database = Kysely<DatabaseSchema>;
 const MAX_PAGE = 50;
@@ -110,6 +111,10 @@ export type CatalogListing = {
     latitude: number | null; longitude: number | null; precision: string;
     referenceVersion?: string; transformationVersion?: string;
     sourceCoordinates?: { latitude: number | null; longitude: number | null; precision: string | null } } | null;
+  sourceListingId?: string;
+  originalUrl?: string|null;
+  sourceDates?: Record<string,{original:string|null;utc:string|null;timezone:string|null;status:string}>;
+  localCorrections?: LocalChange[];
   applicationDestination: { url: string; domain: string };
 };
 export type CatalogDetail = { id: string; listings: CatalogListing[] };
@@ -118,7 +123,7 @@ export const createCatalog = (db: Database, _acceptedTermsVersions: Readonly<Rec
   options: { includeFixture?: boolean } = {}) => {
   const includeFixture = options.includeFixture === true;
   return {
-  async applicationDestination(listingId: string): Promise<{url:string;domain:string}|null> {
+  async applicationDestination(listingId: string, kind: "apply" | "original" = "apply"): Promise<{url:string;domain:string}|null> {
     if (!uuid.test(listingId)) return null;
     const rows = await db.selectFrom("opportunity_membership as m")
       .innerJoin("job_listing as j", "j.id", "m.job_listing_id")
@@ -126,7 +131,7 @@ export const createCatalog = (db: Database, _acceptedTermsVersions: Readonly<Rec
       .innerJoin("source_sync_state as sync", "sync.source_key", "j.source_key")
       .innerJoin("employment_opportunity as e", "e.id", "m.opportunity_id")
       .innerJoin("application_destination as d", "d.job_listing_id", "j.id")
-      .selectAll("s").select(["j.source_listing_id", "d.url", "d.domain"])
+      .selectAll("s").select(["j.source_listing_id", "j.original_values", "d.url", "d.domain"])
       .where("j.id", "=", listingId).where("e.suppressed", "=", false)
       .where(catalogVisibleListing(["france-travail", "la-bonne-alternance"]))
       .where("d.check_status", "=", "valid").where("d.suppressed_at", "is", null)
@@ -134,8 +139,12 @@ export const createCatalog = (db: Database, _acceptedTermsVersions: Readonly<Rec
       .orderBy("d.id").execute();
     for (const row of rows) {
       if (evaluateSourcePermission(row) !== "permitted" || !row.permitted_domains.split(",").map(value=>value.trim()).includes(row.domain)) continue;
-      const url=publicDestination(row.url,row.domain);
-      if (url && (row.source_key !== "france-travail" || franceTravailListingUrl(url,row.source_listing_id))) return {url,domain:row.domain};
+      const raw=kind === "original" ? object(row.original_values).originalUrl : row.url;
+      if(typeof raw !== "string") continue;
+      let domain:string;try{domain=new URL(raw).hostname}catch{continue}
+      if(!row.permitted_domains.split(",").map(value=>value.trim()).includes(domain))continue;
+      const url=publicDestination(raw,domain);
+      if (url && (row.source_key !== "france-travail" || franceTravailListingUrl(url,row.source_listing_id))) return {url,domain};
     }
     return null;
   },
@@ -221,6 +230,16 @@ export const createCatalog = (db: Database, _acceptedTermsVersions: Readonly<Rec
           return [key, Object.fromEntries(["version", "status", "timezone", "code", "mapping", "transformation"]
             .filter((field) => typeof fields[field] === "string").map((field) => [field, fields[field]]))];
         }));
+      const localCorrections=await activeLocalCorrections(db,row.id);
+      const sourceDates=Object.fromEntries(["publishedAt","updatedAt","expiresAt"].map(field=>{
+        const record=object(metadata[field]);const raw=text(original[field]);
+        return [field,{original:raw,utc:field==="publishedAt"?timestamp(row.published_at):text(normalized[field]),
+          timezone:text(record.timezone),status:text(record.status)??"missing_from_source"}];
+      }));
+      let originalUrl:string|null=null;
+      try {const raw=text(original.originalUrl);if(raw){const hostname=new URL(raw).hostname;
+        if(domains.includes(hostname)&&(row.source_key!=="france-travail"||franceTravailListingUrl(raw,row.source_listing_id)))originalUrl=publicDestination(raw,hostname);}}
+      catch { /* Invalid Source URL evidence never becomes a link. */ }
       listings.push({ id: row.id, source: { key: row.source_key, name: row.display_name,
         attribution: row.attribution, termsVersion: row.terms_version, license: sourceLicense(row.source_key) },
       upstreamPublisher: row.upstream_publisher_name ? { name: row.upstream_publisher_name,
@@ -238,6 +257,8 @@ export const createCatalog = (db: Database, _acceptedTermsVersions: Readonly<Rec
         sourceCoordinates: { latitude: typeof evidence.latitude === "number" && Number.isFinite(evidence.latitude) ? evidence.latitude : null,
           longitude: typeof evidence.longitude === "number" && Number.isFinite(evidence.longitude) ? evidence.longitude : null,
           precision: text(evidence.precision) } } : null,
+      originalUrl,sourceDates,localCorrections,
+      sourceListingId: row.source_listing_id,
       applicationDestination: { url: destination.safeUrl, domain: destination.domain } });
     }
     return listings.length ? { id, listings } : null;

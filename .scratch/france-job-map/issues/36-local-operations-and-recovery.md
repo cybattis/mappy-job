@@ -6,12 +6,12 @@
 
 **Status:** in-progress (post-MVP)
 
-- [ ] Local System status page and persistent degradation banners show Source health, latest complete run, freshness deadline, counts, sanitized failures, disk usage, and 10 GB soft warning. No secret or raw payload disclosure.
-- [ ] Owner can Run now, Dry run, Retry Source, Rebuild search, Reprocess normalization, Restore backup, and Reset Source from full reconciliation through the same ingestion/maintenance boundaries as scheduled runs. Guard concurrent jobs with advisory lock; source failure must not block another Source.
-- [ ] Validate credentials and explicit Source approval at startup and before sync; accepted terms versions remain informational under the recorded owner override; enforce Source Registry operations/domains/cadence/quotas and outbound attribution/retention obligations. Keep secrets server-only.
-- [ ] Use bounded three-attempt exponential backoff/jitter and Source retry hints. Store structured sanitized logs for 14 days under size cap; retain failed-run sanitized metadata/sample for 24 hours, no persistent raw Source payload archive.
-- [ ] Run verified custom-format `pg_dump` before migrations and daily after successful sync; keep seven verified copies. Prefer projection rebuild before full database restore. Test real disposable restore, persistent Compose restart, permission/secret isolation, and failure recovery; do not infer restorability from `pg_restore -l` alone.
-- [ ] Publish concise local runbook for launch, degraded/no-credential mode, backup, restore, Source pause/reset, and recovery; test owner actions and interruption at each commit boundary.
+- [x] Local System status page and persistent degradation banners show Source health, latest complete run, freshness deadline, counts, sanitized failures, disk usage, and 10 GB soft warning. No secret or raw payload disclosure.
+- [ ] Owner can Run now, Dry run, Retry Source, Rebuild search, Reprocess normalization, Restore backup, and Reset previous-day Source collection under the recorded France Travail scope override through the same ingestion/maintenance boundaries as scheduled runs. Guard concurrent jobs with advisory lock; source failure must not block another Source.
+- [x] Validate credentials and explicit Source approval at startup and before sync; accepted terms versions remain informational under the recorded owner override; enforce Source Registry operations/domains/cadence/quotas and outbound attribution/retention obligations. Keep secrets server-only.
+- [x] Use bounded three-attempt exponential backoff/jitter and Source retry hints. Store structured sanitized logs for 14 days under size cap; retain failed-run sanitized metadata/sample for 24 hours, no persistent raw Source payload archive.
+- [x] Run verified custom-format `pg_dump` before migrations and daily after successful sync; keep seven verified copies. Prefer projection rebuild before full database restore. Test real disposable restore, persistent Compose restart, permission/secret isolation, and failure recovery; do not infer restorability from `pg_restore -l` alone.
+- [x] Publish concise local runbook for launch, degraded/no-credential mode, backup, restore, Source pause/reset, and recovery; test owner actions and interruption at each commit boundary.
 
 **Scope:** [spec: Local Operations](../spec.md#local-operations), [Runtime Architecture](../spec.md#runtime-architecture), [Sources](../spec.md#sources). Decision tickets 04, 17, 19, 20. Complete unfinished real restore/restart gates in issue 23; do not duplicate migration mechanics.
 
@@ -22,3 +22,75 @@ Work uses the existing ingestion, catalog, grouping, search, HTTP origin guard a
 backup/migration boundaries. The earlier owner overrides remain authoritative:
 France Travail observation freshness is 24 hours per validated listing; terms
 versions are informational. No checklist item is checked without matching proof.
+
+## Implemented controls and proof (2026-10-17)
+
+System status reports both Sources, permission/domains/operations/cadence,
+reconciliation deadlines, current lifecycle counts, bounded failures, application
+host cooldowns, backup evidence and local disk usage with a decimal 10 GB soft
+warning. Persistent degradation notices keep the catalog usable while explaining
+missing or incomplete evidence. API keys remain server-side.
+
+France Travail Run now, Dry run, Retry and Reset reuse the existing ingestion
+boundary. Reset explicitly restarts yesterday's collection from its first page;
+it preserves saved listings, owner choices and nationwide evidence under the
+existing owner override. It does not fetch historical data. Dry run leaves
+canonical facts, ingestion receipts, checkpoints and freshness unchanged.
+Both Sources support approved stored-data normalization and pause/resume;
+search rebuild remains derived-data maintenance. Per-Source advisory locks retain
+independence, and full replacement/rebuild uses a global maintenance boundary.
+Canonical owner mutations share that boundary.
+
+Collection permits three total attempts; individual API HTTP/network/timeout
+attempts retry the same request up to twice rather than replaying prepared pages.
+Application-host Retry-After hints are persisted in migration 010 and remain in
+force across new runs and process restarts. Unsupported hints require operator
+review. Closed structured log fields exclude exception text, Source bodies,
+URLs, credentials and owner reasons; logs retain at most fourteen days and two
+MiB. Failed/interrupted details expire after 24 hours while durable provider
+pauses remain effective.
+
+Backups use matching PostgreSQL 16 clients. Acceptance requires restoring the
+custom archive into a fresh disposable database and reading its relations, then
+removing that database. A SHA-256 receipt records the actual restore and schema
+version. Archive listing alone cannot create verification evidence. Publication
+is atomic; failed or partial copies cannot prune accepted archives. Retention
+preserves seven verified copies even when corrupt/legacy files have newer dates.
+Daily backup is idempotent across restart and runs after committed Source import;
+failure preserves the import and prior backups. Native dump/restore processes
+have deadlines.
+
+The owner confirms a selected snapshot before replacement. A verified pre-restore
+copy is created first, and replacement uses a single PostgreSQL transaction.
+Browser restore rejects older schemas and points to the offline recovery path.
+The disposable Compose proof exercises the actual HTTP restore: an event trigger
+rejects table replacement, rollback preserves newer private data, a later restore
+succeeds, owner choices match the snapshot, and temporary databases are removed.
+It also proves daily-backup restart behavior, seven-copy retention and post-proof
+corruption rejection. No full restore was run against the owner's database.
+
+The complete gate passes typecheck/build, 1,029 tests across 59 files, four Chromium
+journeys, persistent Compose restart and credential exclusion. The final extended
+daily-backup/restart proof also passes independently in
+`.scratch/france-job-map/36-daily-backup-runtime-final.log`. The runbook is
+[Local operations](../../../docs/local-operations.md).
+
+An additional 501-listing normalization interruption proof passes: a forced
+failure in the second transaction retains the first 500 derived updates, rolls
+back the failed batch, preserves Source originals/hashes/observation clocks and
+the private correction, then safely completes on retry. All eleven combined
+private-change/operations integration cases pass in
+`.scratch/france-job-map/36-batch-interruption-proof.log`. This is additional proof
+after the 1,029-test complete gate; production behavior did not change for the test.
+
+### Remaining dependency
+
+The second criterion remains unchecked. Production LBA Run now/Dry run/Retry/Reset
+and its 03:00 export scheduler require Ticket 28's missing production downloader
+and Adapter integration. System status explicitly reports that limitation; it does
+not claim an export has run. The live LBA registry currently approves only
+`labonnealternance.apprentissage.beta.gouv.fr`. A production integration must
+resolve the actual API and signed-export authorities within explicit Source
+approval; credential presence does not authorize an unlisted host. Existing
+approved stored LBA listings can still receive lifecycle, destination,
+normalization and private-owner maintenance independently of FT failure.

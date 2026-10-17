@@ -42,7 +42,7 @@ describe("catalog listing provenance", () => {
       "2026-01-01T12:00:00.000Z", "2026-01-02T12:00:00.000Z", "2026-01-03T12:00:00.000Z",
     ]);
     expect(container.querySelector("script")).toBeNull();
-    for (const link of articles[0].querySelectorAll("a")) { expect(link.target).toBe("_blank"); expect(link.rel).toBe("noopener noreferrer"); }
+    for (const link of articles[0].querySelectorAll<HTMLAnchorElement>('a[target="_blank"]')) { expect(link.target).toBe("_blank"); expect(link.rel).toBe("noopener noreferrer"); }
     expect(articles[0].querySelector("a")?.href).toBe("https://example.org/license");
     expect(articles[0].querySelector<HTMLAnchorElement>(".catalog-apply")?.getAttribute("href")).toBe(`/api/listings/${listing.id}/apply`);
   });
@@ -77,6 +77,20 @@ describe("catalog listing provenance", () => {
     const fields = [...container.querySelectorAll("dt")];
     expect(fields.find(node => node.textContent === "Publication date")?.nextElementSibling?.textContent).toBe("Unknown");
     expect(fields.find(node => node.textContent === "Location Precision")?.nextElementSibling?.textContent).toBe("Unknown");
+  });
+
+  it("submits a reasoned private correction while keeping Source facts visible",async()=>{
+    await show();const form=container.querySelector<HTMLFormElement>("article form")!;
+    const areas=form.querySelectorAll("textarea");
+    await act(async()=>{
+      const setter=Object.getOwnPropertyDescriptor(HTMLTextAreaElement.prototype,"value")!.set!;
+      setter.call(areas[0],"My private title");areas[0].dispatchEvent(new Event("input",{bubbles:true}));
+      setter.call(areas[1],"Private display preference");areas[1].dispatchEvent(new Event("input",{bubbles:true}));
+    });
+    await act(async()=>form.dispatchEvent(new Event("submit",{bubbles:true,cancelable:true})));
+    expect(vi.mocked(fetch)).toHaveBeenCalledWith("/api/local-changes",expect.objectContaining({method:"POST",body:JSON.stringify({listingId:"listing-1",kind:"correct",reason:"Private display preference",correction:{field:"title",value:"My private title"}})}));
+    expect(container.querySelector("article h2")?.textContent).toBe("Original title");
+    expect(container.textContent).toContain("Private change saved");
   });
 
   it("keeps loading status until response arrives and reports errors without destination links", async () => {

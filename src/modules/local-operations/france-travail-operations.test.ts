@@ -275,7 +275,7 @@ it("reports malformed responses distinctly while coverage failures retain bounde
   expect(sleep).not.toHaveBeenCalled();
   replay.fail("collection");
   const coverage = manager(replay, { sleep: async () => undefined });
-  expect(await coverage.runNow({ runId: "incomplete-coverage" })).toMatchObject({ attempts: 4, retries: 3,
+  expect(await coverage.runNow({ runId: "incomplete-coverage" })).toMatchObject({ attempts: 3, retries: 2,
     failure: { reason: "coverage-incomplete", coverage: { check: "page-format" } } });
   expect(await coverage.status()).toMatchObject({ lastError: "FRANCE_TRAVAIL_COVERAGE_INCOMPLETE",
     lastRun: { failure: { reason: "coverage-incomplete", coverage: { check: "page-format" } } } });
@@ -328,6 +328,20 @@ it("failure diagnostics expire after 24 hours while minimal successful aggregate
     updated_at: new Date(clock.getTime() - 86_400_001) }).execute();
   expect((await manager(replay).status()).lastError).toBeNull();
   expect((await manager(replay).status()).lastRun?.runId).toBe("retained-report");
+});
+it("expires an old failed report while preserving an unsupported provider pause across restart",async()=>{
+  const replay=createFranceTravailReplay(1);const operations=manager(replay);
+  replay.fail("collection");const failed=await operations.runNow({runId:"expired-failure"});expect(failed.status).toBe("failed");
+  const old=new Date(clock.getTime()-86_400_000);
+  await database.updateTable("ingestion_run").set({completed_at:old}).where("status","=","failed").execute();
+  await database.updateTable("source_operation_state").set({updated_at:old}).execute();
+  expect(await operations.status()).toMatchObject({lastRun:null,lastError:null});
+  expect(await database.selectFrom("ingestion_run").selectAll().where("status","=","failed").execute()).toEqual([]);
+  await database.updateTable("source_operation_state").set({operation_key:"paused-failure",updated_at:old,last_error:"FRANCE_TRAVAIL_RATE_LIMIT_UNSUPPORTED",report:JSON.stringify({...failed,retryAfterUnsupported:true})}).execute();
+  expect(await manager(replay).status()).toMatchObject({lastRun:null,lastError:"FRANCE_TRAVAIL_RATE_LIMIT_UNSUPPORTED"});
+  expect(await manager(replay).tick()).toBeNull();
+  await expect(manager(replay).runNow()).rejects.toThrow("FRANCE_TRAVAIL_RATE_LIMIT_UNSUPPORTED");
+  expect(await database.selectFrom("source_operation_state").select(["operation_key","report"]).executeTakeFirstOrThrow()).toEqual({operation_key:"expired",report:{expired:true,retryAfterUnsupported:true}});
 });
 it("an overdue full deadline never widens the previous-day fetch or advances reconciliation", async () => {
   const replay = createFranceTravailReplay(1); const operations = manager(replay);

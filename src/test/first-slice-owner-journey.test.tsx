@@ -183,7 +183,7 @@ it("proves first-slice owner synchronization, safe inspection, lifecycle recover
       .toMatchObject({id:row.id,original_values:row.original_values,content_hash:row.content_hash});
     expect(updated.memberships).toEqual(initial.memberships);
     replay.fail("collection");
-    expect(await run("owner-incomplete", "complete")).toMatchObject({ committed: false, complete: false, status: "failed", attempts: 4, retries: 3 });
+    expect(await run("owner-incomplete", "complete")).toMatchObject({ committed: false, complete: false, status: "failed", attempts: 3, retries: 2 });
     expect(await snapshot()).toEqual(updated); replay.fail(null);
     const originalId = replay.records[0].id; replay.records[0].id = "";
     expect(await run("owner-malformed", "complete")).toMatchObject({ committed: true, complete: false, status: "incomplete",

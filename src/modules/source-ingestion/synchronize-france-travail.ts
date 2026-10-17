@@ -7,7 +7,7 @@ import { evaluateSourcePermission } from "./permission.js";
 import { ingestSource, SourceIngestionError, type SourceIngestionProgress, type SourceIngestionResult } from "./ingest-source.js";
 import { franceTravailPolicy } from "./france-travail-policy.js";
 import type { DestinationDependencies } from "./check-destination.js";
-import { createPinnedDestinationDependencies } from "./pinned-destination-transport.js";
+import { createStoredDestinationDependencies } from "./destination-cooldown.js";
 import { withFranceTravailLock } from "./france-travail-lock.js";
 import type { CollectionRequest, Diagnostic } from "./adapter.js";
 import { z } from "zod";
@@ -87,7 +87,7 @@ export async function synchronizeFranceTravail(options: FranceTravailSynchroniza
   }
   const state = previous ? undefined : await database.selectFrom("source_sync_state").selectAll()
     .where("source_key", "=", "france-travail").executeTakeFirst();
-  const pinned = options.destinationDependencies ? undefined : createPinnedDestinationDependencies({ signal, concurrency });
+  const pinned = options.destinationDependencies ? undefined : createStoredDestinationDependencies(database,"france-travail",{ signal, concurrency });
   try { return await ingestSource({ database, adapter, policy: franceTravailPolicy, allowPartialObservations: true,
     onProgress: emitProgress,
     destinationDependencies: options.destinationDependencies ?? pinned, destinationCheckConcurrency: concurrency,

@@ -1,0 +1,34 @@
+.owner-controls {
+  overflow-wrap: anywhere;
+  line-height: 1.6;
+}
+.owner-controls h1 { font-size: clamp(32px, 4vw, 56px); }
+.owner-controls section { margin-block: 24px; }
+.owner-controls fieldset { min-inline-size: 0; padding: 16px; border: 1px solid #bdc2b3; }
+.owner-controls label { display: grid; gap: 5px; margin-block: 12px; }
+.owner-controls :is(input, select, textarea) {
+  box-sizing: border-box;
+  min-width: 0;
+  max-width: 100%;
+  width: 100%;
+  padding: 10px;
+  font: inherit;
+  color: #23322b;
+  background: #fffdf7;
+  border: 1px solid #aebbaa;
+}
+.owner-controls textarea { min-height: 6em; resize: vertical; }
+.owner-controls button { min-height: 44px; margin: 4px 8px 4px 0; padding: 10px 14px; font: inherit; }
+.owner-controls :is(button, input, select, textarea):focus-visible { outline: 3px solid #a3512d; outline-offset: 3px; }
+.owner-controls button:disabled { opacity: .55; }
+.owner-controls pre { white-space: pre-wrap; overflow-wrap: anywhere; }
+.owner-controls dl { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 2fr); gap: 8px 16px; }
+.owner-controls dd { margin: 0; min-width: 0; }
+.owner-controls dt { font-weight: 700; }
+.owner-controls li { margin-block: 12px; }
+.owner-status-banner { max-width: 1600px; margin: auto; padding-inline: clamp(18px, 3vw, 48px); }
+.owner-data { max-width: 80ch; line-height: 1.7; overflow-wrap: anywhere; }
+@media (max-width: 600px) {
+  .owner-controls dl { grid-template-columns: minmax(0, 1fr); }
+  .owner-controls dd { margin-bottom: 8px; }
+}

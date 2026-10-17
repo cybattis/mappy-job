@@ -4,16 +4,16 @@ import { expect, expectTypeOf, it, vi } from "vitest";
 import { createDatabase, type DatabaseSchema } from "../database.js";
 import { up, down } from "./002-canonical-catalog.js";
 import { up as stagingUp } from "./003-source-staging.js";
-import { up as destinationHealthUp } from "./008-destination-health.js";
+import { up as destinationCooldownUp } from "./010-destination-cooldown.js";
 import { AppMigrationProvider } from "./provider.js";
 import { currentSchemaMigration, currentSchemaVersion } from "./version.js";
 
-it("registers ordered migrations with destination health as current supported schema", async () => {
+it("registers ordered migrations with durable destination cooldowns as current supported schema", async () => {
   const migrations = await new AppMigrationProvider().getMigrations();
-  expect(Object.keys(migrations)).toEqual(["001_runtime_foundation", "002_canonical_catalog", "003_source_staging", "004_france_travail_destinations", "005_source_operation_state", "006_geography_reference", "007_search_projection", "008_destination_health"]);
+  expect(Object.keys(migrations)).toEqual(["001_runtime_foundation", "002_canonical_catalog", "003_source_staging", "004_france_travail_destinations", "005_source_operation_state", "006_geography_reference", "007_search_projection", "008_destination_health", "009_private_corrections", "010_destination_cooldown"]);
   expect(migrations["002_canonical_catalog"]?.up).toBe(up);
-  expect(migrations[currentSchemaMigration]?.up).toBe(destinationHealthUp);
-  expect(currentSchemaVersion).toBe(8);
+  expect(migrations[currentSchemaMigration]?.up).toBe(destinationCooldownUp);
+  expect(currentSchemaVersion).toBe(10);
   await expect(down()).rejects.toThrow("Forward-only migrations cannot be rolled back");
 });
 

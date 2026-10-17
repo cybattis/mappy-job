@@ -30,7 +30,7 @@ it("serves degraded readiness after a failed upgrade and restores unchanged cano
   const app = await createServer({ allowedOrigins: ["http://127.0.0.1:3081"] }, () => checkReadiness(dependencies));
   const snapshot = async (database: typeof db) => ({
     listings: await database.selectFrom("job_listing").selectAll().orderBy("id").execute(),
-    overrides: await database.selectFrom("local_override").selectAll().orderBy("id").execute(),
+    overrides: await database.selectFrom("local_override").select(["id","job_listing_id","opportunity_id","kind","value","reason","created_at","cleared_at"]).orderBy("id").execute(),
     checkpoints: await database.selectFrom("source_sync_state").selectAll().orderBy("source_key").execute(),
     opportunities: await database.selectFrom("employment_opportunity").selectAll().orderBy("id").execute(),
     memberships: await database.selectFrom("opportunity_membership").selectAll().orderBy("job_listing_id").execute(),
@@ -81,6 +81,7 @@ it("serves degraded readiness after a failed upgrade and restores unchanged cano
     await sql`drop table source_staging_run`.execute(db);
     await runMigrations(isolated.connectionString, backupDir, backupOperations);
     expect(await snapshot(db)).toEqual(canonical);
+    expect(await db.selectFrom("local_override").select(["source_key","source_listing_id"]).execute()).toEqual([{source_key:"france-travail",source_listing_id:"fixture-listing"}]);
     const recovered = await app.inject({ url: "/api/readiness", headers: { host: "127.0.0.1:3081" } });
     expect(recovered.statusCode).toBe(200);
     expect(recovered.json().overall).toBe("ready");

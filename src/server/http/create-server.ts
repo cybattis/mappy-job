@@ -10,6 +10,8 @@ import { searchRequestSchema } from "../../modules/search/types.js";
 import type { listSearchAnchors } from "../../modules/geography/resolve-location.js";
 import type { geocodingStatus } from "../../modules/geography/geocode.js";
 import type { listPossibleDuplicates, reviewPossibleDuplicate } from "../../modules/grouping/grouping.js";
+import type { createSystemOperations } from "../../modules/local-operations/system-operations.js";
+import { localChangeSchema, type createLocalChanges } from "../../modules/local-changes/local-changes.js";
 
 export type HttpConfig = {
   allowedOrigins: string[];
@@ -48,7 +50,9 @@ export const createServer = async (
   catalog?: Catalog,
   fixturePreview?: FixturePreview,
   sourceOperations?: Pick<ReturnType<typeof createFranceTravailOperations>, "status" | "runNow">,
-  discovery?: DiscoveryOperations
+  discovery?: DiscoveryOperations,
+  localChanges?: ReturnType<typeof createLocalChanges>,
+  systemOperations?: ReturnType<typeof createSystemOperations>
 ): Promise<FastifyInstance> => {
   const app = Fastify({ logger: false });
   app.setErrorHandler((_error, _request, reply) => {
@@ -135,14 +139,48 @@ export const createServer = async (
     });
   }
 
+  if(systemOperations){
+    app.get("/api/system",async(_request,reply)=>{reply.header("Cache-Control","no-store");return systemOperations.status()});
+    app.post("/api/system/actions",async(request,reply)=>{
+      reply.header("Cache-Control","no-store");
+      if(!isLocalJsonRequest(request,config))return reply.code(403).send({error:"Local JSON request required"});
+      try{return await systemOperations.action(request.body)}catch(error){if(error instanceof RangeError)return reply.code(error.message.toLowerCase().includes("busy")?409:400).send({error:error.message});throw error}
+    });
+  }
+
+  if(localChanges){
+    app.get<{Querystring:{cursor?:string;limit?:string}}>("/api/local-changes",async(request,reply)=>{
+      reply.header("Cache-Control","no-store");
+      const {cursor,limit}=request.query;
+      if(limit!==undefined&&!/^[1-9][0-9]?$/.test(limit))return reply.code(400).send({error:"Invalid local-change page"});
+      try{return await localChanges.list({cursor,limit:limit===undefined?undefined:Number(limit)})}
+      catch(error){if(error instanceof RangeError)return reply.code(400).send({error:error.message});throw error}
+    });
+    app.post("/api/local-changes",async(request,reply)=>{
+      reply.header("Cache-Control","no-store");
+      if(!isLocalJsonRequest(request,config))return reply.code(403).send({error:"Local JSON request required"});
+      const parsed=localChangeSchema.safeParse(request.body);
+      if(!parsed.success)return reply.code(400).send({error:"A listing, supported correction and short reason are required"});
+      try{return await localChanges.apply(parsed.data)}catch(error){if(error instanceof RangeError)return reply.code(400).send({error:error.message});throw error}
+    });
+    app.post<{Params:{id:string}}>("/api/local-changes/:id/reverse",async(request,reply)=>{
+      reply.header("Cache-Control","no-store");
+      if(!isLocalJsonRequest(request,config))return reply.code(403).send({error:"Local JSON request required"});
+      if(!request.body||typeof request.body!=="object"||Array.isArray(request.body)||Object.keys(request.body).length)return reply.code(400).send({error:"Invalid reversal request"});
+      try{return await localChanges.reverse(request.params.id)}catch(error){if(error instanceof RangeError)return reply.code(400).send({error:error.message});throw error}
+    });
+  }
+
   if (catalog) {
     // The browser opens a stable local path; availability and safe destination are resolved at click time.
-    app.get<{Params:{id:string}}>("/api/listings/:id/apply",async(request,reply)=>{
+    for (const kind of ["apply", "original"] as const) {
+    app.get<{Params:{id:string}}>(`/api/listings/:id/${kind}`,async(request,reply)=>{
       reply.header("Cache-Control","no-store").header("Referrer-Policy","no-referrer");
-      const destination=await catalog.applicationDestination(request.params.id);
+      const destination=await catalog.applicationDestination(request.params.id, kind);
       if(!destination)return reply.code(404).send({error:"Application link is no longer available. Refresh the listing."});
       return reply.code(303).header("Location",destination.url).send();
     });
+    }
     app.get<{ Querystring: { limit?: string; cursor?: string } }>("/api/opportunities", async (request, reply) => {
       reply.header("Cache-Control", "no-store");
       const { limit, cursor } = request.query;

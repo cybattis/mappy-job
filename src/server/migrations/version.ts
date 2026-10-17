@@ -1,2 +1,2 @@
-export const currentSchemaVersion = 8;
-export const currentSchemaMigration = "008_destination_health";
+export const currentSchemaVersion = 10;
+export const currentSchemaMigration = "010_destination_cooldown";

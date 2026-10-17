@@ -1,5 +1,45 @@
 # MVP v2 progress
 
+## Trust controls and local recovery (2026-10-17)
+
+Tickets 34–36 now have persisted destination recovery, guarded Apply/original
+links, private listing corrections and reversal, Source-identity retention,
+About the data, System status and owner maintenance controls. Source facts stay
+separate from private display values. Stored destination checks and host cooldowns
+survive synchronization/restart; owner choices survive withdrawal, ninety-day
+purge and regrouping. Operational logs use closed fields and bounded retention.
+
+Backup acceptance now requires an actual disposable database restore, table reads,
+cleanup and a SHA-256 receipt. PostgreSQL client major matches the supplied server.
+Migration and daily backups retain seven proven copies. Full replacement requires
+snapshot confirmation, takes a verified pre-restore copy and rolls back atomically
+on failure. Reset keeps the existing yesterday-only collection scope and preserves
+canonical listings, private choices and nationwide reconciliation evidence.
+
+The complete owner gate passes typecheck/build, 1,029 tests across 59 files, four
+Chromium journeys, disposable Compose restart, real replacement/rollback, retention
+and credential exclusion. The final additional runtime proof verifies daily backup
+idempotence across restart. The owner's local migration-safety tests remain outside
+the implementation commit; only their expected migration lists were extended.
+An additional 501-listing failure between normalization batches and safe retry
+also passes, preserving Source facts and owner choices.
+
+The existing live project is running schema 10 after a restore-proven pre-migration
+backup. Its startup snapshot retains 37,779 Available, 147 Stale and 1,081 Suppressed
+France Travail listings and no withdrawals; automatic collection remains enabled.
+A read-only live Chromium check finds 50 real results, current Source details,
+new private controls and a guarded HTTP 303 Apply redirect. Detail and System fit
+390 px with no JavaScript errors. No full restore or private correction was
+performed against the owner's data for this automated check.
+
+Tickets 34–35 await the owner's new real-listing inspection and correction/reversal
+acceptance. Ticket 31's prior acceptance remains recorded and does not substitute
+for those new checks. Ticket 36's remaining Source-control criterion depends on
+Ticket 28's production LBA downloader/Adapter/scheduler. That Source remains clearly
+reported as unavailable for production collection; approved stored-data maintenance
+is independent of France Travail. The [local runbook](local-operations.md) describes
+the controls, commit boundaries, retention, recovery and remaining Source dependency.
+
 ## Owner policy override
 
 Owner direction supersedes the old issue acceptance requirements for custom

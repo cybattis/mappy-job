@@ -167,4 +167,102 @@ CATALOG_AFTER_FIXTURE="$CATALOG_AFTER_FIXTURE" node -e '
   }
 '
 
- echo "=== Owner Journey Completed Successfully ==="
+echo "10. Proving guarded owner changes, real backup replacement and rollback on disposable data..."
+compose exec -T app node --input-type=module <<'NODE'
+import assert from 'node:assert/strict';
+import { randomUUID } from 'node:crypto';
+import * as fs from 'node:fs/promises';
+import * as path from 'node:path';
+import { sql } from 'kysely';
+import { createDatabase } from './dist/server/database.js';
+import { createPgDumpBackup, verifyPgRestore, listVerifiedBackups, findLatestBackup, pruneBackups } from './dist/server/backup.js';
+import { createFranceTravailOperations } from './dist/modules/local-operations/france-travail-operations.js';
+import { createSystemOperations } from './dist/modules/local-operations/system-operations.js';
+import { loadConfig } from './dist/server/config.js';
+import { FRANCE_TRAVAIL_TOKEN_URL } from './dist/modules/source-ingestion/france-travail-transport.js';
+const db=createDatabase(process.env.DATABASE_URL);
+const base=`http://127.0.0.1:${process.env.APP_PORT}`;
+const headers={Origin:base,'Content-Type':'application/json'};
+const post=async(route,payload)=>{
+  const response=await fetch(`${base}${route}`,{method:'POST',headers,body:JSON.stringify(payload)});
+  return {status:response.status,body:await response.json()};
+};
+const listing=randomUUID(),opportunity=randomUUID(),sourceId='OWNERPROOF1';
+const originals={title:'Authored Source title',description:'Authored private recovery fixture',employerName:null,
+  originalUrl:`https://candidat.francetravail.fr/offres/recherche/detail/${sourceId}`,
+  applicationUrls:[`https://candidat.francetravail.fr/offres/recherche/detail/${sourceId}`],occupationCodes:[],contractCode:null};
+try{
+  await db.transaction().execute(async tx=>{
+    await tx.updateTable('source_registry').set({permission_status:'approved'}).where('source_key','=','france-travail').execute();
+    await tx.insertInto('source_sync_state').values({source_key:'france-travail',checkpoint:null,revision:0,last_complete_at:null,source_view_updated_at:null}).onConflict(c=>c.column('source_key').doNothing()).execute();
+    await tx.insertInto('job_listing').values({id:listing,source_key:'france-travail',source_listing_id:sourceId,
+      original_values:JSON.stringify(originals),normalized_values:JSON.stringify({workLocationMode:'unspecified'}),normalization_metadata:'{}',transformation_version:'prepare-v2',lifecycle:'available',first_observed_at:new Date(),last_observed_at:new Date()}).execute();
+    await tx.insertInto('employment_opportunity').values({id:opportunity,created_at:new Date(),earliest_published_at:null}).execute();
+    await tx.insertInto('opportunity_membership').values({job_listing_id:listing,opportunity_id:opportunity,joined_at:new Date()}).execute();
+    await tx.insertInto('application_destination').values({job_listing_id:listing,url:originals.originalUrl,domain:'candidat.francetravail.fr',check_status:'valid',last_checked_at:new Date(),last_attempted_at:new Date(),next_check_at:new Date(Date.now()+86400000)}).execute();
+  });
+  const first=await post('/api/local-changes',{listingId:listing,kind:'correct',correction:{field:'title',value:'Restored private title'},reason:'Authored owner recovery proof'});
+  assert.equal(first.status,200);
+  const backup=await createPgDumpBackup(process.env.DATABASE_URL,process.env.BACKUP_DIR);
+  await verifyPgRestore(backup);
+  assert.equal((await listVerifiedBackups(process.env.BACKUP_DIR)).some(item=>item.name===path.basename(backup)),true);
+  const second=await post('/api/local-changes',{listingId:listing,kind:'correct',correction:{field:'title',value:'Newer private title'},reason:'Authored post-backup choice'});
+  assert.equal(second.status,200);
+  const privateTitle=async()=>{
+    const result=await sql`select catalog_local_values(${listing}::uuid)->>'title' as title`.execute(db);
+    return result.rows[0].title;
+  };
+  assert.equal(await privateTitle(),'Newer private title');
+  await sql`create function owner_proof_restore_guard() returns event_trigger language plpgsql as $$ begin raise exception 'Authored restore denial'; end $$`.execute(db);
+  await sql`create event trigger owner_proof_restore_guard on ddl_command_start when tag in ('DROP TABLE') execute function owner_proof_restore_guard()`.execute(db);
+  const restore={action:'restore-backup',backup:path.basename(backup),confirmation:`RESTORE ${path.basename(backup)}`};
+  const countBeforeFailure=(await listVerifiedBackups(process.env.BACKUP_DIR)).length;
+  const denied=await post('/api/system/actions',restore);
+  assert.equal(denied.status,503);
+  assert.equal((await listVerifiedBackups(process.env.BACKUP_DIR)).length,countBeforeFailure+1);
+  assert.equal(await privateTitle(),'Newer private title');
+  assert.deepEqual((await db.selectFrom('job_listing').select('original_values').where('id','=',listing).executeTakeFirstOrThrow()).original_values,originals);
+  await sql`drop event trigger owner_proof_restore_guard`.execute(db);
+  await sql`drop function owner_proof_restore_guard()`.execute(db);
+  assert.equal((await post('/api/system/actions',restore)).status,200);
+  assert.equal(await privateTitle(),'Restored private title');
+  assert.deepEqual((await db.selectFrom('job_listing').select('original_values').where('id','=',listing).executeTakeFirstOrThrow()).original_values,originals);
+  assert.deepEqual((await sql`select datname from pg_database where datname like 'mappy_verify_%'`.execute(db)).rows,[]);
+  // Authored empty-day responses only. No real Source API or destination is contacted.
+  let localSystem;
+  const localOperations=createFranceTravailOperations({database:db,env:{FRANCE_TRAVAIL_CLIENT_ID:'proof-client',FRANCE_TRAVAIL_CLIENT_SECRET:'proof-secret'},
+    fetch:async input=>String(input)===FRANCE_TRAVAIL_TOKEN_URL?Response.json({access_token:'proof-token',token_type:'Bearer',expires_in:3600}):new Response(null,{status:204,headers:{'content-range':'*/0'}}),
+    destinationDependencies:{resolve:async()=>{throw new Error('Unexpected authored destination')},head:async()=>{throw new Error('Unexpected authored destination')}},
+    onRunCompleted:report=>localSystem.afterSync(report)});
+  localSystem=createSystemOperations({database:db,config:loadConfig(),sourceOperations:localOperations});
+  const beforeDaily=(await listVerifiedBackups(process.env.BACKUP_DIR)).length;
+  const completed=await localOperations.runNow({runId:'authored-empty-day-backup-proof'});
+  assert.equal(completed.committed,true);assert.equal(completed.complete,true);
+  assert.equal((await listVerifiedBackups(process.env.BACKUP_DIR)).length,beforeDaily+1);
+  await localSystem.dailyBackup(completed);
+  const restartedSystem=createSystemOperations({database:db,config:loadConfig(),sourceOperations:localOperations});
+  await restartedSystem.dailyBackup(completed);
+  assert.equal((await listVerifiedBackups(process.env.BACKUP_DIR)).length,beforeDaily+1);
+  await localOperations.stop();await localSystem.close();await restartedSystem.close();
+  let latest=backup;
+  for(let index=0;index<8;index++){
+    latest=await createPgDumpBackup(process.env.DATABASE_URL,process.env.BACKUP_DIR);
+    await pruneBackups(process.env.BACKUP_DIR,7,latest);
+  }
+  assert.equal((await listVerifiedBackups(process.env.BACKUP_DIR)).length,7);
+  const corrupt=path.join(process.env.BACKUP_DIR,'backup-2099-invalid.dump');
+  await fs.writeFile(corrupt,'Authored corrupt archive');
+  const future=new Date('2099-01-01T00:00:00Z');await fs.utimes(corrupt,future,future);
+  assert.equal((await findLatestBackup({backupDir:process.env.BACKUP_DIR})).state,'verified');
+  await pruneBackups(process.env.BACKUP_DIR,7,latest);
+  assert.equal((await listVerifiedBackups(process.env.BACKUP_DIR)).length,7);
+  await fs.appendFile(latest,'Authored corruption after verification');
+  await assert.rejects(verifyPgRestore(latest),/receipt does not match/);
+  const system=await fetch(`${base}/api/system`).then(response=>response.json());
+  assert.equal(system.sources.length,2);assert.equal(system.disk.warningThresholdBytes,10000000000);
+  assert.equal(system.backups.some(item=>item.name===path.basename(latest)),false);
+  console.log('PASS: owner overrides, real restore, transactional rollback, daily backup restart, disposable cleanup, seven proven copies and corruption rejection.');
+}finally{await db.destroy()}
+NODE
+
+echo "=== Owner Journey Completed Successfully ==="
