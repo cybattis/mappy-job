@@ -4,14 +4,14 @@
 
 **Blocked by:** 24/Fixture Source through trustworthy catalog, 33/Opportunity grouping and duplicate review, 34/Listing availability and application-link safety.
 
-**Status:** in-progress (post-MVP)
+**Status:** resolved
 
 - [x] Cards expose Source, optional Upstream Publisher, publication age, last-checked age, Location Precision, grouped count, and ranking reason. Detail exposes each Source listing, original/application links, dates, lifecycle, location evidence, normalized field provenance/version, attribution, branding, and license.
 - [x] Keep original approved Source values and normalization metadata with known/missing_from_source/explicitly_unspecified/parse_failed/not_applicable states; retain UTC plus original time/timezone evidence. Never infer Employer identity from matching name. Conflicts display `Sources differ` with per-Source values.
 - [x] Outbound action says `Apply on <domain>` and warns that Source may require sign-in; URL shape, lifecycle, and destination checks from issue 34 remain enforced. Use `Provided by`, `Last checked`, `Source reports available`; never claim official, accurate, or verified without evidence.
 - [x] `Hide listing` and `Correct locally` create private owner Overrides and small Change Log entries with origin, reason, affected scope, and reversal path. Source sync does not silently overwrite owner choices; keep per-listing hide distinct from opportunity-wide suppression and manual duplicate override (issue 33).
 - [x] Add one local `About the data` view covering Sources, licenses, ranking, transformations, Location Precision, retention, and limitations. No external reports, moderation cases, or public profile.
-- [ ] UI/database tests prove honest missing values, conflicts, privacy-safe audit, override persistence/reversal, sync precedence, attribution, and safe links; owner inspects and corrects a representative real listing.
+- [x] UI/database tests prove honest missing values, conflicts, privacy-safe audit, override persistence/reversal, sync precedence, attribution, and safe links; owner inspects and corrects a representative real listing.
 
 **Scope:** [spec: Trust and Local Corrections](../spec.md#trust-and-local-corrections), [Canonical Data Contract](../spec.md#canonical-data-contract); decision tickets 12, 18, 04.
 
@@ -66,3 +66,8 @@ Ticket 31 confirmation covers its original search/map journey only.
 
 Owner response on 2026-10-17: “Not checked yet.” The real correction/reversal
 acceptance criterion remains unchecked; the ticket remains open.
+
+Subsequent owner acceptance on 2026-10-17: “34-35 issue validated.” This confirms
+the requested real-listing inspection and private correction/reversal journey.
+Together with the recorded UI/database and complete-gate proof above, all
+acceptance criteria are now satisfied. Resolved.

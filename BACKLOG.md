@@ -83,14 +83,14 @@ Remaining implementation is tracked in issue 28 and issues 34–37. Issue 28 has
 offline La bonne alternance groundwork; production synchronization remains open.
 Geography, real search/map interaction, ranking and grouping are verified in
 issues 29–33. Trust controls, private corrections, System status and verified
-backup/recovery are implemented and deployed. Tickets 34–35 await new owner
-acceptance; ticket 36 still requires the LBA production integration in ticket 28.
+backup/recovery are implemented and deployed. Tickets 34–35 are resolved with
+explicit owner acceptance; ticket 36 still requires the LBA production integration in ticket 28.
 Full-discovery acceptance remains open. See the [local runbook](docs/local-operations.md).
 
 ## Remaining work
 
 <!-- backlog:start -->
-5 open issues; 13 unchecked acceptance criteria; 10 closed issues.
+3 open issues; 11 unchecked acceptance criteria; 12 closed issues.
 
 Counts reflect recorded acceptance, not a fresh implementation audit. Follow each issue link for all remaining criteria and verification gaps.
 
@@ -99,8 +99,6 @@ Counts reflect recorded acceptance, not a fresh implementation audit. Follow eac
 | Issue | Status | Unchecked / total | Dependencies |
 | --- | --- | --- | --- |
 | [28: La bonne alternance Source synchronization](.scratch/france-job-map/issues/28-la-bonne-alternance-source-sync.md) | in-progress (post-MVP); offline export/atomic-ingestion groundwork only, no production synchronization | 5 / 5 | 23/Local runtime foundation, 24/Fixture Source through trustworthy catalog. Independent of France Travail availability. |
-| [34: Listing availability and application-link safety](.scratch/france-job-map/issues/34-availability-and-application-links.md) | in-progress (post-MVP) | 1 / 5 | 24/Fixture Source through trustworthy catalog; 25/France Travail complete synchronization or 28/La bonne alternance Source synchronization for live exercise. Builds on the URL validator from issue 24. |
-| [35: Provenance, detail, and private local corrections](.scratch/france-job-map/issues/35-provenance-and-local-corrections.md) | in-progress (post-MVP) | 1 / 6 | 24/Fixture Source through trustworthy catalog, 33/Opportunity grouping and duplicate review, 34/Listing availability and application-link safety. |
 | [36: Local Source operations, backup restore, and recovery](.scratch/france-job-map/issues/36-local-operations-and-recovery.md) | in-progress (post-MVP) | 1 / 6 | 23/Local runtime foundation, 24/Fixture Source through trustworthy catalog; live Source controls integrate 25, 26, and 28. |
 
 ### Pending
@@ -123,6 +121,8 @@ Counts reflect recorded acceptance, not a fresh implementation audit. Follow eac
 | [31: Real search and map interaction](.scratch/france-job-map/issues/31-search-map-ui.md) | resolved | 0 / 7 | 30/Real catalog search, filters, and geographic results; 32/Deterministic ranking for sort controls; 33/Grouping for grouped markers and review drawer. |
 | [32: Deterministic result ranking](.scratch/france-job-map/issues/32-deterministic-result-ranking.md) | resolved | 0 / 6 | 30/Real catalog search, filters, and geographic results; 33/Opportunity grouping for group recency. |
 | [33: Opportunity grouping and duplicate review](.scratch/france-job-map/issues/33-opportunity-grouping-and-review.md) | resolved | 0 / 5 | 24/Fixture Source through trustworthy catalog. Test cross-Source grouping after 25 and 28; issue 30 consumes group membership. |
+| [34: Listing availability and application-link safety](.scratch/france-job-map/issues/34-availability-and-application-links.md) | resolved | 0 / 5 | 24/Fixture Source through trustworthy catalog; 25/France Travail complete synchronization or 28/La bonne alternance Source synchronization for live exercise. Builds on the URL validator from issue 24. |
+| [35: Provenance, detail, and private local corrections](.scratch/france-job-map/issues/35-provenance-and-local-corrections.md) | resolved | 0 / 6 | 24/Fixture Source through trustworthy catalog, 33/Opportunity grouping and duplicate review, 34/Listing availability and application-link safety. |
 <!-- backlog:end -->
 
 ## Scope map

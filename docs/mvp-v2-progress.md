@@ -32,17 +32,17 @@ new private controls and a guarded HTTP 303 Apply redirect. Detail and System fi
 390 px with no JavaScript errors. No full restore or private correction was
 performed against the owner's data for this automated check.
 
-Tickets 34–35 await the owner's new real-listing inspection and correction/reversal
-acceptance. Ticket 31's prior acceptance remains recorded and does not substitute
-for those new checks. Ticket 36's remaining Source-control criterion depends on
+The owner explicitly confirmed “34-35 issue validated” on 2026-10-17, completing
+the new real-listing inspection and correction/reversal acceptance. Tickets 34–35
+are resolved. Ticket 36's remaining Source-control criterion depends on
 Ticket 28's production LBA downloader/Adapter/scheduler. That Source remains clearly
 reported as unavailable for production collection; approved stored-data maintenance
 is independent of France Travail. The [local runbook](local-operations.md) describes
 the controls, commit boundaries, retention, recovery and remaining Source dependency.
 
-The owner subsequently confirmed yesterday-only Reset, reported that the new
-Tickets 34–35 acceptance checks have not yet been performed, and explicitly chose
-to leave Ticket 36 open until Ticket 28 is implemented. No additional LBA
+The owner confirmed yesterday-only Reset and explicitly chose
+to leave Ticket 36 open until Ticket 28 is implemented. The earlier response that
+Tickets 34–35 were not yet checked is superseded by the validation above. No additional LBA
 production integration or domain approval is implied by this work.
 
 ## Owner policy override
