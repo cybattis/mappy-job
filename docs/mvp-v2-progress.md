@@ -48,6 +48,12 @@ The earlier response that Tickets 34–35 were not yet checked is superseded by
 their validation above. No additional LBA
 production integration or domain approval is implied by this work.
 
+The owner extended the same deferral to Ticket 37 on 2026-10-19. Its current
+full-discovery acceptance uses France Travail and no longer requires Ticket 28
+or two production Sources. Ticket 37 remains open for its threshold agreement,
+five-search journey, 500k-row benchmark, accessibility and failure/recovery proofs
+with owner signoff; this scope change checks none of its five criteria.
+
 ## Owner policy override
 
 Owner direction supersedes the old issue acceptance requirements for custom

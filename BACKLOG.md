@@ -81,13 +81,14 @@ acceptance criteria are checked with current evidence.
 
 Remaining implementation is tracked in issues 28 and 37. Issue 28 has
 offline La bonne alternance groundwork; production synchronization is deferred
-by the owner and excluded from Ticket 36's current MVP acceptance.
+by the owner and excluded from Tickets 36 and 37's current acceptance.
 Geography, real search/map interaction, ranking and grouping are verified in
 issues 29–33. Trust controls, private corrections, System status and verified
 backup/recovery are implemented and deployed. Tickets 34–35 are resolved with
 explicit owner acceptance. Ticket 36 is resolved under the owner's revised scope;
 La bonne alternance production controls remain future Ticket 28 work.
-Full-discovery acceptance remains open. See the [local runbook](docs/local-operations.md).
+Full-discovery acceptance remains open for France Travail without requiring a
+second production Source. See the [local runbook](docs/local-operations.md).
 
 ## Remaining work
 
@@ -105,7 +106,7 @@ None.
 | Issue | Status | Unchecked / total | Dependencies |
 | --- | --- | --- | --- |
 | [28: La bonne alternance Source synchronization](.scratch/france-job-map/issues/28-la-bonne-alternance-source-sync.md) | needs-info (deferred by owner; outside current MVP acceptance; resume only on owner request); offline groundwork only, no production synchronization | 5 / 5 | 23/Local runtime foundation, 24/Fixture Source through trustworthy catalog. Independent of France Travail availability. |
-| [37: Post-MVP real-discovery acceptance and performance](.scratch/france-job-map/issues/37-full-discovery-acceptance.md) | ready-for-agent (post-MVP) | 5 / 5 | 25-26/France Travail, 28/La bonne alternance, 29-36/real geography, search/map, ranking, grouping, lifecycle, trust, and operations. |
+| [37: Post-MVP real-discovery acceptance and performance](.scratch/france-job-map/issues/37-full-discovery-acceptance.md) | ready-for-agent (post-MVP) | 5 / 5 | 25-26/France Travail, 29-36/real geography, search/map, ranking, grouping, lifecycle, trust, and operations. Ticket 28 is deferred and is not an acceptance dependency. |
 
 ### Closed
 

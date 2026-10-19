@@ -9,7 +9,7 @@
 ## Owner deferral (2026-10-19)
 
 The owner postponed La bonne alternance production integration and explicitly
-removed Ticket 28 from Ticket 36's current acceptance requirements. Keep this
+removed Ticket 28 from Tickets 36 and 37's current acceptance requirements. Keep this
 ticket open for later work; its five production criteria remain unchecked.
 Existing offline groundwork and stored-data safeguards remain in place. This
 deferral does not claim production synchronization or authorize additional hosts.
