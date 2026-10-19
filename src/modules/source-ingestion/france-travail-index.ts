@@ -68,6 +68,10 @@ export class FranceTravailIndex {
     this.budget();
     return !previous;
   }
+  hash(walk: number, id: string): string | undefined {
+    const row = this.statement('SELECT hash FROM records WHERE walk=? AND id=?').get(walk, id);
+    return row ? String(row.hash) : undefined;
+  }
   merge(parent: number, child: number): void {
     this.statement('INSERT OR IGNORE INTO members SELECT ?,id FROM members WHERE node=?').run(parent,child);
     this.statement('DELETE FROM members WHERE node=?').run(child);

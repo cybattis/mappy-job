@@ -28,7 +28,9 @@
     "geography:bundle": "python3 scripts/build-geography-reference.py",
     "geography:rebuild": "tsx src/server/commands/rebuild-geography.ts",
     "test:first-slice-journey": "vitest run src/test/first-slice-owner-journey.test.tsx",
-    "test:owner-journey": "bash ./scripts/first-slice-owner-journey.sh"
+    "test:owner-journey": "bash ./scripts/first-slice-owner-journey.sh",
+    "benchmark:discovery": "tsx src/test/full-discovery-benchmark.ts",
+    "test:discovery-live": "tsx src/test/full-discovery-live.ts"
   },
   "dependencies": {
     "@fastify/static": "^8.3.0",

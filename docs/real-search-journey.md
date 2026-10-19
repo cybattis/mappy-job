@@ -149,3 +149,14 @@ The owner confirmed all applicable real-data checks, including actual 200%
 browser zoom, on 2026-10-16. Ticket 31 is resolved; retain these steps for future
 manual regression checks. Its closure audit records the current automated and
 live-data evidence.
+
+## Ticket 37 acceptance
+
+The later France Travail full-discovery milestone has separate
+[approved thresholds and current evidence](full-discovery-acceptance.md).
+Run `pnpm test:discovery-live` against the loopback deployment for read-only real
+search/detail/guarded-Apply, geography, duplicate review and basemap outage proof.
+Run `pnpm benchmark:discovery` for the isolated authored 500k dataset, HTTP timing,
+ingestion/replay, rebuild, restart and actual restore. Reports remain outside
+Playwright's cleaned output directory. Historical Ticket 31 and Tickets 34–35
+owner acceptance do not replace the new native zoom and final Ticket 37 signoff.

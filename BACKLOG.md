@@ -93,20 +93,21 @@ second production Source. See the [local runbook](docs/local-operations.md).
 ## Remaining work
 
 <!-- backlog:start -->
-2 open issues; 10 unchecked acceptance criteria; 13 closed issues.
+2 open issues; 9 unchecked acceptance criteria; 13 closed issues.
 
 Counts reflect recorded acceptance, not a fresh implementation audit. Follow each issue link for all remaining criteria and verification gaps.
 
 ### In progress
 
-None.
+| Issue | Status | Unchecked / total | Dependencies |
+| --- | --- | --- | --- |
+| [37: Post-MVP real-discovery acceptance and performance](.scratch/france-job-map/issues/37-full-discovery-acceptance.md) | in-progress (post-MVP) | 4 / 5 | 25-26/France Travail, 29-36/real geography, search/map, ranking, grouping, lifecycle, trust, and operations. Ticket 28 is deferred and is not an acceptance dependency. |
 
 ### Pending
 
 | Issue | Status | Unchecked / total | Dependencies |
 | --- | --- | --- | --- |
 | [28: La bonne alternance Source synchronization](.scratch/france-job-map/issues/28-la-bonne-alternance-source-sync.md) | needs-info (deferred by owner; outside current MVP acceptance; resume only on owner request); offline groundwork only, no production synchronization | 5 / 5 | 23/Local runtime foundation, 24/Fixture Source through trustworthy catalog. Independent of France Travail availability. |
-| [37: Post-MVP real-discovery acceptance and performance](.scratch/france-job-map/issues/37-full-discovery-acceptance.md) | ready-for-agent (post-MVP) | 5 / 5 | 25-26/France Travail, 29-36/real geography, search/map, ranking, grouping, lifecycle, trust, and operations. Ticket 28 is deferred and is not an acceptance dependency. |
 
 ### Closed
 

@@ -213,7 +213,12 @@ export async function reconcileGrouping(
   await lockGrouping(tx);
   await sql`select refresh_owner_pair_identities()`.execute(tx);
   const rows = (
-    await sql<Listing>`select j.*,m.opportunity_id,o.created_at,o.earliest_published_at,o.suppressed,o.grouping_evidence,s.permitted_domains
+    await sql<Listing>`select j.id,j.source_key,j.source_listing_id,j.upstream_publisher_name,j.upstream_listing_id,
+      j.lifecycle,j.published_at,case when j.original_values is null then null else jsonb_build_object(
+        'title',j.original_values->'title','employerName',j.original_values->'employerName',
+        'contractCode',j.original_values->'contractCode','originalUrl',j.original_values->'originalUrl',
+        'location',j.original_values->'location') end as original_values,
+      m.opportunity_id,o.created_at,o.earliest_published_at,o.suppressed,o.grouping_evidence,s.permitted_domains
     from job_listing j join opportunity_membership m on m.job_listing_id=j.id join employment_opportunity o on o.id=m.opportunity_id
       join source_registry s on s.source_key=j.source_key order by j.id`.execute(
       tx,
@@ -759,10 +764,11 @@ export async function listPossibleDuplicates(
     from job_listing l join opportunity_membership lm on lm.job_listing_id=l.id
     join listing_search_projection lp on lp.listing_id=l.id
     join job_listing r on r.id>l.id and lower(r.original_values->>'employerName')=lower(l.original_values->>'employerName')
-      and coalesce(r.original_values #>> '{location,communeCode}','')=coalesce(l.original_values #>> '{location,communeCode}','')
+      and (r.original_values #>> '{location,communeCode}')=(l.original_values #>> '{location,communeCode}')
     join opportunity_membership rm on rm.job_listing_id=r.id
     join listing_search_projection rp on rp.listing_id=r.id and rp.title % lp.title
     where lm.opportunity_id<>rm.opportunity_id and l.original_values is not null and r.original_values is not null
+      and nullif(l.original_values #>> '{location,communeCode}','') is not null
       and length(trim(l.original_values->>'employerName'))>0
       and l.lifecycle<>'withdrawn' and r.lifecycle<>'withdrawn'
       and similarity(lp.title,rp.title)>=0.6

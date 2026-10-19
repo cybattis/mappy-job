@@ -71,6 +71,31 @@ it("expiry purges body and public children immediately and retains only stable t
   expect(await database.selectFrom("change_log").selectAll().where("job_listing_id", "=", initial.id).execute()).toEqual(history);
 });
 
+it("bounds lifecycle statements and rolls back prior batches if a later batch fails", { timeout: 30_000 }, async () => {
+  replay = createFranceTravailReplay(1001); await synchronize("batch-clock-seed");
+  const initial = await listings();
+  const later = new Date(Date.now() + 25 * 3_600_000);
+  await sql`create sequence test_lifecycle_batches;
+    create function test_lifecycle_batch_guard() returns trigger language plpgsql as $$
+    begin
+      if (select count(*) from changed)>500 then raise exception 'Unbounded lifecycle write'; end if;
+      if nextval('test_lifecycle_batches')=2 then raise exception 'Authored second-batch interruption'; end if;
+      return null;
+    end; $$;
+    create trigger test_lifecycle_batch_guard after update on job_listing referencing new table as changed
+      for each statement execute function test_lifecycle_batch_guard()`.execute(database);
+  try {
+    await expect(refreshFranceTravailLifecycle(database, later)).rejects.toThrow("Authored second-batch interruption");
+    expect(await listings()).toEqual(initial);
+    await sql`create or replace function test_lifecycle_batch_guard() returns trigger language plpgsql as $$
+      begin if (select count(*) from changed)>500 then raise exception 'Unbounded lifecycle write'; end if; return null; end; $$`.execute(database);
+    expect(await refreshFranceTravailLifecycle(database, later)).toEqual({ stale: 1001, withdrawn: 0 });
+    expect((await listings()).every(row => row.lifecycle === "stale")).toBe(true);
+  } finally {
+    await sql`drop trigger test_lifecycle_batch_guard on job_listing; drop function test_lifecycle_batch_guard(); drop sequence test_lifecycle_batches`.execute(database);
+  }
+});
+
 it("only positive complete deletion proof purges absence; reappearance retains membership and explicit suppression", async () => {
   const initial = (await listings())[0];
   const membership = await database.selectFrom("opportunity_membership").selectAll().where("job_listing_id", "=", initial.id).executeTakeFirstOrThrow();

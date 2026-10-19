@@ -457,6 +457,62 @@ describe("short-page recovery", () => {
     await expect(collect()).rejects.toMatchObject({ coverage: { check: "page-total-changed", expected: 301, observed: 303 } });
     expect(retries).toBe(2);
   });
+  it("retains validated publication-day observations when provider page totals grow, with incomplete coverage only", async () => {
+    const input = Array.from({ length: 301 }, (_, index) => row(`ID${index}`, index));
+    const window = { from: "2026-01-01T00:00:00Z", to: "2026-01-02T00:00:00Z", endExclusive: true as const };
+    const { collect, transport, details, searches } = fixture(input, ["MISSING"], undefined, "incremental", window);
+    const search = transport.search!;
+    transport.search = async (parameters, signal) => {
+      const page = await search(parameters, signal);
+      if (parameters.range === "150-299") page.contentRange = "offres 150-299/303";
+      if (parameters.range === "300-300") { page.contentRange = "offres 300-300/303"; page.status = 206; }
+      return page;
+    };
+    const events = await collect();
+    expect(events.filter(event => event.kind === "observation")).toHaveLength(301);
+    expect(events.at(-1)).toMatchObject({ kind: "manifest", manifest: { scope: "incremental", complete: false,
+      observedCount: 301, proposedCheckpoint: null, completedPartitions: [] } });
+    expect(events.at(-1)).not.toHaveProperty("manifest.coverage");
+    expect(events.at(-1)).not.toHaveProperty("manifest.reconciliation");
+    expect(details).toEqual([]);
+    expect(searches).toHaveLength(3);
+  });
+  it("keeps the first validated day observation when an overlapping page changes the same identity", async () => {
+    const input = Array.from({ length: 301 }, (_, index) => row(`ID${index}`, index));
+    const window = { from: "2026-01-01T00:00:00Z", to: "2026-01-02T00:00:00Z", endExclusive: true as const };
+    const { collect, transport, details } = fixture(input, ["MISSING"], undefined, "incremental", window);
+    const search = transport.search!;
+    transport.search = async (parameters, signal) => {
+      const page = await search(parameters, signal);
+      if (parameters.range === "150-299") page.body = { resultats: [{ ...input[0], intitule: "Changed later" }, ...input.slice(151,300)] };
+      return page;
+    };
+    const events = await collect();
+    const observations = events.flatMap(event => event.kind === "observation" ? [event.observation] : []);
+    expect(observations).toHaveLength(300);
+    expect(observations.filter(value => value.sourceListingId === "ID0")).toEqual([
+      expect.objectContaining({ kind: "listing", values: expect.objectContaining({ title: "Job ID0" }) }),
+    ]);
+    expect(events.at(-1)).toMatchObject({ kind: "manifest", manifest: { complete: false, proposedCheckpoint: null, completedPartitions: [] } });
+    expect(details).toEqual([]);
+  });
+  it("marks a day incomplete when a parent sample changes before its leaf is observed", async () => {
+    const input = Array.from({ length: 3201 }, (_, index) => row(`ID${index}`, index));
+    const window = { from: "2026-01-01T00:00:00Z", to: "2026-01-02T00:00:00Z", endExclusive: true as const };
+    const { collect, transport } = fixture(input, [], undefined, "incremental", window);
+    const search = transport.search!; let calls = 0;
+    transport.search = async (parameters, signal) => {
+      const page = await search(parameters, signal);
+      if (++calls > 1 && page.body && typeof page.body === "object" && "resultats" in page.body) {
+        const values = page.body.resultats;
+        if (Array.isArray(values)) page.body = { resultats: values.map(value => value.id === "ID0" ? { ...value, intitule: "Changed before observation" } : value) };
+      }
+      return page;
+    };
+    const events = await collect();
+    expect(events.filter(event => event.kind === "observation")).toHaveLength(3201);
+    expect(events.at(-1)).toMatchObject({ kind: "manifest", manifest: { complete: false, proposedCheckpoint: null, completedPartitions: [] } });
+  });
 });
 
 describe("observations with one-record count differences", () => {

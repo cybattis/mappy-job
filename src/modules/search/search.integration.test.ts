@@ -118,6 +118,53 @@ const all = (
   response: Awaited<ReturnType<ReturnType<typeof createSearch>["search"]>>,
 ) => Object.values(response.sections).flatMap((section) => section.items);
 describe("real read-only search projection", () => {
+  it("invalidates repeated searches on mutations and wall-clock expiry without exposing mutable cached results", async () => {
+    const listing = await seed();
+    const service = search();
+    const first = await service.search({ text: "developpeur" });
+    all(first)[0].title = "Caller mutation";
+    expect(all(await service.search({ text: "developpeur" }))[0].title).not.toBe("Caller mutation");
+    await sql`update application_destination set last_checked_at=now()-interval '24 hours'+interval '500 milliseconds'
+      where job_listing_id=${listing.id}::uuid`.execute(db);
+    expect(all(await service.search({ text: "developpeur" }))).toHaveLength(1);
+    await sql`select pg_sleep(0.6)`.execute(db);
+    expect(all(await service.search({ text: "developpeur" }))).toHaveLength(0);
+    await sql`update application_destination set last_checked_at=now() where job_listing_id=${listing.id}::uuid`.execute(db);
+    expect(all(await service.search({ text: "developpeur" }))).toHaveLength(1);
+    await sql`update source_registry set permission_status='revoked' where source_key='fixture'`.execute(db);
+    expect(all(await service.search({ text: "developpeur" }))).toHaveLength(0);
+    await sql`update source_registry set permission_status='offline-fixture' where source_key='fixture'`.execute(db);
+    await sql`update job_listing set last_observed_at=now()+interval '500 milliseconds' where id=${listing.id}::uuid`.execute(db);
+    expect(all(await service.search({ text: "developpeur" }))).toHaveLength(0);
+    await sql`select pg_sleep(0.6)`.execute(db);
+    expect(all(await service.search({ text: "developpeur" }))).toHaveLength(1);
+  });
+  it("keeps primary-member completeness based on Source text through private corrections, Source updates and rebuild", async () => {
+    const listing = await seed({ description: "", employer: "" });
+    const complete = async () => (await db.selectFrom("listing_search_projection").select("source_text_complete").where("listing_id", "=", listing.id).executeTakeFirstOrThrow()).source_text_complete;
+    expect(await complete()).toBe(false);
+    await db.insertInto("local_override").values({ job_listing_id: listing.id, kind: "correct",
+      value: JSON.stringify({ field: "description", value: "Private description" }), reason: "Authored private value", created_at: new Date() }).execute();
+    expect(await complete()).toBe(false);
+    await sql`update job_listing set original_values=original_values||'{"description":"Source description","employerName":"Source employer"}'::jsonb where id=${listing.id}::uuid`.execute(db);
+    expect(await complete()).toBe(true);
+    await search().rebuild();
+    expect(await complete()).toBe(true);
+  });
+  it("keeps text projections unchanged for lifecycle and observation-only writes while invalidating cursors", async () => {
+    const listing = await seed();
+    const before = (await sql<{ location: string }>`select ctid::text as location from listing_search_projection where listing_id=${listing.id}::uuid`.execute(db)).rows[0];
+    const generation = (await db.selectFrom("search_projection_state").select("generation").executeTakeFirstOrThrow()).generation;
+    await db.updateTable("job_listing").set({ lifecycle: "stale", last_observed_at: new Date() }).where("id", "=", listing.id).execute();
+    const after = (await sql<{ location: string }>`select ctid::text as location from listing_search_projection where listing_id=${listing.id}::uuid`.execute(db)).rows[0];
+    expect(after.location).toBe(before.location);
+    expect((await db.selectFrom("search_projection_state").select("generation").executeTakeFirstOrThrow()).generation).not.toBe(generation);
+    expect(all(await search().search({ text: "developpeur" }))).toHaveLength(0);
+    await sql`update job_listing set lifecycle='available',original_values=jsonb_set(original_values,'{title}','"Plombier"'::jsonb) where id=${listing.id}::uuid`.execute(db);
+    expect(all(await search().search({ text: "plombier" }))).toHaveLength(1);
+    const refreshed = (await sql<{ location: string }>`select ctid::text as location from listing_search_projection where listing_id=${listing.id}::uuid`.execute(db)).rows[0];
+    expect(refreshed.location).not.toBe(before.location);
+  });
   it("normalizes French accents, punctuation, stems and meaningful-term AND without network", async () => {
     await seed({
       title: "Ingénieure, systèmes",

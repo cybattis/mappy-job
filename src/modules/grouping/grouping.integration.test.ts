@@ -383,6 +383,16 @@ it("similarity yields paginated Possible Duplicate only; review removes pair fro
   expect((await listPossibleDuplicates(db)).items).toHaveLength(2);
 });
 
+it("does not call two missing commune values a shared stated commune", async () => {
+  await seed({ commune: "" }); await seed({ commune: "" });
+  await reconcile();
+  expect((await listPossibleDuplicates(db)).items).toHaveLength(0);
+  await seed({ employer: "Known place", commune: "75056" });
+  await seed({ employer: "Known place", commune: "75056" });
+  await reconcile();
+  expect((await listPossibleDuplicates(db)).items).toHaveLength(1);
+});
+
 it("keeps reviewed separation and Source facts through actual canonical sync and reappearance", async () => {
   const policy = {
     permittedApplicationHostnames: ["jobs.example.org"],

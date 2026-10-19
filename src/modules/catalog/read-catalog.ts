@@ -1,4 +1,4 @@
-import { sql, type Kysely } from "kysely";
+import { sql, type Kysely, type Transaction } from "kysely";
 import type { DatabaseSchema } from "../../server/database.js";
 import { listingDetailsSchema, type ListingDetails } from "../source-ingestion/listing-details.js";
 import { evaluateSourcePermission } from "../source-ingestion/permission.js";
@@ -46,19 +46,20 @@ export const eligible = (includeFixture: boolean) => sql<boolean>`exists (
       and d.check_status = 'valid' and d.suppressed_at is null and d.last_checked_at > now() - interval '24 hours'
       and d.last_checked_at <= now())
 )`;
-export const visibleListing = sql<boolean>`(s.permission_status = 'approved' or (j.source_key = 'fixture' and s.permission_status = 'offline-fixture'))
-  and (j.source_key = 'france-travail' or sync.last_complete_at between now() - case when j.source_key = 'la-bonne-alternance'
+const sourceVisibility = sql<boolean>`(s.permission_status = 'approved' or (s.source_key = 'fixture' and s.permission_status = 'offline-fixture'))
+  and (s.source_key = 'france-travail' or sync.last_complete_at between now() - case when s.source_key = 'la-bonne-alternance'
     then interval '36 hours' else interval '24 hours' end and now())
-  and (j.source_key <> 'la-bonne-alternance' or
-    sync.source_view_updated_at between now() - interval '36 hours' and now())
-  and j.lifecycle = 'available' and j.suppression_reason is null
-  and j.last_observed_at between now() - case when j.source_key = 'la-bonne-alternance'
-    then interval '36 hours' else interval '24 hours' end and now()
+  and (s.source_key <> 'la-bonne-alternance' or
+    sync.source_view_updated_at between now() - interval '36 hours' and now())`;
+const listingFactsVisible = (sourceKeys?: readonly string[]) => sql<boolean>`j.lifecycle = 'available' and j.suppression_reason is null
+  and j.last_observed_at between now() - ${sourceKeys?.every(key => key !== "la-bonne-alternance") ? sql`interval '24 hours'` : sql`case when j.source_key = 'la-bonne-alternance'
+    then interval '36 hours' else interval '24 hours' end`} and now()
   and (j.source_key <> 'france-travail' or j.last_observed_at > now() - interval '24 hours')
   and (j.expires_at is null or j.expires_at > now())
   and not exists (select 1 from local_override h where h.kind = 'hide'
     and h.cleared_at is null and h.created_at <= now()
-    and (h.job_listing_id = j.id or h.opportunity_id = m.opportunity_id))
+      and (h.job_listing_id = j.id or h.opportunity_id = m.opportunity_id))`;
+export const visibleListing = sql<boolean>`${sourceVisibility} and ${listingFactsVisible()}
   and exists (select 1 from application_destination d where d.job_listing_id = j.id
     and d.check_status = 'valid' and d.suppressed_at is null and d.last_checked_at > now() - interval '24 hours'
     and d.last_checked_at <= now())`;
@@ -71,12 +72,34 @@ const timestamp = (value: Date | null): string | null => value?.toISOString() ??
 // Search supplies Source keys validated with evaluateSourcePermission. Keep the
 // final public URL check shared with detail; this SQL guard rejects unsafe rows
 // before counting or paging, without performing network checks.
-export const catalogVisibleListing = (sourceKeys: readonly string[]) => sql<boolean>`
-  ${visibleListing} and j.source_key = any(${sourceKeys}::text[])
+const publicationScope = Symbol("transaction publication scope");
+// This snapshot belongs only to this repeatable-read transaction. Approval and
+// complete-view clocks are Source facts; validate them once before listing work.
+export async function readCatalogPublicationScope(database: Transaction<DatabaseSchema>, includeFixture = false) {
+  const sources = (await sql<DatabaseSchema["source_registry"]>`select s.* from source_registry s
+    join source_sync_state sync on sync.source_key=s.source_key where ${sourceVisibility}`.execute(database)).rows;
+  const approved = sources.filter(source => source.source_key === "fixture"
+    ? includeFixture && source.permission_status === "offline-fixture"
+    : evaluateSourcePermission(source) === "permitted");
+  return Object.freeze({ keys: Object.freeze(approved.map(source => source.source_key)),
+    domains: Object.freeze(approved.map(source => Object.freeze({ key: source.source_key,
+      values: Object.freeze(source.permitted_domains.replace(/\s/g, "").split(",")) }))),
+    [publicationScope]: true as const });
+}
+type PublicationScope = Awaited<ReturnType<typeof readCatalogPublicationScope>>;
+const isPublicationScope = (value: readonly string[] | PublicationScope): value is PublicationScope => publicationScope in value;
+export const catalogVisibleListing = (input: readonly string[] | PublicationScope) => {
+  const snapshot = isPublicationScope(input);
+  const sourceKeys = snapshot ? input.keys : input;
+  return sql<boolean>`
+  ${listingFactsVisible(sourceKeys)} and j.source_key = any(${sourceKeys}::text[])
+  ${snapshot ? sql`` : sql`and j.source_key in (select s.source_key from source_registry s join source_sync_state sync on sync.source_key=s.source_key
+    where ${sourceVisibility})`}
   and exists (select 1 from application_destination destination
     where destination.job_listing_id = j.id and destination.check_status = 'valid' and destination.suppressed_at is null
       and destination.last_checked_at > now() - interval '24 hours' and destination.last_checked_at <= now()
-      and destination.domain = any(string_to_array(regexp_replace(s.permitted_domains, '[[:space:]]', '', 'g'), ','))
+      and case when ${snapshot ? sql`(${sql.join(input.domains.length ? input.domains.map(source => sql`(j.source_key=${source.key} and destination.domain=any(${source.values}::text[]))`) : [sql`false`], sql` or `)})`
+        : sql`destination.domain = any(string_to_array(regexp_replace(s.permitted_domains, '[[:space:]]', '', 'g'), ','))`}
       and destination.domain ~ '^[a-z0-9.-]+$'
       and destination.domain like '%.%'
       and destination.url like 'https://' || destination.domain || '/%'
@@ -84,7 +107,8 @@ export const catalogVisibleListing = (sourceKeys: readonly string[]) => sql<bool
       and destination.url !~ '[[:space:]\\\\@?#]'
       and destination.url !~* '(^|/)(\\.|%2e){1,2}(/|$)'
       and (j.source_key <> 'france-travail' or destination.url =
-        'https://candidat.francetravail.fr/offres/recherche/detail/' || j.source_listing_id))`;
+        'https://candidat.francetravail.fr/offres/recherche/detail/' || j.source_listing_id) then true else false end)`;
+};
 
 // Never return the raw stored URL: credentials, fragments, or query tokens may exist in bad rows.
 export const publicDestination = (raw: string, domain: string): string | null => {

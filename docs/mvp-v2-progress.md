@@ -1,5 +1,22 @@
 # MVP v2 progress
 
+## Full-discovery acceptance in progress (2026-10-19)
+
+Ticket 37 now has owner-approved thresholds in
+[the acceptance report](full-discovery-acceptance.md). Deferred La bonne alternance
+integration remains excluded. Search qualifies and groups candidates once,
+hydrates only displayed cards and uses a bounded cache invalidated by database
+generation and the next visibility-clock transition. Clock-only writes preserve
+the existing text projection; lifecycle batches remain atomic and bounded.
+Status reads no longer rewrite the canonical catalog. Grouping reads only its
+identity facts and Possible Duplicates require a stated shared commune.
+
+The full owner gate passes 1,041 tests, four Chromium journeys, actual disposable
+restore/rollback, restart, retention and credential exclusion. Seven real guarded
+application exits, fifty geography samples, fifty distinct duplicate candidates
+and an actual basemap outage pass in the deployed app. The 500k benchmark and
+native zoom/final owner acceptance are still pending; Ticket 37 stays open.
+
 ## Trust controls and local recovery (2026-10-17)
 
 Tickets 34–36 now have persisted destination recovery, guarded Apply/original

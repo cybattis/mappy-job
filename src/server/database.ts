@@ -26,7 +26,8 @@ export type DatabaseSchema = {
   search_projection_state: { singleton: Generated<boolean>; version: string; generation: Generated<string> };
   listing_search_projection: { listing_id: string; title: string; occupation_text: string; heading: string;
     heading_document: ColumnType<string, never, never>; document: ColumnType<string, never, never>;
-    contract_group: string; work_location_mode: string; occupation_codes: string[]; updated_at: NullableTimestamp; projection_version: string };
+    contract_group: string; work_location_mode: string; occupation_codes: string[]; updated_at: NullableTimestamp; projection_version: string;
+    source_text_complete: Generated<boolean> };
   source_operation_state: {
     source_key: string; operation_key: string; report: JsonColumn; last_error: string | null;
     next_run_at: NullableTimestamp; updated_at: Timestamp;

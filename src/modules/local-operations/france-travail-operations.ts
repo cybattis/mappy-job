@@ -133,16 +133,21 @@ export function createFranceTravailOperations(options: Options) {
   }
   async function status(): Promise<FranceTravailStatus> {
     await pruneFailedRuns(database,now());
-    await refreshFranceTravailLifecycle(database, now());
+    // The worker persists lifecycle changes in bounded batches. A status read
+    // must stay available when a large catalog ages out while the app was off.
+    const lifecycle = sql<DatabaseSchema["job_listing"]["lifecycle"]>`case
+      when expires_at is not null and expires_at<=${now()} then 'withdrawn'
+      when lifecycle='available' and (last_observed_at<=${new Date(now().getTime()-FRESHNESS)} or last_observed_at>${now()}) then 'stale'
+      else lifecycle end`;
     await database.updateTable("source_operation_state").set({ last_error: null }).where("source_key", "=", SOURCE)
       .where("updated_at", "<=", new Date(now().getTime() - FRESHNESS)).where("last_error", "is not", null)
       .where("last_error","!=","FRANCE_TRAVAIL_RATE_LIMIT_UNSUPPORTED").execute();
     const [state, operation, locked, gate, rows] = await Promise.all([
       database.selectFrom("source_sync_state").selectAll().where("source_key", "=", SOURCE).executeTakeFirst(),
       stored(), isFranceTravailLocked(database), configured(),
-      database.selectFrom("job_listing").select(["lifecycle", sql<number>`count(*)::integer`.as("count"),
+      database.selectFrom("job_listing").select([lifecycle.as("lifecycle"), sql<number>`count(*)::integer`.as("count"),
         sql<boolean>`bool_or(last_observed_at > ${new Date(now().getTime() - FRESHNESS)} and last_observed_at <= ${now()})`.as("current")])
-        .where("source_key", "=", SOURCE).groupBy("lifecycle").execute(),
+        .where("source_key", "=", SOURCE).groupBy(sql`1`).execute(),
     ]);
     const last = readReport(operation?.report);
     const expired=expiredOperationSchema.safeParse(operation?.report);

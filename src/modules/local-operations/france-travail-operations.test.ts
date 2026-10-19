@@ -94,6 +94,14 @@ it("keeps current validated partial listings available with degraded coverage an
   clock = new Date(clock.getTime() + 86_400_001);
   expect(await operations.status()).toMatchObject({health:"stale",counts:{available:0,stale:1},lastCompleteAt:null});
 });
+it("reports aged catalog counts without making a status request rewrite canonical listings", async () => {
+  const replay = createFranceTravailReplay(1); const operations = manager(replay);
+  await operations.runNow({ runId: "status-read-only-clock" });
+  const before = await database.selectFrom("job_listing").selectAll().execute();
+  clock = new Date(clock.getTime() + 86_400_001);
+  expect(await operations.status()).toMatchObject({ health: "stale", counts: { available: 0, stale: 1 } });
+  expect(await database.selectFrom("job_listing").selectAll().execute()).toEqual(before);
+});
 it("reports current observations before commit and activity during bounded paging", { timeout: 20_000 }, async () => {
   const replay = createFranceTravailReplay(151);
   let release!: () => void;

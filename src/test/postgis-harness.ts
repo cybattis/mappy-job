@@ -49,10 +49,15 @@ export interface IsolatedDatabase {
 }
 
 export const startIsolatedPostgis = async (
-  image: string = "postgis/postgis:16-3.4-alpine"
+  image: string = "postgis/postgis:16-3.4-alpine",
+  options: { storageDirectory?: string } = {},
 ): Promise<IsolatedDatabase> => {
   const containerName = `test-postgis-${randomUUID()}`;
   const selectedPort = await selectHostPort();
+  // Large opt-in proofs can use workspace disk instead of Docker's small root
+  // partition. Always create a fresh child; never adopt an existing data dir.
+  const dataDirectory = options.storageDirectory
+    ? await fs.mkdtemp(path.join(options.storageDirectory, "postgis-data-")) : undefined;
 
   const { stdout: containerIdRaw } = await execFileAsync("docker", [
     "run",
@@ -60,6 +65,7 @@ export const startIsolatedPostgis = async (
     "--rm",
     "--name",
     containerName,
+    "--shm-size=256m",
     "-e",
     "POSTGRES_USER=test_user",
     "-e",
@@ -68,6 +74,7 @@ export const startIsolatedPostgis = async (
     "POSTGRES_DB=test_mappy_job",
     "-p",
     `127.0.0.1:${selectedPort}:5432`,
+    ...(dataDirectory ? ["--mount", `type=bind,source=${dataDirectory},target=/var/lib/postgresql/data`] : []),
     image,
   ]);
 
@@ -76,8 +83,19 @@ export const startIsolatedPostgis = async (
   const stop = async () => {
     try {
       await execFileAsync("docker", ["stop", "-t", "2", containerId]);
-    } catch {
-      // Container may already be stopped
+    } catch (error) {
+      // A stop error is harmless only when our container is actually gone.
+      // Never remove a mounted data directory while PostgreSQL may use it.
+      const { stdout } = await execFileAsync("docker", ["ps", "--filter", `id=${containerId}`, "--format", "{{.ID}}"]);
+      if (stdout.trim()) throw error;
+    }
+    if (dataDirectory) {
+      // The server owns UID-restricted files. Clean only our newly-created
+      // mount through a disposable root helper, after stopping PostgreSQL.
+      await execFileAsync("docker", ["run", "--rm", "--network", "none", "--read-only", "--entrypoint", "sh",
+        "--mount", `type=bind,source=${dataDirectory},target=/cleanup`, image,
+        "-c", "find /cleanup -mindepth 1 -delete"]);
+      await fs.rmdir(dataDirectory);
     }
   };
 

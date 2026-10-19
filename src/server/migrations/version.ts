@@ -1,2 +1,2 @@
-export const currentSchemaVersion = 10;
-export const currentSchemaMigration = "010_destination_cooldown";
+export const currentSchemaVersion = 12;
+export const currentSchemaMigration = "012_search_source_text";

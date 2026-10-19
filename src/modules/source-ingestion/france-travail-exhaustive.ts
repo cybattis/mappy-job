@@ -130,10 +130,24 @@ export async function* collectExhaustiveFranceTravail(
     return dates.some(value => Date.parse(value!) >= lowerBound);
   };
   let observedCount = 0;
+  const add = (walk: number, node: number, id: string, hash: string): boolean => {
+    try { return index.add(walk, node, id, hash); }
+    catch (error) {
+      if (!window || !(error instanceof AdapterFailure) || error.coverage?.check !== "record-changed") throw error;
+      // Keep the first individually validated version already emitted for this
+      // day. A later provider mutation proves incomplete coverage, never absence.
+      const first = index.hash(walk, id);
+      if (!first) throw error;
+      partial = true;
+      index.add(walk, node, id, first);
+      return false;
+    }
+  };
   const prove = (walk: number, node: number, parent: SearchResult): void => {
     try { index.prove(walk, node, parent.total, parent.rows); return; }
     catch (error) {
       const coverage = error instanceof AdapterFailure ? error.coverage : undefined;
+      if (window && coverage?.check === "record-changed") { partial = true; return; }
       // Per-page gaps accumulate across a partition. They prevent completeness,
       // but do not invalidate the individually validated observations.
       if (coverage?.check === "partition-count" && coverage.expected !== undefined &&
@@ -142,7 +156,11 @@ export async function* collectExhaustiveFranceTravail(
     }
     // Retain content validation for present samples even when counts cannot
     // prove coverage. Missing samples never justify deletion in a partial run.
-    index.validateSamples(walk, node, parent.rows, true);
+    try { index.validateSamples(walk, node, parent.rows, true); }
+    catch (error) {
+      if (!window || !(error instanceof AdapterFailure) || error.coverage?.check !== "record-changed") throw error;
+      partial = true;
+    }
   };
   try {
   const visit = async function* (parameters: FranceTravailSearch, parent: SearchResult, walk: number, category = 0): AsyncGenerator<CollectionEvent, number> {
@@ -157,7 +175,7 @@ export async function* collectExhaustiveFranceTravail(
           // boundary for pagination proofs, but do not import the following day.
           if (window?.endExclusive && observation.kind === "listing" &&
               Date.parse(observation.values.publishedAt ?? "") === Date.parse(window.to)) {
-            index.add(walk, node, id, evidence.hash);
+            add(walk, node, id, evidence.hash);
             continue;
           }
           if (window && observation.kind === "listing") {
@@ -167,7 +185,7 @@ export async function* collectExhaustiveFranceTravail(
             }
           }
           if (observation.kind !== "listing") partial = true;
-          const added = index.add(walk, node, id, evidence.hash);
+          const added = add(walk, node, id, evidence.hash);
           if (walk === 1 && added && changedSinceCheckpoint(observation)) {
             observedCount++;
             yield { kind: "observation", observation };
@@ -182,7 +200,10 @@ export async function* collectExhaustiveFranceTravail(
         if (offset >= remaining) break;
         page = await search({ ...parameters, range: `${offset}-${Math.min(offset + 149, remaining - 1)}` });
         if (page.total !== parent.total) {
-          if (Math.abs(page.total - parent.total) !== 1) return fail("page-total-changed", parent.total, page.total);
+          // A bounded publication-day import can retain individually validated
+          // observations despite provider count drift. It remains incomplete;
+          // full reconciliation keeps its stricter count proof.
+          if (!window && Math.abs(page.total - parent.total) !== 1) return fail("page-total-changed", parent.total, page.total);
           partial = true;
         }
       } while (true);

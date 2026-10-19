@@ -52,20 +52,32 @@ Promise<{ stale: number; withdrawn: number }> {
     if(!maintenance.rows[0]?.locked)return {stale:0,withdrawn:0};
     const lock = await sql<{ locked: boolean }>`select pg_try_advisory_xact_lock(736279, ${SOURCE_LOCKS[sourceKey]}) as locked`.execute(tx);
     if (!lock.rows[0]?.locked) return { stale: 0, withdrawn: 0 };
-    const expired = tx.selectFrom("job_listing").select("id").where("source_key", "=", sourceKey)
-      .where("lifecycle", "!=", "withdrawn").where("expires_at", "<=", now);
-    const withdrawn = await withdrawCanonicalListings(tx, expired, { at: now, runId: null, origin: "system_rule" });
+    let withdrawn = 0;
+    while (true) {
+      const expired = await tx.selectFrom("job_listing").select("id").where("source_key", "=", sourceKey)
+        .where("lifecycle", "!=", "withdrawn").where("expires_at", "<=", now).orderBy("id").limit(500).execute();
+      if (!expired.length) break;
+      const targets = tx.selectFrom("job_listing").select("id").where("id", "in", expired.map(row => row.id));
+      withdrawn += await withdrawCanonicalListings(tx, targets, { at: now, runId: null, origin: "system_rule" });
+    }
     const deadline = new Date(now.getTime() - (sourceKey === "france-travail" ? 24 : 36) * 3_600_000);
     const state = await tx.selectFrom("source_sync_state").selectAll().where("source_key", "=", sourceKey).executeTakeFirst();
     const sourceCurrent = sourceKey === "france-travail" || listingObservationIsCurrent(sourceKey, {last_observed_at:now}, state, now);
-    const stale = await tx.updateTable("job_listing").set({ lifecycle: "stale" })
+    const staleTargets = tx.selectFrom("job_listing").select("id")
       .where("source_key", "=", sourceKey).where("lifecycle", "=", "available")
       .where((eb) => eb.or([eb("last_observed_at", "<=", deadline), eb("last_observed_at", ">", now), eb.val(!sourceCurrent)]))
-      .executeTakeFirstOrThrow();
+      .orderBy("id").limit(500);
+    let stale = 0;
+    while (true) {
+      if (!(await staleTargets.execute()).length) break;
+      const result = await tx.updateTable("job_listing").set({ lifecycle: "stale" }).where("id", "in", staleTargets).executeTakeFirstOrThrow();
+      const count = Number(result.numUpdatedRows); stale += count;
+      if (count < 500) break;
+    }
     const source = await tx.selectFrom("source_registry").selectAll().where("source_key", "=", sourceKey).executeTakeFirst();
     if (source && sourceCurrent && evaluateSourcePermission(source) === "permitted") {
       // Reuse stored successful checks; recovery never invents a network validation.
-      await tx.updateTable("job_listing").set({ lifecycle: "available" })
+      const restoredTargets = tx.selectFrom("job_listing").select("id")
         .where("source_key", "=", sourceKey).where("lifecycle", "=", "stale")
         .where("suppression_reason", "is", null).where("last_observed_at", ">", deadline).where("last_observed_at", "<=", now)
         .where((eb) => eb.or([eb("expires_at", "is", null), eb("expires_at", ">", now)]))
@@ -79,15 +91,24 @@ Promise<{ stale: number; withdrawn: number }> {
         .where(sql<boolean>`not exists (select 1 from local_override h where h.kind = 'hide' and h.cleared_at is null
           and h.created_at <= ${now} and (h.job_listing_id = job_listing.id or h.opportunity_id in
             (select m.opportunity_id from opportunity_membership m where m.job_listing_id = job_listing.id)))`)
-        .execute();
+        .orderBy("id").limit(500);
+      while (true) {
+        if (!(await restoredTargets.execute()).length) break;
+        const result = await tx.updateTable("job_listing").set({ lifecycle: "available" }).where("id", "in", restoredTargets).executeTakeFirstOrThrow();
+        if (Number(result.numUpdatedRows) < 500) break;
+      }
     }
-    return { stale: Number(stale.numUpdatedRows), withdrawn };
+    return { stale, withdrawn };
   });
 }
 
 /** Purge only elapsed withdrawal tombstones; no inference from partial or failed runs. */
 export async function purgeWithdrawnListings(database: Kysely<DatabaseSchema>, now = new Date()): Promise<number> {
   if (!Number.isFinite(now.getTime())) throw new Error("Invalid lifecycle clock");
+  const cutoff = new Date(now.getTime()-90*86_400_000);
+  const pending = await database.selectFrom("job_listing").select("id").where("withdrawn_at", "<=", cutoff)
+    .where("purge_after", "<=", now).where("original_values", "is", null).limit(1).executeTakeFirst();
+  if (!pending) return 0;
   return database.transaction().execute(async tx=>{
     await lockGrouping(tx);
     const result = await tx.deleteFrom("job_listing").where("withdrawn_at", "<=", new Date(now.getTime()-90*86_400_000))
