@@ -20,8 +20,9 @@ thresholds” for the targets below. Results must still prove each threshold.
 | Accessibility | Keyboard, visible focus, reduced motion, actual 200% browser zoom, 390 px layout and basemap outage preserve search, detail and guarded Apply. Source, precision, age and ranking disclosures remain factual. |
 | Recovery and privacy | Adversarial Source/link failures, incomplete collection, credential/Source-approval revocation, actual disposable restore/rollback, restart persistence and secret exclusion pass. Terms metadata remains informational under the existing owner override. |
 
-The maintenance load measures local canonical writes and projection triggers,
-separately from a bounded real ingestion/replay exercise. It excludes external
+The maintenance load measures local canonical writes, projection triggers, actual
+grouping initialization and bulk vacuum/analyze, separately from a bounded real
+ingestion/replay exercise. Rebuild timing also includes vacuum/analyze. It excludes external
 network throughput and must not be described as a 500k real Source import.
 Cold measurements mean a database-container restart; the host filesystem cache
 is not forcibly cleared. Publish raw repetitions and use the nearest-rank p95.
@@ -96,8 +97,9 @@ replay, restart, compiled-startup and real-restore checks, with 2,000 rows resto
 after the additional 1,000-row ingestion exercise. It is a harness proof, not the
 required 500k result. The first full-size run completed the write/recovery gates
 but failed source-only HTTP search at the five-second statement deadline; it is
-not accepted as a passing benchmark. Its 501,000 rows and 476,000 opportunities
-loaded in 549.1 seconds, including a separate 29.4-second ingestion/replay phase;
+not accepted as a passing benchmark. Its 500,000-row canonical load took 549.1
+seconds; a separate 1,000-row ingestion/replay phase took 29.4 seconds, producing
+501,000 rows and 476,000 opportunities;
 projection rebuild took 481.1 seconds, compiled startup 427 ms and actual restore
 78.5 seconds. Database size grew from 2.146 GB to 2.820 GB and peak application RSS
 was 1.945 GB. The 240.3 MB backup restored all 501,000 authored listings.

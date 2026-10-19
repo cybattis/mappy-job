@@ -14,7 +14,7 @@ import { createCatalog } from "../modules/catalog/read-catalog.js";
 import { createSearch, type SearchRequest, type SearchResponse } from "../modules/search/search.js";
 import { listSearchAnchors } from "../modules/geography/resolve-location.js";
 import { geocodingStatus } from "../modules/geography/geocode.js";
-import { listPossibleDuplicates, reviewPossibleDuplicate } from "../modules/grouping/grouping.js";
+import { listPossibleDuplicates, reviewPossibleDuplicate, reconcileGrouping } from "../modules/grouping/grouping.js";
 import { startIsolatedPostgis } from "./postgis-harness.js";
 import { ingestSource } from "../modules/source-ingestion/ingest-source.js";
 import { franceTravailPolicy } from "../modules/source-ingestion/france-travail-policy.js";
@@ -147,7 +147,9 @@ try {
       });
       if (last % 50_000 === 0 || last === rows) { console.log(`Loaded ${last}/${rows}`); report.loaded = last; await save(); }
     }
-    return { kind: "Native canonical load with production projection triggers; not network ingestion", rows };
+    await db.transaction().execute(tx => reconcileGrouping(tx, new Date()));
+    await sql`vacuum (analyze)`.execute(db);
+    return { kind: "Native canonical load with production projection triggers, real grouping and bulk vacuum; not network ingestion", rows };
   });
   await phase("sourceIngestionAtScale", async () => {
     await db.updateTable("source_registry").set({ permission_status: "approved", display_name: "Authored FT-shaped benchmark",
@@ -204,7 +206,11 @@ try {
     assert.deepEqual(repeated.body.sections.local.items.map(item => item.id), first.body.sections.local.items.map(item => item.id));
     return { expected, visited: ids.size, pages, distinct: true, repeatedFirstPageStable: true, exhaustive: !cursor };
   });
-  const rebuildMs = await phase("projectionRebuild", async () => { await createSearch(db).rebuild(); return (await sql`select count(*)::integer as rows from listing_search_projection`.execute(db)).rows[0]; });
+  const rebuildMs = await phase("projectionRebuild", async () => {
+    await createSearch(db).rebuild();
+    await sql`vacuum (analyze)`.execute(db);
+    return (await sql`select count(*)::integer as rows from listing_search_projection`.execute(db)).rows[0];
+  });
   await sql`analyze`.execute(db);
   const databaseAfterRebuild = (await sql<{ bytes: string }>`select pg_database_size(current_database())::text as bytes`.execute(db)).rows[0];
   report.databaseAfterRebuild = databaseAfterRebuild;
