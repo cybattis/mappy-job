@@ -234,7 +234,7 @@ export const createSearch = (
         )
           throw new RangeError("Search changed; restart pagination");
         const cutoff = cursor?.cutoff ?? new Date().toISOString();
-          const publication = await readCatalogPublicationScope(db, options.includeFixture);
+          const publication = await readCatalogPublicationScope(db, options.includeFixture, input.sources);
         const revision = `${state.version}/${state.generation}`;
         const cacheKey = JSON.stringify([canonical, input.limit ?? 50, input.section ?? null]);
         const cacheable = !cursor && input.ageDays === undefined;

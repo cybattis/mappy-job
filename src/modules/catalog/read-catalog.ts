@@ -75,9 +75,10 @@ const timestamp = (value: Date | null): string | null => value?.toISOString() ??
 const publicationScope = Symbol("transaction publication scope");
 // This snapshot belongs only to this repeatable-read transaction. Approval and
 // complete-view clocks are Source facts; validate them once before listing work.
-export async function readCatalogPublicationScope(database: Transaction<DatabaseSchema>, includeFixture = false) {
+export async function readCatalogPublicationScope(database: Transaction<DatabaseSchema>, includeFixture = false, sourceKeys?: readonly string[]) {
   const sources = (await sql<DatabaseSchema["source_registry"]>`select s.* from source_registry s
-    join source_sync_state sync on sync.source_key=s.source_key where ${sourceVisibility}`.execute(database)).rows;
+    join source_sync_state sync on sync.source_key=s.source_key where ${sourceVisibility}
+    and ${sourceKeys?.length ? sql`s.source_key=any(${sourceKeys}::text[])` : sql`true`}`.execute(database)).rows;
   const approved = sources.filter(source => source.source_key === "fixture"
     ? includeFixture && source.permission_status === "offline-fixture"
     : evaluateSourcePermission(source) === "permitted");
