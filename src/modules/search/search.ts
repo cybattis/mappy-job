@@ -280,7 +280,7 @@ export const createSearch = (
             or not exists(select 1 from location_claim l where l.job_listing_id=j.id and ${preciseLocation})
             or j.id in (select l.job_listing_id from location_claim l where ${preciseLocation}
               and ST_DWithin(l.point_geography,${point},${(input.radiusKm ?? 10) * 1000})))`);
-          const qualified = sql`with filtered_projection as not materialized (
+          const qualified = sql`with filtered_projection as ${query.meaningful || categories.length ? sql`materialized` : sql`not materialized`} (
             select p.listing_id,p.work_location_mode,p.updated_at,p.source_text_complete
               ${query.meaningful ? sql`,p.title,p.occupation_text,p.heading_document` : sql``}
             from listing_search_projection p where ${projectionClauses.length ? sql.join(projectionClauses, sql` and `) : sql`true`}

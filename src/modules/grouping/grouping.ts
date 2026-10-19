@@ -228,6 +228,25 @@ export async function reconcileGrouping(
       tx,
     )
   ).rows;
+  // PostgreSQL returns a fresh string per row. Share repeated small labels for
+  // this reconciliation, without retaining arbitrary publisher/code dictionaries.
+  const labels = new Map<string, string>();
+  const shared = (value: string): string => {
+    const known = labels.get(value);
+    if (known !== undefined) return known;
+    if (labels.size < 128) labels.set(value, value);
+    return value;
+  };
+  for (const row of rows) {
+    row.source_key = shared(row.source_key);
+    row.permitted_domains = shared(row.permitted_domains);
+    row.lifecycle = shared(row.lifecycle);
+    if (row.upstream_publisher_name !== null) row.upstream_publisher_name = shared(row.upstream_publisher_name);
+    const values = object(row.original_values), location = object(values.location);
+    if (typeof values.contractCode === "string") values.contractCode = shared(values.contractCode);
+    if (typeof location.communeCode === "string") location.communeCode = shared(location.communeCode);
+    if (typeof location.precision === "string") location.precision = shared(location.precision);
+  }
   const overrides = await tx
     .selectFrom("local_override")
     .selectAll()
