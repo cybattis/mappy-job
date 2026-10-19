@@ -2,12 +2,12 @@
 
 **What to build:** Give the private owner observable, bounded maintenance for real Source data and tested restoration. Synthetic map stays usable when operational dependencies degrade.
 
-**Blocked by:** 23/Local runtime foundation, 24/Fixture Source through trustworthy catalog; live Source controls integrate 25, 26, and 28.
+**Blocked by:** 23/Local runtime foundation, 24/Fixture Source through trustworthy catalog; current live Source controls integrate 25 and 26. Ticket 28 is deferred and is not an acceptance dependency.
 
-**Status:** in-progress (post-MVP)
+**Status:** resolved
 
 - [x] Local System status page and persistent degradation banners show Source health, latest complete run, freshness deadline, counts, sanitized failures, disk usage, and 10 GB soft warning. No secret or raw payload disclosure.
-- [ ] Owner can Run now, Dry run, Retry Source, Rebuild search, Reprocess normalization, Restore backup, and Reset previous-day Source collection under the recorded France Travail scope override through the same ingestion/maintenance boundaries as scheduled runs. Guard concurrent jobs with advisory lock; source failure must not block another Source.
+- [x] Owner can Run now, Dry run, Retry Source, and Reset previous-day France Travail collection under the recorded scope override through the same ingestion boundaries as scheduled runs; Rebuild search, Reprocess normalization, and Restore backup use the shared maintenance boundaries. Guard concurrent jobs with advisory locks; Source failure must not block another Source's supported maintenance. Production La bonne alternance collection and scheduling are deferred to Ticket 28 and excluded from this acceptance criterion.
 - [x] Validate credentials and explicit Source approval at startup and before sync; accepted terms versions remain informational under the recorded owner override; enforce Source Registry operations/domains/cadence/quotas and outbound attribution/retention obligations. Keep secrets server-only.
 - [x] Use bounded three-attempt exponential backoff/jitter and Source retry hints. Store structured sanitized logs for 14 days under size cap; retain failed-run sanitized metadata/sample for 24 hours, no persistent raw Source payload archive.
 - [x] Run verified custom-format `pg_dump` before migrations and daily after successful sync; keep seven verified copies. Prefer projection rebuild before full database restore. Test real disposable restore, persistent Compose restart, permission/secret isolation, and failure recovery; do not infer restorability from `pg_restore -l` alone.
@@ -83,9 +83,9 @@ private-change/operations integration cases pass in
 `.scratch/france-job-map/36-batch-interruption-proof.log`. This is additional proof
 after the 1,029-test complete gate; production behavior did not change for the test.
 
-### Remaining dependency
+### Deferred production integration
 
-The second criterion remains unchecked. Production LBA Run now/Dry run/Retry/Reset
+Production LBA Run now/Dry run/Retry/Reset
 and its 03:00 export scheduler require Ticket 28's missing production downloader
 and Adapter integration. System status explicitly reports that limitation; it does
 not claim an export has run. The live LBA registry currently approves only
@@ -103,3 +103,18 @@ the deployed reset behavior and does not authorize historical collection.
 The owner chose “Leave Ticket 36 open until Ticket 28 is implemented.” Production
 LBA integration is therefore deferred to Ticket 28; it is not added to this work.
 The remaining Source-control criterion stays unchecked and this ticket stays open.
+
+## Revised owner acceptance scope and closure (2026-10-19)
+
+The owner subsequently directed: “Put issue 28 - la bonne alternance for an other
+time, remove it for mvp acceptance in issue 36.” This supersedes the earlier
+decision to keep Ticket 36 open for Ticket 28. Production LBA download, live
+collection controls and export scheduling remain incomplete work in Ticket 28,
+outside this ticket's current acceptance. Existing LBA status, permission checks,
+stored-data maintenance and Source isolation remain supported.
+
+The revised Source-control criterion is satisfied by the implemented France
+Travail actions and shared maintenance controls, with the complete owner gate,
+daily-backup/restart and 501-listing interruption proofs recorded above. All six
+criteria in the revised scope are checked. Ticket 36 is resolved; this closure
+does not claim production LBA integration or completion of Ticket 37.

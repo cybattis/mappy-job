@@ -4,7 +4,15 @@
 
 **Blocked by:** 23/Local runtime foundation, 24/Fixture Source through trustworthy catalog. Independent of France Travail availability.
 
-**Status:** in-progress (post-MVP); offline export/atomic-ingestion groundwork only, no production synchronization
+**Status:** needs-info (deferred by owner; outside current MVP acceptance; resume only on owner request); offline groundwork only, no production synchronization
+
+## Owner deferral (2026-10-19)
+
+The owner postponed La bonne alternance production integration and explicitly
+removed Ticket 28 from Ticket 36's current acceptance requirements. Keep this
+ticket open for later work; its five production criteria remain unchecked.
+Existing offline groundwork and stored-data safeguards remain in place. This
+deferral does not claim production synchronization or authorize additional hosts.
 
 - [ ] Require explicit Source approval and approved permitted domains, operations, attribution, retention, and non-commercial use before any network request. Keep the API key server-side; accepted terms versions remain informational under the recorded owner override.
 - [ ] Adapter fetches the jobs export after 03:00 Europe/Paris, follows only an approved signed export URL without leaking the key, parses `jobs` only, retains Upstream Publisher and its stable ID, and emits Source-neutral observations plus complete-view evidence. Search-result caps must not masquerade as complete export coverage.

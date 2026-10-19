@@ -151,4 +151,7 @@ Inspect System status, perform a dry run, rebuild search, reprocess normalizatio
 pause and resume an approved Source, and inspect the latest real restore receipt.
 Full replacement is tested against disposable data; do not replace the owner's
 database merely to satisfy a checklist. Source-specific La bonne alternance live
-collection acceptance waits for ticket 28's production adapter and approval.
+collection acceptance is deferred to ticket 28's production adapter and approval;
+the owner's 2026-10-19 scope decision excludes it from ticket 36's current MVP
+acceptance. Ticket 36's supported France Travail and shared maintenance controls
+are complete; this does not claim production La bonne alternance collection.

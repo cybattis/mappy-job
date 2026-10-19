@@ -79,32 +79,32 @@ usable. The owner explicitly confirmed all applicable real-data journeys and
 actual 200% browser zoom on 2026-10-16. Tickets 29–31 are resolved; all their
 acceptance criteria are checked with current evidence.
 
-Remaining implementation is tracked in issue 28 and issues 34–37. Issue 28 has
-offline La bonne alternance groundwork; production synchronization remains open.
+Remaining implementation is tracked in issues 28 and 37. Issue 28 has
+offline La bonne alternance groundwork; production synchronization is deferred
+by the owner and excluded from Ticket 36's current MVP acceptance.
 Geography, real search/map interaction, ranking and grouping are verified in
 issues 29–33. Trust controls, private corrections, System status and verified
 backup/recovery are implemented and deployed. Tickets 34–35 are resolved with
-explicit owner acceptance; ticket 36 still requires the LBA production integration in ticket 28.
+explicit owner acceptance. Ticket 36 is resolved under the owner's revised scope;
+La bonne alternance production controls remain future Ticket 28 work.
 Full-discovery acceptance remains open. See the [local runbook](docs/local-operations.md).
 
 ## Remaining work
 
 <!-- backlog:start -->
-3 open issues; 11 unchecked acceptance criteria; 12 closed issues.
+2 open issues; 10 unchecked acceptance criteria; 13 closed issues.
 
 Counts reflect recorded acceptance, not a fresh implementation audit. Follow each issue link for all remaining criteria and verification gaps.
 
 ### In progress
 
-| Issue | Status | Unchecked / total | Dependencies |
-| --- | --- | --- | --- |
-| [28: La bonne alternance Source synchronization](.scratch/france-job-map/issues/28-la-bonne-alternance-source-sync.md) | in-progress (post-MVP); offline export/atomic-ingestion groundwork only, no production synchronization | 5 / 5 | 23/Local runtime foundation, 24/Fixture Source through trustworthy catalog. Independent of France Travail availability. |
-| [36: Local Source operations, backup restore, and recovery](.scratch/france-job-map/issues/36-local-operations-and-recovery.md) | in-progress (post-MVP) | 1 / 6 | 23/Local runtime foundation, 24/Fixture Source through trustworthy catalog; live Source controls integrate 25, 26, and 28. |
+None.
 
 ### Pending
 
 | Issue | Status | Unchecked / total | Dependencies |
 | --- | --- | --- | --- |
+| [28: La bonne alternance Source synchronization](.scratch/france-job-map/issues/28-la-bonne-alternance-source-sync.md) | needs-info (deferred by owner; outside current MVP acceptance; resume only on owner request); offline groundwork only, no production synchronization | 5 / 5 | 23/Local runtime foundation, 24/Fixture Source through trustworthy catalog. Independent of France Travail availability. |
 | [37: Post-MVP real-discovery acceptance and performance](.scratch/france-job-map/issues/37-full-discovery-acceptance.md) | ready-for-agent (post-MVP) | 5 / 5 | 25-26/France Travail, 28/La bonne alternance, 29-36/real geography, search/map, ranking, grouping, lifecycle, trust, and operations. |
 
 ### Closed
@@ -123,6 +123,7 @@ Counts reflect recorded acceptance, not a fresh implementation audit. Follow eac
 | [33: Opportunity grouping and duplicate review](.scratch/france-job-map/issues/33-opportunity-grouping-and-review.md) | resolved | 0 / 5 | 24/Fixture Source through trustworthy catalog. Test cross-Source grouping after 25 and 28; issue 30 consumes group membership. |
 | [34: Listing availability and application-link safety](.scratch/france-job-map/issues/34-availability-and-application-links.md) | resolved | 0 / 5 | 24/Fixture Source through trustworthy catalog; 25/France Travail complete synchronization or 28/La bonne alternance Source synchronization for live exercise. Builds on the URL validator from issue 24. |
 | [35: Provenance, detail, and private local corrections](.scratch/france-job-map/issues/35-provenance-and-local-corrections.md) | resolved | 0 / 6 | 24/Fixture Source through trustworthy catalog, 33/Opportunity grouping and duplicate review, 34/Listing availability and application-link safety. |
+| [36: Local Source operations, backup restore, and recovery](.scratch/france-job-map/issues/36-local-operations-and-recovery.md) | resolved | 0 / 6 | 23/Local runtime foundation, 24/Fixture Source through trustworthy catalog; current live Source controls integrate 25 and 26. Ticket 28 is deferred and is not an acceptance dependency. |
 <!-- backlog:end -->
 
 ## Scope map

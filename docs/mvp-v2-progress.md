@@ -34,15 +34,18 @@ performed against the owner's data for this automated check.
 
 The owner explicitly confirmed “34-35 issue validated” on 2026-10-17, completing
 the new real-listing inspection and correction/reversal acceptance. Tickets 34–35
-are resolved. Ticket 36's remaining Source-control criterion depends on
-Ticket 28's production LBA downloader/Adapter/scheduler. That Source remains clearly
+are resolved. On 2026-10-19 the owner deferred Ticket 28 and removed production LBA
+integration from Ticket 36's current MVP acceptance. The revised Source-control
+criterion is satisfied by the existing France Travail and shared maintenance
+proofs; Ticket 36 is resolved. La bonne alternance remains clearly
 reported as unavailable for production collection; approved stored-data maintenance
 is independent of France Travail. The [local runbook](local-operations.md) describes
 the controls, commit boundaries, retention, recovery and remaining Source dependency.
 
-The owner confirmed yesterday-only Reset and explicitly chose
-to leave Ticket 36 open until Ticket 28 is implemented. The earlier response that
-Tickets 34–35 were not yet checked is superseded by the validation above. No additional LBA
+The owner confirmed yesterday-only Reset. The earlier decision to keep Ticket 36
+open until Ticket 28 is implemented is superseded by the 2026-10-19 deferral above.
+The earlier response that Tickets 34–35 were not yet checked is superseded by
+their validation above. No additional LBA
 production integration or domain approval is implied by this work.
 
 ## Owner policy override
