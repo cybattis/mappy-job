@@ -118,6 +118,12 @@ const all = (
   response: Awaited<ReturnType<ReturnType<typeof createSearch>["search"]>>,
 ) => Object.values(response.sections).flatMap((section) => section.items);
 describe("real read-only search projection", () => {
+  it("keeps maximum-length Unicode Source identities representable with the covering index", async () => {
+    const listing = await seed();
+    const sourceListingId = Array.from({ length: 512 }, (_, n) => String.fromCodePoint(0x1f300 + n)).join("");
+    await db.updateTable("job_listing").set({ source_listing_id: sourceListingId }).where("id", "=", listing.id).execute();
+    expect(all(await search().search({ sources: ["fixture"] })).map(row => row.listingId)).toEqual([listing.id]);
+  });
   it("invalidates repeated searches on mutations and wall-clock expiry without exposing mutable cached results", async () => {
     const listing = await seed();
     const service = search();

@@ -2,6 +2,7 @@ import { performance } from "node:perf_hooks";
 import { sql, type Transaction } from "kysely";
 import type { DatabaseSchema } from "../../server/database.js";
 import type { SearchResponse } from "./types.js";
+import { catalogDestinationShape } from "../catalog/read-catalog.js";
 
 // Changes to every input table advance search_projection_state.generation.
 // Time passing also changes visibility, so a generation alone is insufficient.
@@ -23,8 +24,11 @@ export const createSearchCache = () => {
               case when last_observed_at+case when source_key='la-bonne-alternance' then interval '36 hours' else interval '24 hours' end>now()
                 then last_observed_at+case when source_key='la-bonne-alternance' then interval '36 hours' else interval '24 hours' end end,
               case when expires_at>now() then expires_at end)) as transition from job_listing
+              where lifecycle='available' and suppression_reason is null
+                and source_key in ('fixture','france-travail','la-bonne-alternance')
             union all select min(least(case when last_checked_at>now() then last_checked_at end,
               case when last_checked_at+interval '24 hours'>now() then last_checked_at+interval '24 hours' end)) from application_destination
+              where check_status='valid' and suppressed_at is null and ${catalogDestinationShape("application_destination")}
             union all select min(created_at) from local_override where cleared_at is null and created_at>now()
             union all select min(least(
               case when last_complete_at>now() then last_complete_at end,

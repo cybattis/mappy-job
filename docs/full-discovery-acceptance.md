@@ -94,8 +94,24 @@ withdrawals or advance nationwide reconciliation.
 The current 1,000-row benchmark smoke passed all HTTP, clock/cache, ingestion
 replay, restart, compiled-startup and real-restore checks, with 2,000 rows restored
 after the additional 1,000-row ingestion exercise. It is a harness proof, not the
-required 500k result. The full-size run and native browser-zoom/final owner
-acceptance remain pending.
+required 500k result. The first full-size run completed the write/recovery gates
+but failed source-only HTTP search at the five-second statement deadline; it is
+not accepted as a passing benchmark. Its 501,000 rows and 476,000 opportunities
+loaded in 549.1 seconds, including a separate 29.4-second ingestion/replay phase;
+projection rebuild took 481.1 seconds, compiled startup 427 ms and actual restore
+78.5 seconds. Database size grew from 2.146 GB to 2.820 GB and peak application RSS
+was 1.945 GB. The 240.3 MB backup restored all 501,000 authored listings.
+
+The failed baseline report is retained at
+`.scratch/france-job-map/37-benchmarks/2026-10-19T14-44-11.010Z/report.json`.
+Schema 13 adds narrow covering indexes and limits publisher-evidence lookups to
+multi-member groups. Current-state acceptance still requires the corrected
+full-size search proof, native browser zoom and final owner signoff. The owner’s
+local DB port is now bound to `127.0.0.1:5432`; the app remains on
+`127.0.0.1:3081`.
+
+The indexes follow PostgreSQL's
+[index-only scan and covering-index rules](https://www.postgresql.org/docs/16/indexes-index-only-scans.html).
 
 ## Evidence to collect
 

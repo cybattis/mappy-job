@@ -44,6 +44,8 @@ actual IGN outage, fifty geography samples and fifty separate Possible Duplicate
 pairs. Empty broad/remote results are disclosed rather than invented.
 
 The isolated benchmark smoke passes real ingestion/replay and restores all
-2,000 authored rows. The fresh 500k run is in progress; no full-size performance
-acceptance is claimed yet. Native 200% browser zoom and final owner signoff remain
+2,000 authored rows. The first 500k run passed load, ingestion, rebuild, startup,
+storage/memory and actual restore, but source-only queries returned HTTP 503 at
+the five-second deadline. Native covering-index tuning is in progress; no
+full-size performance acceptance is claimed yet. Native 200% browser zoom and final owner signoff remain
 pending. Keep incomplete checklist items unchecked until their full proof exists.

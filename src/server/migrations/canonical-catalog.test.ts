@@ -4,16 +4,16 @@ import { expect, expectTypeOf, it, vi } from "vitest";
 import { createDatabase, type DatabaseSchema } from "../database.js";
 import { up, down } from "./002-canonical-catalog.js";
 import { up as stagingUp } from "./003-source-staging.js";
-import { up as searchSourceTextUp } from "./012-search-source-text.js";
+import { up as searchCoveringIndexesUp } from "./013-search-covering-indexes.js";
 import { AppMigrationProvider } from "./provider.js";
 import { currentSchemaMigration, currentSchemaVersion } from "./version.js";
 
 it("registers ordered migrations with bounded search maintenance as current supported schema", async () => {
   const migrations = await new AppMigrationProvider().getMigrations();
-  expect(Object.keys(migrations)).toEqual(["001_runtime_foundation", "002_canonical_catalog", "003_source_staging", "004_france_travail_destinations", "005_source_operation_state", "006_geography_reference", "007_search_projection", "008_destination_health", "009_private_corrections", "010_destination_cooldown", "011_search_maintenance", "012_search_source_text"]);
+  expect(Object.keys(migrations)).toEqual(["001_runtime_foundation", "002_canonical_catalog", "003_source_staging", "004_france_travail_destinations", "005_source_operation_state", "006_geography_reference", "007_search_projection", "008_destination_health", "009_private_corrections", "010_destination_cooldown", "011_search_maintenance", "012_search_source_text", "013_search_covering_indexes"]);
   expect(migrations["002_canonical_catalog"]?.up).toBe(up);
-  expect(migrations[currentSchemaMigration]?.up).toBe(searchSourceTextUp);
-  expect(currentSchemaVersion).toBe(12);
+  expect(migrations[currentSchemaMigration]?.up).toBe(searchCoveringIndexesUp);
+  expect(currentSchemaVersion).toBe(13);
   await expect(down()).rejects.toThrow("Forward-only migrations cannot be rolled back");
 });
 

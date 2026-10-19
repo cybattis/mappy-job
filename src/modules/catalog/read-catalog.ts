@@ -89,31 +89,35 @@ export async function readCatalogPublicationScope(database: Transaction<Database
 }
 type PublicationScope = Awaited<ReturnType<typeof readCatalogPublicationScope>>;
 const isPublicationScope = (value: readonly string[] | PublicationScope): value is PublicationScope => publicationScope in value;
+export const catalogDestinationShape = (alias: string) => {
+  const domain = sql.ref(`${alias}.domain`), url = sql.ref(`${alias}.url`);
+  return sql<boolean>`${domain} ~ '^[a-z0-9.-]+$' and ${domain} like '%.%'
+    and octet_length(${domain}) <= 253 and octet_length(${url}) <= 2048
+    and ${url} like 'https://' || ${domain} || '/%'
+    and ${url} !~ '[[:space:]\\\\@?#]'
+    and ${url} !~* '(^|/)(\\.|%2e){1,2}(/|$)'`;
+};
 export const catalogVisibleListing = (input: readonly string[] | PublicationScope) => {
   const snapshot = isPublicationScope(input);
   const sourceKeys = snapshot ? input.keys : input;
   return sql<boolean>`
   ${listingFactsVisible(sourceKeys)} and j.source_key = any(${sourceKeys}::text[])
+  and j.source_key in ('fixture','france-travail','la-bonne-alternance')
   ${snapshot ? sql`` : sql`and j.source_key in (select s.source_key from source_registry s join source_sync_state sync on sync.source_key=s.source_key
     where ${sourceVisibility})`}
   and exists (select 1 from application_destination destination
     where destination.job_listing_id = j.id and destination.check_status = 'valid' and destination.suppressed_at is null
       and destination.last_checked_at > now() - interval '24 hours' and destination.last_checked_at <= now()
+      and ${catalogDestinationShape("destination")}
       and case when ${snapshot ? sql`(${sql.join(input.domains.length ? input.domains.map(source => sql`(j.source_key=${source.key} and destination.domain=any(${source.values}::text[]))`) : [sql`false`], sql` or `)})`
         : sql`destination.domain = any(string_to_array(regexp_replace(s.permitted_domains, '[[:space:]]', '', 'g'), ','))`}
-      and destination.domain ~ '^[a-z0-9.-]+$'
-      and destination.domain like '%.%'
-      and destination.url like 'https://' || destination.domain || '/%'
-      and length(destination.url) <= 2048
-      and destination.url !~ '[[:space:]\\\\@?#]'
-      and destination.url !~* '(^|/)(\\.|%2e){1,2}(/|$)'
       and (j.source_key <> 'france-travail' or destination.url =
         'https://candidat.francetravail.fr/offres/recherche/detail/' || j.source_listing_id) then true else false end)`;
 };
 
 // Never return the raw stored URL: credentials, fragments, or query tokens may exist in bad rows.
 export const publicDestination = (raw: string, domain: string): string | null => {
-  if (raw.length > 2048 || /[\s\\\u0000-\u001f\u007f]/.test(raw) || raw.includes("@") || raw.includes("#")) return null;
+  if (raw.length > 2048 || domain.length > 253 || /[\s\\\u0000-\u001f\u007f]/.test(raw) || raw.includes("@") || raw.includes("#")) return null;
   try {
     const parsed = new URL(raw);
     if (parsed.protocol !== "https:" || parsed.port || parsed.username || parsed.password ||

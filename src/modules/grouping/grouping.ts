@@ -217,7 +217,9 @@ export async function reconcileGrouping(
       j.lifecycle,j.published_at,case when j.original_values is null then null else jsonb_build_object(
         'title',j.original_values->'title','employerName',j.original_values->'employerName',
         'contractCode',j.original_values->'contractCode','originalUrl',j.original_values->'originalUrl',
-        'location',j.original_values->'location') end as original_values,
+        'location',jsonb_build_object('communeCode',j.original_values #> '{location,communeCode}',
+          'latitude',j.original_values #> '{location,latitude}','longitude',j.original_values #> '{location,longitude}',
+          'precision',j.original_values #> '{location,precision}')) end as original_values,
       m.opportunity_id,o.created_at,o.earliest_published_at,o.suppressed,o.grouping_evidence,s.permitted_domains
     from job_listing j join opportunity_membership m on m.job_listing_id=j.id join employment_opportunity o on o.id=m.opportunity_id
       join source_registry s on s.source_key=j.source_key order by j.id`.execute(

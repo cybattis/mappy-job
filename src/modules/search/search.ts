@@ -300,7 +300,6 @@ export const createSearch = (
           -- A publisher name alone does not prove ownership of an arbitrary
           -- application domain. Only the maintained France Travail job URL
           -- contract currently supplies positive direct-publisher evidence.
-          j.upstream_publisher_name,j.upstream_listing_id,s.permitted_domains,
             (p.source_text_complete
             and j.published_at is not null and p.updated_at is not null) as complete_source_listing,
           case when p.work_location_mode='fully-remote' then 'remote'
@@ -308,8 +307,7 @@ export const createSearch = (
             coalesce(o.earliest_published_at,(select min(current.published_at) from job_listing current join opportunity_membership all_members
               on all_members.job_listing_id=current.id where all_members.opportunity_id=o.id and current.lifecycle='available'),'0001-01-01'::timestamptz) as recency
         from opportunity_membership m join employment_opportunity o on o.id=m.opportunity_id
-          join job_listing j on j.id=m.job_listing_id join source_registry s on s.source_key=j.source_key
-            join source_sync_state sync on sync.source_key=j.source_key join filtered_projection p on p.listing_id=j.id
+          join job_listing j on j.id=m.job_listing_id join filtered_projection p on p.listing_id=j.id
             left join preferred_locations loc on loc.job_listing_id=j.id
           where ${sql.join(clauses, sql` and `)}
       ), qualifying as (select * from matches where work_location_mode='fully-remote' or not ${!!anchor} or
@@ -318,14 +316,15 @@ export const createSearch = (
       ), chosen as (
         select *,
           row_number() over(partition by id order by
-            case when qualifying_members>1 then search_normalize(upstream_publisher_name)='france travail' and exists (
+            case when qualifying_members>1 then (select search_normalize(primary_evidence.upstream_publisher_name)='france travail' and exists (
               select 1 from application_destination direct where direct.job_listing_id=counted.listing_id
                 and direct.check_status='valid' and direct.suppressed_at is null and direct.last_checked_at>now()-interval '24 hours' and direct.last_checked_at<=now()
                 and direct.domain='candidat.francetravail.fr'
-                and direct.domain=any(regexp_split_to_array(counted.permitted_domains, '\\s*,\\s*'))
-                and counted.upstream_listing_id ~ '^[A-Za-z0-9]+$'
-                and direct.url='https://candidat.francetravail.fr/offres/recherche/detail/'||counted.upstream_listing_id
-            ) else false end desc nulls last,complete_source_listing desc,
+                and direct.domain=any(regexp_split_to_array(publisher.permitted_domains, '\\s*,\\s*'))
+                and primary_evidence.upstream_listing_id ~ '^[A-Za-z0-9]+$'
+                and direct.url='https://candidat.francetravail.fr/offres/recherche/detail/'||primary_evidence.upstream_listing_id
+            ) from job_listing primary_evidence join source_registry publisher on publisher.source_key=primary_evidence.source_key
+              where primary_evidence.id=counted.listing_id) else false end desc nulls last,complete_source_listing desc,
             updated_at desc nulls last,listing_id) as choice from counted
       ), cards as (select id,listing_id,published_at,updated_at,source_key,tier,location_id,
         precision,distance,qualifying_members,section,recency from chosen where choice=1)`;
