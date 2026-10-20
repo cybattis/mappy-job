@@ -1,6 +1,6 @@
 # MVP v2 progress
 
-## Full-discovery acceptance in progress (2026-10-19)
+## Full-discovery accepted for the MVP (2026-10-20)
 
 Ticket 37 now has owner-approved thresholds in
 [the acceptance report](full-discovery-acceptance.md). Deferred La bonne alternance
@@ -11,11 +11,20 @@ the existing text projection; lifecycle batches remain atomic and bounded.
 Status reads no longer rewrite the canonical catalog. Grouping reads only its
 identity facts and Possible Duplicates require a stated shared commune.
 
-The full owner gate passes 1,041 tests, four Chromium journeys, actual disposable
+The full owner gate passes 1,043 tests, four Chromium journeys, actual disposable
 restore/rollback, restart, retention and credential exclusion. Seven real guarded
 application exits, fifty geography samples, fifty distinct duplicate candidates
-and an actual basemap outage pass in the deployed app. The 500k benchmark and
-native zoom/final owner acceptance are still pending; Ticket 37 stays open.
+and an actual basemap outage pass in the deployed app. The owner reduced the
+required scale to 350,000 rows, accepted current performance for this MVP, asked
+to wrap up and confirmed actual 200% browser zoom. Ticket 37 is resolved.
+
+The current-code recheck on 501,000 authored rows passed all 77 HTTP requests,
+warm p95 2.724 ms, cold maximum 3,954.565 ms and kernel peak RSS 1.800 GB.
+Full maintenance/restore measurements and disclosed failed/cancelled runs are in
+the acceptance report. No further benchmark is required for this MVP. Both proof
+database containers are stopped; their data and evidence are preserved. Live
+synchronization is left running. The tested narrow-layout CSS fix is committed;
+deployment waits until active synchronization finishes.
 
 ## Trust controls and local recovery (2026-10-17)
 
@@ -67,9 +76,8 @@ production integration or domain approval is implied by this work.
 
 The owner extended the same deferral to Ticket 37 on 2026-10-19. Its current
 full-discovery acceptance uses France Travail and no longer requires Ticket 28
-or two production Sources. Ticket 37 remains open for its threshold agreement,
-five-search journey, 500k-row benchmark, accessibility and failure/recovery proofs
-with owner signoff; this scope change checks none of its five criteria.
+or two production Sources. That deferral alone checked none of its criteria;
+Ticket 37 was subsequently accepted under the 2026-10-20 owner decision above.
 
 ## Owner policy override
 

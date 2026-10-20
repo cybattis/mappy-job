@@ -58,7 +58,7 @@ passed every check and took 2.529 seconds with serial, separate connections vers
 measures destination checking only, not a complete synchronization.
 
 The most recent full `pnpm test:owner-journey` run passed typecheck, production
-build, 1,029 tests across 59 files, all four Chromium journeys, disposable Compose
+build, 1,043 tests across 59 files, all four Chromium journeys, disposable Compose
 startup/restart/private networking and credential exclusion. The CLI collection
 regression now verifies bounded same-page network retries without replaying the
 first page. See the [real search journey](docs/real-search-journey.md) and
@@ -79,7 +79,7 @@ usable. The owner explicitly confirmed all applicable real-data journeys and
 actual 200% browser zoom on 2026-10-16. Tickets 29–31 are resolved; all their
 acceptance criteria are checked with current evidence.
 
-Remaining implementation is tracked in issues 28 and 37. Issue 28 has
+Remaining implementation is tracked in deferred issue 28. Issue 28 has
 offline La bonne alternance groundwork; production synchronization is deferred
 by the owner and excluded from Tickets 36 and 37's current acceptance.
 Geography, real search/map interaction, ranking and grouping are verified in
@@ -87,21 +87,21 @@ issues 29–33. Trust controls, private corrections, System status and verified
 backup/recovery are implemented and deployed. Tickets 34–35 are resolved with
 explicit owner acceptance. Ticket 36 is resolved under the owner's revised scope;
 La bonne alternance production controls remain future Ticket 28 work.
-Full-discovery acceptance remains open for France Travail without requiring a
-second production Source. See the [local runbook](docs/local-operations.md).
+Ticket 37 is resolved: the owner accepted MVP performance at a revised 350,000-row
+scale, requested wrap-up and confirmed native 200% browser zoom on 2026-10-20.
+The current-code 501,000-row search recheck and final 1,043-test/four-browser
+owner gate are recorded in the [acceptance report](docs/full-discovery-acceptance.md). See the [local runbook](docs/local-operations.md).
 
 ## Remaining work
 
 <!-- backlog:start -->
-2 open issues; 9 unchecked acceptance criteria; 13 closed issues.
+1 open issues; 5 unchecked acceptance criteria; 14 closed issues.
 
 Counts reflect recorded acceptance, not a fresh implementation audit. Follow each issue link for all remaining criteria and verification gaps.
 
 ### In progress
 
-| Issue | Status | Unchecked / total | Dependencies |
-| --- | --- | --- | --- |
-| [37: Post-MVP real-discovery acceptance and performance](.scratch/france-job-map/issues/37-full-discovery-acceptance.md) | in-progress (post-MVP) | 4 / 5 | 25-26/France Travail, 29-36/real geography, search/map, ranking, grouping, lifecycle, trust, and operations. Ticket 28 is deferred and is not an acceptance dependency. |
+None.
 
 ### Pending
 
@@ -126,6 +126,7 @@ Counts reflect recorded acceptance, not a fresh implementation audit. Follow eac
 | [34: Listing availability and application-link safety](.scratch/france-job-map/issues/34-availability-and-application-links.md) | resolved | 0 / 5 | 24/Fixture Source through trustworthy catalog; 25/France Travail complete synchronization or 28/La bonne alternance Source synchronization for live exercise. Builds on the URL validator from issue 24. |
 | [35: Provenance, detail, and private local corrections](.scratch/france-job-map/issues/35-provenance-and-local-corrections.md) | resolved | 0 / 6 | 24/Fixture Source through trustworthy catalog, 33/Opportunity grouping and duplicate review, 34/Listing availability and application-link safety. |
 | [36: Local Source operations, backup restore, and recovery](.scratch/france-job-map/issues/36-local-operations-and-recovery.md) | resolved | 0 / 6 | 23/Local runtime foundation, 24/Fixture Source through trustworthy catalog; current live Source controls integrate 25 and 26. Ticket 28 is deferred and is not an acceptance dependency. |
+| [37: Post-MVP real-discovery acceptance and performance](.scratch/france-job-map/issues/37-full-discovery-acceptance.md) | resolved (owner-accepted MVP scope, 2026-10-20) | 0 / 5 | 25-26/France Travail, 29-36/real geography, search/map, ranking, grouping, lifecycle, trust, and operations. Ticket 28 is deferred and is not an acceptance dependency. |
 <!-- backlog:end -->
 
 ## Scope map
