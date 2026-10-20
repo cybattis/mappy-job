@@ -10,8 +10,8 @@
   gap: 12px;
   align-items: end;
   padding: 18px;
-  background: #faf9f4;
-  border: 1px solid #bdc2b3;
+  background: var(--surface);
+  border: 1px solid var(--border);
   position: relative;
   z-index: 2;
 }
@@ -33,9 +33,9 @@
   font: inherit;
   max-width: 100%;
   padding: 10px;
-  border: 1px solid #949f8e;
-  background: #fff;
-  color: #23322b;
+  border: 1px solid var(--control-border);
+  background: var(--input-bg);
+  color: var(--text);
   border-radius: 3px;
 }
 .search-bar button,
@@ -47,16 +47,16 @@
 .duplicate-review-trigger {
   font: inherit;
   padding: 10px 14px;
-  border: 1px solid #8d9b86;
-  background: #f8f7ef;
-  color: #23322b;
+  border: 1px solid var(--control-border);
+  background: var(--surface);
+  color: var(--text);
   border-radius: 3px;
   min-height: 42px;
 }
 .search-bar button[type="submit"],
 .search-sheet footer button:last-child {
-  background: #254836;
-  color: #fff;
+  background: var(--primary-bg);
+  color: var(--primary-fg);
 }
 .anchor-field {
   position: relative;
@@ -71,8 +71,8 @@
   list-style: none;
   padding: 4px;
   margin: 0;
-  background: white;
-  border: 1px solid #8d9b86;
+  background: var(--input-bg);
+  border: 1px solid var(--control-border);
   z-index: 5;
 }
 .anchor-options button {
@@ -95,7 +95,7 @@
 }
 .geo-status {
   font-size: 12px;
-  color: #5c655d;
+  color: var(--muted);
 }
 .real-search-layout {
   display: grid;
@@ -108,8 +108,8 @@
 }
 .result-section {
   padding: 20px;
-  background: #faf9f4;
-  border: 1px solid #bdc2b3;
+  background: var(--surface);
+  border: 1px solid var(--border);
   margin-bottom: 16px;
 }
 .result-section h2 {
@@ -128,7 +128,7 @@
   margin: 14px 0;
 }
 .real-card-list li {
-  border-top: 1px solid #d1d7ca;
+  border-top: 1px solid var(--border);
   padding: 10px 0;
 }
 .search-card {
@@ -152,8 +152,8 @@
   line-height: 1.45;
 }
 .selected-result {
-  box-shadow: inset 4px 0 #a3512d;
-  background: #edf1e6;
+  box-shadow: inset 4px 0 var(--accent);
+  background: var(--selection-bg);
 }
 .review-source {
   margin-left: 15px;
@@ -166,8 +166,8 @@
 }
 .real-map {
   position: relative;
-  border: 1px solid #bdc2b3;
-  background: #dce4d9;
+  border: 1px solid var(--border);
+  background: var(--map-bg);
 }
 .real-map .map-canvas {
   min-height: 520px;
@@ -183,17 +183,17 @@
 .search-cluster {
   width: 44px;
   height: 44px;
-  background: #254836;
+  background: var(--primary-bg);
   border: 2px solid white;
-  color: white;
+  color: var(--primary-fg);
   font: bold 15px sans-serif;
   border-radius: 50%;
-  box-shadow: 0 2px 8px #0005;
+  box-shadow: 0 2px 8px var(--shadow);
 }
 .search-area {
   width: 100%;
-  background: #254836;
-  color: white;
+  background: var(--primary-bg);
+  color: var(--primary-fg);
 }
 .real-map-column > p {
   font-size: 12px;
@@ -202,7 +202,7 @@
 .map-warning {
   position: relative;
   padding: 14px;
-  background: #fff4da;
+  background: var(--warning-bg);
   margin: 0;
 }
 .map-warning button {
@@ -211,7 +211,7 @@
 }
 .coincident-choices {
   padding: 12px;
-  background: #faf9f4;
+  background: var(--surface);
   max-height: 200px;
   overflow: auto;
 }
@@ -226,7 +226,7 @@
 .search-overlay {
   position: fixed;
   inset: 0;
-  background: #17231e80;
+  background: var(--overlay);
   z-index: 100;
   display: flex;
   justify-content: flex-end;
@@ -234,10 +234,10 @@
 .search-sheet {
   width: min(560px, 100%);
   height: 100%;
-  background: #faf9f4;
+  background: var(--surface);
   overflow: auto;
   padding: 24px;
-  box-shadow: -8px 0 35px #0003;
+  box-shadow: -8px 0 35px var(--shadow);
 }
 .search-sheet > header {
   display: flex;
@@ -246,12 +246,12 @@
   gap: 12px;
   position: sticky;
   top: -24px;
-  background: #faf9f4;
+  background: var(--surface);
   z-index: 1;
   padding: 12px 0;
 }
 .search-sheet fieldset {
-  border: 1px solid #bbc4b3;
+  border: 1px solid var(--border);
   padding: 16px;
   margin: 18px 0;
 }
@@ -279,11 +279,11 @@
   gap: 12px;
   position: sticky;
   bottom: -24px;
-  background: #faf9f4;
+  background: var(--surface);
   padding: 16px 0;
 }
 .search-sheet article {
-  border-top: 1px solid #bcc7b5;
+  border-top: 1px solid var(--border);
   padding: 16px 0;
   overflow-wrap: anywhere;
 }
@@ -296,7 +296,7 @@
 }
 .source-differences {
   padding: 12px;
-  background: #edf1e6;
+  background: var(--selection-bg);
   line-height: 1.5;
 }
 .real-view-switch {
@@ -310,7 +310,7 @@
     display: flex;
     position: sticky;
     top: 0;
-    background: #ede9df;
+    background: var(--page-bg);
     z-index: 4;
     padding: 8px 0;
   }

@@ -5,6 +5,7 @@ import { LocalChangesPanel } from "./LocalChangesPanel.js";
 import { SystemPanel } from "./SystemPanel.js";
 import "./owner-controls.css";
 import { AboutData } from "./AboutData.js";
+import { ThemeToggle } from "./ThemeToggle.js";
 
 type Page = "catalog" | "france-travail" | "local-changes" | "about" | "system";
 const currentPage = (): Page => {
@@ -59,7 +60,10 @@ export const App: React.FC = () => {
         <button type="button" aria-pressed={view === "local-changes"} onClick={() => navigate("local-changes")}>Local changes</button>
         <button type="button" aria-pressed={view === "about"} onClick={() => navigate("about")}>About the data</button>
         <button type="button" aria-pressed={view === "system"} onClick={() => navigate("system")}>System status</button>
-        {view !== "system" && <SystemPanel mode="banner" />}
+        <div className="nav-utilities">
+          <ThemeToggle />
+          {view !== "system" && <SystemPanel mode="banner" />}
+        </div>
       </nav>
       <SourceStatusPanel
         mode={

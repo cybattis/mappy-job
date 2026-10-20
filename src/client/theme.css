@@ -1,0 +1,36 @@
+:root {
+  color-scheme: light dark;
+  --page-bg: light-dark(#ede9df, #101813);
+  --page-glow: light-dark(#f9f7ee, #1c3023);
+  --surface: light-dark(#faf9f4, #19241d);
+  --input-bg: light-dark(#fffdf7, #111b15);
+  --text: light-dark(#23322b, #e4ede5);
+  --muted: light-dark(#5c655d, #afc0b0);
+  --subtle: light-dark(#697269, #a2b4a5);
+  --border: light-dark(#bdc2b3, #435447);
+  --control-border: light-dark(#949f8e, #627563);
+  --accent: light-dark(#a3512d, #e9aa79);
+  --focus: light-dark(#cc6c39, #fac18a);
+  --primary-bg: light-dark(#254836, #b6d6bb);
+  --primary-fg: light-dark(#fffdf7, #14291a);
+  --selection-bg: light-dark(#edf1e6, #2a3d2d);
+  --map-bg: light-dark(#dce4d9, #18291e);
+  --warning-bg: light-dark(#fff4da, #3b2c1d);
+  --overlay: light-dark(#17231e80, #050a07b3);
+  --shadow: light-dark(#0003, #0008);
+  --healthy: light-dark(#326044, #9acb9f);
+  --updating: light-dark(#416c83, #9cc8e0);
+  accent-color: var(--primary-bg);
+}
+:root[data-theme="light"] { color-scheme: light; }
+:root[data-theme="dark"] { color-scheme: dark; }
+::placeholder { color: var(--muted); opacity: 1; }
+.nav-utilities { display: flex; align-items: center; gap: 8px; margin-inline-start: auto; max-inline-size: 100%; }
+.source-nav .theme-toggle { display: grid; place-items: center; flex: 0 0 42px; min-height: 42px; padding: 9px; }
+.theme-toggle svg { width: 20px; height: 20px; }
+:root .maplibregl-ctrl-group { background: var(--surface); }
+:root .maplibregl-ctrl-group button + button { border-color: var(--border); }
+:root[data-theme="dark"] .maplibregl-ctrl-icon { filter: invert(.9); }
+@media (prefers-color-scheme: dark) {
+  :root:not([data-theme="light"]) .maplibregl-ctrl-icon { filter: invert(.9); }
+}

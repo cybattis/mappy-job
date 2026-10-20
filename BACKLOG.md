@@ -20,7 +20,8 @@ Job catalog is the home page. Sample atlas and Offline fixture preview are remov
 from navigation. A compact status badge opens System status, which holds detailed
 Source warnings, lifecycle counts and location-resolution status. Map navigation
 is bounded around France, switching to a supported overseas region when its
-listing is selected.
+listing is selected. The moon button switches between light and dark themes;
+the browser remembers the choice and otherwise follows system appearance.
 
 The first post-MVP slice, issues 23–27, is complete: local runtime, trustworthy
 catalog, France Travail complete and incremental synchronization, lifecycle

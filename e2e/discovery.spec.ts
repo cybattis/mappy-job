@@ -578,3 +578,45 @@ test("private corrections preserve Source facts, hide reversibly, and keep owner
   expect(await page.evaluate(()=>document.documentElement.scrollWidth<=window.innerWidth)).toBe(true);
   await expect(page.getByRole("button",{name:"Restore backup",exact:true})).toBeDisabled();
 });
+
+test("dark theme follows the system, preserves search drafts and persists across pages and reload", async ({ page }) => {
+  await page.emulateMedia({ colorScheme: "dark" });
+  await page.goto(`${address}/#catalog`);
+  const theme = page.getByRole("button", { name: "Dark theme", exact: true });
+  await expect(theme).toHaveAttribute("aria-pressed", "true");
+  await expect(page.locator("html")).toHaveCSS("color-scheme", "dark");
+  await expect(page.locator(".search-bar")).toHaveCSS("background-color", "rgb(25, 36, 29)");
+  await expect(page.locator(".maplibregl-ctrl-group")).toHaveCSS("background-color", "rgb(25, 36, 29)");
+  await page.getByLabel("Role, employer or keywords").fill("ingenieur");
+  await theme.focus();
+  await page.keyboard.press("Space");
+  await expect(theme).toHaveAttribute("aria-pressed", "false");
+  await expect(page.getByLabel("Role, employer or keywords")).toHaveValue("ingenieur");
+  await page.keyboard.press("Space");
+  await page.emulateMedia({ colorScheme: "light" });
+  await page.reload();
+  await expect(theme).toHaveAttribute("aria-pressed", "true");
+  await expect(page.locator("html")).toHaveCSS("color-scheme", "dark");
+  await page.getByRole("button", { name: "Filters (0)", exact: true }).click();
+  const sheet = page.getByRole("dialog");
+  await expect(sheet).toHaveCSS("background-color", "rgb(25, 36, 29)");
+  const contrast = await sheet.evaluate(element => {
+    const style = getComputedStyle(element);
+    const luminance = (color: string) => {
+      const channels = color.match(/[\d.]+/g)!.slice(0, 3).map(Number).map(value => {
+        const channel = value / 255;
+        return channel <= 0.04045 ? channel / 12.92 : ((channel + 0.055) / 1.055) ** 2.4;
+      });
+      return channels[0] * 0.2126 + channels[1] * 0.7152 + channels[2] * 0.0722;
+    };
+    const foreground = luminance(style.color), background = luminance(style.backgroundColor);
+    return (Math.max(foreground, background) + 0.05) / (Math.min(foreground, background) + 0.05);
+  });
+  expect(contrast).toBeGreaterThanOrEqual(4.5);
+  await page.keyboard.press("Escape");
+  await page.getByRole("button", { name: "System status", exact: true }).click();
+  await expect(page.locator("html")).toHaveCSS("color-scheme", "dark");
+  await expect(page.locator(".owner-controls button").first()).toHaveCSS("background-color", "rgb(25, 36, 29)");
+  await page.setViewportSize({ width: 390, height: 844 });
+  expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth + 1)).toBe(true);
+});

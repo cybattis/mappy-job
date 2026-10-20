@@ -1,5 +1,9 @@
 # Real search and geography journey
 
+The moon button switches between light and dark themes. The app follows your
+system appearance until you choose a theme, then remembers that choice in this
+browser. Theme changes preserve the current search and selected page.
+
 Open `http://127.0.0.1:3081/#catalog` after a committed Source import containing
 current listings with checked application links. Validated France Travail
 partial imports are searchable with an incomplete-coverage warning; they do not
