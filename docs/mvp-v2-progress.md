@@ -23,8 +23,9 @@ warm p95 2.724 ms, cold maximum 3,954.565 ms and kernel peak RSS 1.800 GB.
 Full maintenance/restore measurements and disclosed failed/cancelled runs are in
 the acceptance report. No further benchmark is required for this MVP. Both proof
 database containers are stopped; their data and evidence are preserved. Live
-synchronization is left running. The tested narrow-layout CSS fix is committed;
-deployment waits until active synchronization finishes.
+synchronization is left running. The tested narrow-layout CSS fix was deployed with the catalog UI update on
+2026-10-20. The later France map bounds update replaced frontend assets without
+restarting active synchronization.
 
 ## Trust controls and local recovery (2026-10-17)
 

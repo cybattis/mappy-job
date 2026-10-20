@@ -8,12 +8,15 @@ const state = vi.hoisted(() => ({
   markers: [] as HTMLElement[],
   centers: [] as unknown[],
   styles: [] as unknown[],
+  options: [] as Record<string, unknown>[],
+  bounds: [] as [number, number][][],
   center: { lat: 48.8566, lng: 2.3522 },
   fail: false,
 }));
 vi.mock("maplibre-gl", () => ({
   Map: class {
-    constructor() {
+    constructor(options: Record<string, unknown>) {
+      state.options.push(options);
       if (state.fail) throw new Error("No WebGL");
     }
     addControl() {}
@@ -36,6 +39,9 @@ vi.mock("maplibre-gl", () => ({
     }
     jumpTo(value: unknown) {
       state.centers.push(value);
+    }
+    setMaxBounds(value: [number, number][]) {
+      state.bounds.push(value);
     }
     setStyle(value: unknown) {
       state.styles.push(value);
@@ -208,6 +214,8 @@ async function search() {
   );
 }
 beforeEach(() => {
+  state.options = [];
+  state.bounds = [];
   state.handlers = {};
   state.markers = [];
   state.centers = [];
@@ -234,7 +242,8 @@ it("requires explicit search and renders Source/check ages, precise grouping and
   vi.stubGlobal("fetch", fetch);
   await act(async () => root.render(<RealSearchPanel />));
   expect(fetch.mock.calls.some(([url]) => url === "/api/search")).toBe(false);
-  expect(element.textContent).toContain("2 pending · 1 failed");
+  expect(element.textContent).not.toContain("pending ·");
+  expect(fetch.mock.calls.some(([url]) => url === "/api/geography/status")).toBe(false);
   await search();
   expect(element.textContent).toContain(
     "2 listings · 2 Sources · 1 qualifying",
@@ -532,4 +541,37 @@ it("spaces 52 coincident marker buttons at least 44 pixels apart within a compac
     ys = offsets.map(([, y]) => y);
   expect(Math.max(...xs) - Math.min(...xs)).toBeLessThanOrEqual(350);
   expect(Math.max(...ys) - Math.min(...ys)).toBeLessThanOrEqual(350);
+});
+
+it("constrains the initial map to mainland France and Corsica without wrapped worlds", async () => {
+  vi.stubGlobal("fetch", mockApi());
+  await act(async () => root.render(<RealSearchPanel />));
+  expect(state.options[0].renderWorldCopies).toBe(false);
+  expect(state.options[0].minZoom).toBeGreaterThanOrEqual(5);
+  expect(state.options[0].maxBounds).toEqual([[-5.6, 41.2], [10, 51.6]]);
+});
+it.each([
+  { name: "Corsica", longitude: 8.74, latitude: 41.92 },
+  { name: "Guadeloupe", longitude: -61.53, latitude: 16.24 },
+  { name: "Martinique", longitude: -61.07, latitude: 14.61 },
+  { name: "French Guiana", longitude: -52.33, latitude: 4.94 },
+  { name: "Réunion", longitude: 55.45, latitude: -20.88 },
+  { name: "Mayotte", longitude: 45.23, latitude: -12.78 },
+])("keeps $name reachable with bounded navigation and no automatic search", async ({ longitude, latitude }) => {
+  const item = card();
+  item.location = { ...item.location!, longitude, latitude };
+  const fetch = mockApi(response([item]));
+  vi.stubGlobal("fetch", fetch);
+  await act(async () => root.render(<RealSearchPanel />));
+  await search();
+  await act(async () => element.querySelector<HTMLButtonElement>(".search-card")!.click());
+  const [[west, south], [east, north]] = state.bounds.at(-1)!;
+  expect(longitude).toBeGreaterThanOrEqual(west);
+  expect(longitude).toBeLessThanOrEqual(east);
+  expect(latitude).toBeGreaterThanOrEqual(south);
+  expect(latitude).toBeLessThanOrEqual(north);
+  expect(east - west).toBeLessThan(16);
+  expect(north - south).toBeLessThan(11);
+  expect(state.centers.at(-1)).toMatchObject({ center: [longitude, latitude] });
+  expect(fetch.mock.calls.filter(([url]) => url === "/api/search")).toHaveLength(1);
 });

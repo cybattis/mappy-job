@@ -7,6 +7,11 @@ claim complete reconciliation or refresh missing and rejected listings.
 The sample atlas remains explicitly synthetic. The real catalog starts empty:
 enter text, select an official commune/postal pair, or apply a category/filter,
 then select **Search**. Filters are drafts until **Apply filters** and **Search**.
+Map navigation stays within mainland France and Corsica by default. Selecting a
+mapped listing in Guadeloupe, Martinique, French Guiana, Réunion or Mayotte switches
+to that region’s navigation bounds. Zooming out does not open a world map. These
+viewport limits do not change listing coordinates or their stated precision.
+
 Changing the map viewport never changes the query. **Search this area** explicitly
 uses its center and retains the selected radius.
 

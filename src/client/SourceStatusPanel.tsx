@@ -3,7 +3,7 @@ import type { FranceTravailStatus } from "../modules/local-operations/france-tra
 import type { CoverageFailureDetails } from "../modules/source-ingestion/adapter.js";
 
 const date = (value: string | null) => value ?? "Not yet recorded";
-const healthMessage: Record<FranceTravailStatus["health"], string> = {
+export const healthMessage: Record<FranceTravailStatus["health"], string> = {
   healthy: "France Travail synchronization is healthy.",
   degraded: "France Travail nationwide coverage is incomplete. Individually current listings with checked application links remain searchable.",
   stale: "France Travail freshness deadline has passed. Stale listings are excluded from the catalog.",

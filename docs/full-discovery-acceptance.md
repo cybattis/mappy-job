@@ -172,5 +172,6 @@ Evidence retained under ignored `.scratch/france-job-map/`:
 The benchmark process has exited and both retained proof database containers
 are stopped. Their data and reports are preserved. The owner's live application,
 database and Source synchronization were left running. The narrow-layout CSS
-fix is committed and tested; its deployment is deferred to avoid interrupting
-an active live synchronization. La bonne alternance remains deferred to Ticket 28.
+fix was initially held to avoid interrupting an active synchronization. It was
+deployed with the catalog UI update on 2026-10-20; the subsequent map update
+replaced frontend assets without restarting the running synchronization. La bonne alternance remains deferred to Ticket 28.

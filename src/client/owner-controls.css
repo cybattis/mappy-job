@@ -26,7 +26,29 @@
 .owner-controls dd { margin: 0; min-width: 0; }
 .owner-controls dt { font-weight: 700; }
 .owner-controls li { margin-block: 12px; }
-.owner-status-banner { max-width: 1600px; margin: auto; padding-inline: clamp(18px, 3vw, 48px); }
+.catalog-status-pill {
+  display: inline-flex;
+  align-items: center;
+  align-self: center;
+  gap: 7px;
+  margin-inline-start: auto;
+  padding: 6px 10px;
+  max-inline-size: 100%;
+  box-sizing: border-box;
+  border: 1px solid #bdc2b3;
+  border-radius: 999px;
+  color: #46564b;
+  background: #faf9f4;
+  font-size: 12px;
+  line-height: 1.4;
+  text-decoration: none;
+}
+.catalog-status-pill:focus-visible { outline: 3px solid #a3512d; outline-offset: 3px; }
+.catalog-status-dot { flex: 0 0 7px; height: 7px; border-radius: 50%; background: #697269; }
+.catalog-status-healthy .catalog-status-dot { background: #326044; }
+.catalog-status-attention .catalog-status-dot,
+.catalog-status-unavailable .catalog-status-dot { background: #a3512d; }
+.catalog-status-updating .catalog-status-dot { background: #416c83; }
 .owner-data { max-width: 80ch; line-height: 1.7; overflow-wrap: anywhere; }
 @media (max-width: 600px) {
   .owner-controls dl { grid-template-columns: minmax(0, 1fr); }

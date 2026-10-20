@@ -3,363 +3,93 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import React, { act } from "react";
 import { createRoot, type Root } from "react-dom/client";
 
-const mapState = vi.hoisted(() => ({
-  elements: [] as HTMLElement[],
-  handlers: {} as Record<string, () => void>,
-  centers: [] as [number, number][],
-  failInit: false,
+vi.mock("./RealSearchPanel.js", () => ({
+  RealSearchPanel: () => <main><h1>Job catalog</h1><p>Search stored listings</p></main>,
 }));
-
 vi.mock("./SourceStatusPanel.js", () => ({
-  SourceStatusPanel: ({ mode }: { mode: string }) =>
-    mode === "page" ? (
-      <main aria-label="France Travail Source status">
-        <h1>France Travail Source status</h1>
-        <button type="button">Run now</button>
-      </main>
-    ) : mode === "banner" ? (
-      <aside aria-label="France Travail Source warning">Source warning</aside>
-    ) : null,
+  SourceStatusPanel: ({ mode }: { mode: string }) => mode === "page" ? (
+    <main><h1>France Travail Source status</h1><button>Run now</button></main>
+  ) : mode === "banner" ? <aside>Source warning</aside> : null,
 }));
-
-vi.mock("maplibre-gl", () => ({
-  Map: class {
-    constructor() {
-      if (mapState.failInit) throw new Error("WebGL unavailable");
-    }
-    addControl() {}
-    on(event: string, handler: () => void) {
-      mapState.handlers[event] = handler;
-    }
-    remove() {}
-    resize() {}
-    getZoom() {
-      return 5;
-    }
-    easeTo(options: { center: [number, number] }) {
-      mapState.centers.push(options.center);
-    }
-    jumpTo(options: { center: [number, number] }) {
-      mapState.centers.push(options.center);
-    }
-  },
-  Marker: class {
-    element: HTMLElement;
-    constructor(options: { element: HTMLElement }) {
-      this.element = options.element;
-      mapState.elements.push(this.element);
-    }
-    setLngLat() {
-      return this;
-    }
-    addTo() {
-      return this;
-    }
-    getElement() {
-      return this.element;
-    }
-    remove() {}
-  },
-  NavigationControl: class {},
+vi.mock("./SystemPanel.js", () => ({
+  SystemPanel: ({ mode }: { mode: string }) => mode === "page" ? (
+    <main><h1>System status</h1><p>Detailed Source health</p></main>
+  ) : <a className="catalog-status-pill" href="#system">Status · Needs attention</a>,
 }));
-
-(
-  globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }
-).IS_REACT_ACT_ENVIRONMENT = true;
+(globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
 import { App } from "./App.js";
 
-describe("sample map MVP", () => {
+describe("application pages", () => {
   let container: HTMLDivElement;
   let root: Root;
-
+  const navigate = async (name: string) => {
+    const button = [...container.querySelectorAll<HTMLButtonElement>(".source-nav button")]
+      .find((button) => button.textContent === name)!;
+    await act(async () => button.click());
+    expect(button.getAttribute("aria-pressed")).toBe("true");
+  };
   beforeEach(() => {
     window.history.replaceState(null, "", "/");
-    mapState.elements = [];
-    mapState.handlers = {};
-    mapState.centers = [];
-    mapState.failInit = false;
     container = document.createElement("div");
-    document.body.appendChild(container);
+    document.body.append(container);
     root = createRoot(container);
   });
-
   afterEach(async () => {
     await act(async () => root.unmount());
     container.remove();
-    vi.restoreAllMocks();
-    vi.unstubAllGlobals();
     window.history.replaceState(null, "", "/");
   });
 
-  it("shows labeled fictional jobs without fetching live listings or checking validity", async () => {
-    const fetchSpy = vi.spyOn(globalThis, "fetch");
+  it("opens Job catalog by default with one compact status link and no demo pages", async () => {
     await act(async () => root.render(<App />));
-    expect(container.querySelectorAll(".job-list li")).toHaveLength(5);
-    expect(container.textContent).toContain("SYNTHETIC DATA");
-    expect(container.textContent).toContain("NOT LIVE JOBS");
-    expect(
-      container.querySelector('[aria-label="France Travail Source status"]'),
-    ).toBeNull();
-    expect(container.textContent).not.toContain("Run now");
-    expect(container.querySelectorAll(".sample-label")).toHaveLength(5);
-    expect(fetchSpy).not.toHaveBeenCalled();
+    expect(container.querySelector("h1")?.textContent).toBe("Job catalog");
+    expect(container.querySelectorAll("main")).toHaveLength(1);
+    expect(container.textContent).not.toMatch(/Sample atlas|Offline fixture preview|Source warning|Detailed Source health/);
+    expect(container.querySelectorAll(".catalog-status-pill")).toHaveLength(1);
+    expect(container.querySelector(".catalog-status-pill")?.getAttribute("href")).toBe("#system");
   });
 
-  it("opens synchronization on its own page and restores navigation from the URL", async () => {
+  it.each(["#sample", "#fixture", "#unknown"])("opens catalog for removed or unknown URL %s", async (hash) => {
+    window.history.replaceState(null, "", hash);
     await act(async () => root.render(<App />));
-    const source =
-      container.querySelectorAll<HTMLButtonElement>(".source-nav button")[3];
-    await act(async () => source.click());
+    expect(container.querySelector("h1")?.textContent).toBe("Job catalog");
+    expect(container.textContent).not.toMatch(/SYNTHETIC DATA|Offline fixture preview/);
+  });
+
+  it("keeps synchronization on its own page and restores URL navigation", async () => {
+    await act(async () => root.render(<App />));
+    await navigate("France Travail synchronization");
     expect(window.location.hash).toBe("#france-travail");
-    expect(source.getAttribute("aria-pressed")).toBe("true");
-    expect(
-      container.querySelector('[aria-label="France Travail Source status"]'),
-    ).not.toBeNull();
-    expect(container.textContent).toContain("Run now");
-    expect(container.querySelector(".job-list")).toBeNull();
-    await act(async () =>
-      container
-        .querySelectorAll<HTMLButtonElement>(".source-nav button")[0]
-        .click(),
-    );
-    expect(window.location.hash).toBe("");
+    expect(container.querySelector("h1")?.textContent).toBe("France Travail Source status");
+    expect(container.querySelectorAll("main")).toHaveLength(1);
+    await navigate("Job catalog");
+    expect(window.location.hash).toBe("#catalog");
     expect(container.textContent).not.toContain("Run now");
     await act(async () => {
       window.history.replaceState(null, "", "#france-travail");
       window.dispatchEvent(new PopStateEvent("popstate"));
     });
-    expect(
-      container.querySelector('[aria-label="France Travail Source status"]'),
-    ).not.toBeNull();
+    expect(container.textContent).toContain("Run now");
+  });
+
+  it("opens status details from the badge URL and leaves operational detail off the catalog", async () => {
+    await act(async () => root.render(<App />));
+    const href = container.querySelector(".catalog-status-pill")!.getAttribute("href")!;
     await act(async () => {
-      window.history.replaceState(null, "", "#sample");
+      window.history.replaceState(null, "", href);
       window.dispatchEvent(new HashChangeEvent("hashchange"));
     });
-    expect(
-      container.querySelector('[aria-label="France Travail Source status"]'),
-    ).toBeNull();
-    expect(container.querySelector(".job-list")).not.toBeNull();
+    expect(container.querySelector("h1")?.textContent).toBe("System status");
+    expect(container.textContent).toContain("Detailed Source health");
+    expect(container.querySelector(".catalog-status-pill")).toBeNull();
+    await navigate("Job catalog");
+    expect(container.textContent).not.toContain("Detailed Source health");
   });
 
-  it("loads the dedicated synchronization page directly", async () => {
+  it("loads synchronization directly without rendering the catalog", async () => {
     window.history.replaceState(null, "", "#france-travail");
     await act(async () => root.render(<App />));
-    expect(container.querySelector("h1")?.textContent).toBe(
-      "France Travail Source status",
-    );
-    expect(container.querySelectorAll("main")).toHaveLength(1);
-    expect(container.querySelector(".map-canvas")).toBeNull();
-  });
-
-  it("synchronizes list selection and marker selection", async () => {
-    await act(async () => root.render(<App />));
-    const cards =
-      container.querySelectorAll<HTMLButtonElement>(".job-list button");
-    await act(async () => cards[2].click());
-    expect(cards[2].getAttribute("aria-pressed")).toBe("true");
-    expect(mapState.centers).toContainEqual([4.8357, 45.764]);
-    expect(mapState.elements[2].classList.contains("selected")).toBe(true);
-    await act(async () => mapState.elements[1].click());
-    expect(cards[1].getAttribute("aria-pressed")).toBe("true");
-    expect(document.activeElement).toBe(cards[1]);
-  });
-
-  it("switches between list and map without losing selection", async () => {
-    await act(async () => root.render(<App />));
-    const [list, map] = container.querySelectorAll<HTMLButtonElement>(
-      ".mobile-switch button",
-    );
-    await act(async () => map.click());
-    expect(map.getAttribute("aria-pressed")).toBe("true");
-    expect(
-      container
-        .querySelector(".jobs-panel")
-        ?.classList.contains("mobile-hidden"),
-    ).toBe(true);
-    await act(async () => list.click());
-    expect(list.getAttribute("aria-pressed")).toBe("true");
-    expect(
-      container.querySelector(".job-list button")?.getAttribute("aria-pressed"),
-    ).toBe("true");
-  });
-
-  it("returns to selected card after marker activation in narrow view", async () => {
-    vi.stubGlobal("matchMedia", () => ({ matches: true }));
-    vi.stubGlobal("requestAnimationFrame", () => 1);
-    await act(async () => root.render(<App />));
-    const map = container.querySelectorAll<HTMLButtonElement>(
-      ".mobile-switch button",
-    )[1];
-    await act(async () => map.click());
-    await act(async () => mapState.elements[3].click());
-    expect(
-      container
-        .querySelector(".jobs-panel")
-        ?.classList.contains("mobile-hidden"),
-    ).toBe(false);
-    expect(
-      container
-        .querySelectorAll(".job-list button")[3]
-        .getAttribute("aria-pressed"),
-    ).toBe("true");
-  });
-
-  it("keeps sample list usable when WebGL initialization fails", async () => {
-    mapState.failInit = true;
-    await act(async () => root.render(<App />));
-    expect(container.textContent).toContain("Map unavailable");
-    expect(container.querySelectorAll(".job-list button")).toHaveLength(5);
-  });
-
-  it("opens real search only on demand without an automatic France-wide listing", async () => {
-    const fetchMock = vi.fn(async (url: string) => ({
-      ok: true,
-      json: async () =>
-        url.endsWith("/status") ? { pending: 0, failed: 0 } : [],
-    }));
-    vi.stubGlobal("fetch", fetchMock);
-    await act(async () => root.render(<App />));
-    expect(fetchMock).not.toHaveBeenCalled();
-    await act(async () =>
-      container
-        .querySelectorAll<HTMLButtonElement>(".source-nav button")[1]
-        .click(),
-    );
-    expect(container.textContent).toContain(
-      "No unconstrained France-wide listing is loaded",
-    );
-    expect(
-      container.querySelector('[aria-label="France Travail Source warning"]'),
-    ).not.toBeNull();
-    expect(
-      fetchMock.mock.calls.every(
-        ([url]) =>
-          url !== "/api/search" && url !== "/api/opportunities?limit=20",
-      ),
-    ).toBe(true);
-    await act(async () =>
-      container
-        .querySelectorAll<HTMLButtonElement>(".source-nav button")[0]
-        .click(),
-    );
-    expect(container.querySelectorAll(".sample-label")).toHaveLength(5);
-  });
-
-  it("loads fixture preview only on demand and never renders Apply or links", async () => {
-    const fetchMock = vi.fn(async () => ({
-      ok: true,
-      json: async () => ({
-        items: [
-          {
-            id: "fixture-1",
-            source: {
-              key: "fixture",
-              name: "Offline fixture",
-              attribution: "Synthetic fixture",
-            },
-            title: "Synthetic engineer",
-            employerName: "Test workshop",
-            location: "Lyon",
-            publishedAt: "2026-01-01T00:00:00.000Z",
-            applicationDestination: { url: "https://secret.example/apply" },
-          },
-        ],
-      }),
-    }));
-    vi.stubGlobal("fetch", fetchMock);
-    await act(async () => root.render(<App />));
-    expect(fetchMock).not.toHaveBeenCalled();
-    const persistentStatus = container.querySelector(
-      '[aria-label="France Travail Source status"]',
-    );
-    await act(async () =>
-      container
-        .querySelectorAll<HTMLButtonElement>(".source-nav button")[2]
-        .click(),
-    );
-    expect(
-      container.querySelector('[aria-label="France Travail Source status"]'),
-    ).toBe(persistentStatus);
-    expect(fetchMock).toHaveBeenCalledWith(
-      "/api/fixture-preview",
-      expect.objectContaining({ credentials: "same-origin" }),
-    );
-    expect(container.textContent).toContain("Synthetic engineer");
-    expect(container.textContent).toContain("Not verified live jobs");
-    expect(
-      container.querySelectorAll(
-        ".fixture-list a, .fixture-list button, .catalog-apply",
-      ),
-    ).toHaveLength(0);
-    expect(container.innerHTML).not.toContain("secret.example");
-    await act(async () =>
-      container
-        .querySelectorAll<HTMLButtonElement>(".source-nav button")[0]
-        .click(),
-    );
-    expect(container.querySelectorAll(".sample-label")).toHaveLength(5);
-  });
-
-  it("keeps fixture failure isolated from sample and verified catalog", async () => {
-    const fetchMock = vi.fn(async (input: string) => {
-      if (input === "/api/fixture-preview")
-        return { ok: false, json: async () => ({}) };
-      return { ok: true, json: async () => ({ items: [], nextCursor: null }) };
-    });
-    vi.stubGlobal("fetch", fetchMock);
-    await act(async () => root.render(<App />));
-    await act(async () =>
-      container
-        .querySelectorAll<HTMLButtonElement>(".source-nav button")[2]
-        .click(),
-    );
-    expect(container.querySelector('[role="alert"]')?.textContent).toContain(
-      "Fixture preview unavailable",
-    );
-    await act(async () =>
-      container
-        .querySelectorAll<HTMLButtonElement>(".source-nav button")[1]
-        .click(),
-    );
-    expect(container.textContent).toContain(
-      "No unconstrained France-wide listing is loaded",
-    );
-    await act(async () =>
-      container
-        .querySelectorAll<HTMLButtonElement>(".source-nav button")[0]
-        .click(),
-    );
-    expect(container.querySelectorAll(".sample-label")).toHaveLength(5);
-  });
-
-  it("keeps catalog failure isolated from the sample atlas", async () => {
-    vi.stubGlobal(
-      "fetch",
-      vi.fn(async () => {
-        throw new Error("Connection unavailable");
-      }),
-    );
-    await act(async () => root.render(<App />));
-    await act(async () =>
-      container
-        .querySelectorAll<HTMLButtonElement>(".source-nav button")[1]
-        .click(),
-    );
-    await act(async () =>
-      container
-        .querySelector<HTMLFormElement>(".search-bar")
-        ?.dispatchEvent(
-          new Event("submit", { bubbles: true, cancelable: true }),
-        ),
-    );
-    expect(container.querySelector('[role="alert"]')?.textContent).toContain(
-      "Connection unavailable",
-    );
-    await act(async () =>
-      container
-        .querySelectorAll<HTMLButtonElement>(".source-nav button")[0]
-        .click(),
-    );
-    expect(container.querySelectorAll(".sample-label")).toHaveLength(5);
+    expect(container.querySelector("h1")?.textContent).toBe("France Travail Source status");
+    expect(container.textContent).not.toContain("Search stored listings");
   });
 });

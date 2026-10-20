@@ -2,6 +2,7 @@ import React, { useEffect, useState } from "react";
 import type { createSystemOperations } from "../modules/local-operations/system-operations.js";
 import type { MaintenanceAction } from "../modules/local-operations/operational-log.js";
 import { localJson } from "./local-json.js";
+import { healthMessage } from "./SourceStatusPanel.js";
 
 type Status = Awaited<
   ReturnType<ReturnType<typeof createSystemOperations>["status"]>
@@ -23,6 +24,8 @@ export const SystemPanel: React.FC<{ mode: "page" | "banner" }> = ({
   mode,
 }) => {
   const [status, setStatus] = useState<Status | null>(null);
+  const [geography, setGeography] = useState<{ pending: number; failed: number } | null>(null);
+  const [geographyError, setGeographyError] = useState(false);
   const [error, setError] = useState("");
   const [result, setResult] = useState("");
   const [busy, setBusy] = useState(false);
@@ -48,6 +51,33 @@ export const SystemPanel: React.FC<{ mode: "page" | "banner" }> = ({
       window.clearInterval(timer);
     };
   }, []);
+  useEffect(() => {
+    if (mode !== "page") return;
+    const abort = new AbortController();
+    const refresh = async () => {
+      try {
+        const value = await localJson<{ pending: number; failed: number }>(
+          "/api/geography/status", undefined, abort.signal,
+        );
+        if (!value || !Number.isSafeInteger(value.pending) || value.pending < 0 ||
+            !Number.isSafeInteger(value.failed) || value.failed < 0) {
+          throw new Error("Location resolution unavailable");
+        }
+        if (!abort.signal.aborted) {
+          setGeography(value);
+          setGeographyError(false);
+        }
+      } catch {
+        if (!abort.signal.aborted) setGeographyError(true);
+      }
+    };
+    void refresh();
+    const timer = window.setInterval(() => void refresh(), 30_000);
+    return () => {
+      abort.abort();
+      window.clearInterval(timer);
+    };
+  }, [mode]);
   async function action(
     action: MaintenanceAction,
     sourceKey?: "france-travail" | "la-bonne-alternance",
@@ -81,34 +111,25 @@ export const SystemPanel: React.FC<{ mode: "page" | "banner" }> = ({
   }
   const warnings =
     status?.sources.filter((source) => source.health !== "healthy") ?? [];
-  if (mode === "banner")
+  if (mode === "banner") {
+    const state = error ? "unavailable" : !status ? "checking" :
+      warnings.length || status.logWarning || status.backupWarning || status.disk.warning
+        ? "attention" : status.running ? "updating" : "healthy";
+    const labels = {
+      unavailable: "Unavailable", checking: "Checking", attention: "Needs attention",
+      updating: "Updating", healthy: "Up to date",
+    };
     return (
-      <aside className="owner-status-banner" aria-label="System degradation">
-        {error && (
-          <p role="status">
-            {error}. <a href="#system">Open System status</a>.
-          </p>
-        )}
-        {warnings.map((source) => (
-          <p key={source.sourceKey} role="status">
-            {source.sourceKey}: {source.health}. Source evidence may be
-            incomplete or unavailable. <a href="#system">System status</a>
-          </p>
-        ))}
-        {status?.logWarning && <p role="status">{status.logWarning}.</p>}
-        {status?.backupWarning && (
-          <p role="status">
-            {status.backupWarning}. <a href="#system">Review recovery</a>.
-          </p>
-        )}
-        {status?.disk.warning && (
-          <p role="status">
-            Local data exceeds the 10 GB soft warning.{" "}
-            <a href="#system">Review disk usage</a>.
-          </p>
-        )}
-      </aside>
+      <a
+        className={`catalog-status-pill catalog-status-${state}`}
+        href="#system"
+        aria-label={`Catalog status: ${labels[state]}. Open System status`}
+      >
+        <span className="catalog-status-dot" aria-hidden="true" />
+        <span>Status · {labels[state]}</span>
+      </a>
     );
+  }
   return (
     <main className="app-shell catalog-shell owner-controls">
       <h1>System status</h1>
@@ -131,6 +152,9 @@ export const SystemPanel: React.FC<{ mode: "page" | "banner" }> = ({
               <p>
                 Health: {source.health} · {source.running ? "Running" : "Idle"}
               </p>
+              {source.sourceKey === "france-travail" && (
+                <p>{Object.entries(healthMessage).find(([health]) => health === source.health)?.[1] ?? "Source health is unavailable."}</p>
+              )}
               <dl>
                 <dt>Last complete reconciliation</dt>
                 <dd>{source.lastCompleteAt ?? "Not recorded"}</dd>
@@ -239,6 +263,10 @@ export const SystemPanel: React.FC<{ mode: "page" | "banner" }> = ({
               </li>
             ))}
           </ul>
+          <h2>Location resolution</h2>
+          {geographyError ? <p role="status">Location resolution unavailable.</p> :
+            geography ? <p>{geography.pending} pending · {geography.failed} failed.
+              Unresolved locations stay broad.</p> : <p>Loading location resolution…</p>}
           <h2>Application host cooldowns</h2>
           {status.destinationCooldowns.length ? (
             <ul>

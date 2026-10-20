@@ -86,7 +86,7 @@ it("proves first-slice owner synchronization, safe inspection, lifecycle recover
     window.history.replaceState(null, "", "#france-travail");
     await act(async () => root.render(<App />));
     await wait(() => expect(container.querySelector(".source-status dl")).not.toBeNull());
-    await act(async () => container.querySelectorAll<HTMLButtonElement>(".source-nav button")[1].click());
+    await act(async () => [...container.querySelectorAll<HTMLButtonElement>(".source-nav button")].find(button => button.textContent === "Job catalog")!.click());
     await act(async () => {
       const input = container.querySelector<HTMLInputElement>('.search-bar input')!;
       Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value')!.set!.call(input, 'engineer');
@@ -200,7 +200,8 @@ it("proves first-slice owner synchronization, safe inspection, lifecycle recover
     const failedStatus = await json("/api/sources/france-travail/status");
     expect(failedStatus).toMatchObject({ health: "degraded", lastError: "FRANCE_TRAVAIL_NETWORK_FAILED" });
     expect(JSON.stringify(failedStatus)).not.toContain("PRIVATE_PROVIDER_BODY"); sourceException = false;
-    await remount(); expect(container.querySelector('[role="alert"]')?.textContent).toContain("nationwide coverage is incomplete");
+    await remount(); expect(container.querySelector(".catalog-status-pill")).not.toBeNull();
+    expect(container.textContent).not.toContain("nationwide coverage is incomplete");
 
     const removed = replay.records.splice(3, 1)[0];
     const limited = await run("owner-window-omission", "complete");
@@ -220,7 +221,8 @@ it("proves first-slice owner synchronization, safe inspection, lifecycle recover
     // The mounted status poll must invalidate the selected detail without a page reload.
     await act(async () => { await vi.advanceTimersByTimeAsync(30_000); });
     await wait(() => expect(document.querySelector(".catalog-apply")).toBeNull());
-    expect(container.querySelector('[role="alert"]')?.textContent).toContain("Stale listings are excluded");
+    expect(container.querySelector(".catalog-status-pill")).not.toBeNull();
+    expect(container.textContent).not.toContain("Stale listings are excluded");
     replay.records[0].dateActualisation = new Date().toISOString();
     const staleUpdate = await run("owner-stale-incremental", "incremental");
     expect(staleUpdate.committed).toBe(true);
@@ -230,14 +232,14 @@ it("proves first-slice owner synchronization, safe inspection, lifecycle recover
     // Partial recovery must not publish a missing gateway or an owner-hidden listing.
     replay.records[2].contact.courriel = "";
     await remount();
-    await act(async () => container.querySelectorAll<HTMLButtonElement>(".source-nav button")[3].click());
+    await act(async () => [...container.querySelectorAll<HTMLButtonElement>(".source-nav button")].find(button => button.textContent === "France Travail synchronization")!.click());
     expect(window.location.hash).toBe("#france-travail");
     expect(document.querySelector(".catalog-apply")).toBeNull();
     const runButton = container.querySelector<HTMLButtonElement>(".source-status button")!;
     await act(async () => runButton.click());
     await wait(() => expect(container.textContent).toContain("1 available · 1 stale · 0 withdrawn · 2 suppressed"));
     expect(container.textContent).toContain("Complete reconciliation deadline"); expect(container.textContent).toContain("Last synchronization run");
-    await act(async () => container.querySelectorAll<HTMLButtonElement>(".source-nav button")[1].click());
+    await act(async () => [...container.querySelectorAll<HTMLButtonElement>(".source-nav button")].find(button => button.textContent === "Job catalog")!.click());
     await act(async () => {
       const input = container.querySelector<HTMLInputElement>('.search-bar input')!;
       Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value')!.set!.call(input, 'engineer');

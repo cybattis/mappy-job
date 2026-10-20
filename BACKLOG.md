@@ -3,7 +3,8 @@
 This is the entry point for remaining post-MVP implementation work. Each linked
 issue owns its status, acceptance checklist, dependencies, and completion evidence.
 Resolved decision tickets 01–22 describe agreed rules; they do not prove that the
-implementation is complete. The synthetic map remains the MVP v1 journey.
+implementation is complete. The synthetic map was the MVP v1 journey; the current
+app opens Job catalog.
 
 Run `pnpm backlog` for the current view directly from issue files. Run
 `pnpm backlog:update` after changing a ticket to refresh this document, then
@@ -14,6 +15,12 @@ when every criterion passes. Partial code and historical comments are not closur
 `ready-for-agent` describes triage readiness; the listed dependencies still apply.
 
 ## Current implementation
+
+Job catalog is the home page. Sample atlas and Offline fixture preview are removed
+from navigation. A compact status badge opens System status, which holds detailed
+Source warnings, lifecycle counts and location-resolution status. Map navigation
+is bounded around France, switching to a supported overseas region when its
+listing is selected.
 
 The first post-MVP slice, issues 23–27, is complete: local runtime, trustworthy
 catalog, France Travail complete and incremental synchronization, lifecycle

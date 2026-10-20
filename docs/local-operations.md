@@ -7,9 +7,10 @@ and backup volumes. Do not use `down -v` for an application update.
 docker compose up -d --build
 ```
 
-Open `http://127.0.0.1:3081/#system`. The sample atlas and offline fixture remain
-usable without Source credentials. Missing credentials or explicit Source approval
-leave real collection unavailable; terms versions are informational. Credentials
+Open `http://127.0.0.1:3081/#system` for operational details. The app opens Job
+catalog by default; Sample atlas and Offline fixture preview are no longer UI
+pages. Missing credentials or explicit Source approval leave real collection
+unavailable; terms versions are informational. Credentials
 belong only in the backend environment or supported private `_FILE` mounts. Never
 paste them into a browser form, issue, log or command argument.
 
@@ -17,8 +18,8 @@ paste them into a browser form, issue, log or command argument.
 
 System status shows both Sources, current permission, permitted operations and
 domains, cadence, lifecycle counts, reconciliation deadlines, sanitized failures,
-backup evidence and local data size. A persistent banner links degraded Sources to
-this page. The 10 GB warning measures database, archive and operational-log bytes;
+backup evidence, location-resolution counts and local data size. A compact status
+badge links to this page; detailed warnings stay out of the catalog. The 10 GB warning measures database, archive and operational-log bytes;
 it is a soft warning, not a reason to delete live data automatically.
 
 France Travail currently collects **yesterday in Europe/Paris**. A complete bounded

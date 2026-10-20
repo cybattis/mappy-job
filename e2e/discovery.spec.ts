@@ -247,9 +247,9 @@ test.beforeEach(async ({ context }) => {
 });
 
 async function search(page: Page, text = "ingenieur") {
-  // Wait for the status banner before acting; a change in trust invalidates the mounted search.
+  // Wait for the status badge before acting; a change in trust invalidates the mounted search.
   await expect(
-    page.getByRole("complementary", { name: "France Travail Source warning" }),
+    page.getByRole("link", { name: /Catalog status:.*Open System status/ }),
   ).toBeVisible();
   await page.getByLabel("Role, employer or keywords").fill(text);
   await page.getByRole("button", { name: "Search", exact: true }).click();
@@ -265,6 +265,14 @@ test("desktop actual database search, honest Source precision, pagination, map s
   });
   const mapWorker = page.waitForEvent("worker");
   await page.goto(`${address}/#catalog`);
+  await expect(page.getByRole("button", { name: "Sample atlas", exact: true })).toHaveCount(0);
+  await expect(page.getByRole("button", { name: "Offline fixture preview", exact: true })).toHaveCount(0);
+  await expect(page.locator(".owner-status-banner")).toHaveCount(0);
+  await expect(page.getByLabel("France Travail Source warning")).toHaveCount(0);
+  await page.getByRole("link", { name: /Catalog status:.*Open System status/ }).click();
+  await expect(page.getByRole("heading", { name: "System status", exact: true })).toBeVisible();
+  await expect(page.getByRole("heading", { name: "Location resolution", exact: true })).toBeVisible();
+  await page.getByRole("button", { name: "Job catalog", exact: true }).click();
   expect(await (await mapWorker).evaluate(() => self.location.origin)).toBe(address);
   await expect(page.locator(".search-card")).toHaveCount(0);
   expect(searches).toBe(0);
@@ -358,6 +366,25 @@ test("desktop actual database search, honest Source precision, pagination, map s
   await page.getByRole("button", { name: /Search this area/ }).click();
   await expect(page.locator(".search-chips")).toContainText("Map center");
   await expect.poll(() => searches).toBe(beforePan + 1);
+
+  // Zooming out and dragging to the viewport edge cannot turn this into a world map.
+  await canvas.hover();
+  await page.mouse.wheel(0, 20_000);
+  for (let step = 0; step < 3; step++) {
+    await page.mouse.move(bounds.x + bounds.width / 2, bounds.y + bounds.height / 2);
+    await page.mouse.down();
+    await page.mouse.move(bounds.x + 5, bounds.y + 5, { steps: 8 });
+    await page.mouse.up();
+  }
+  await expect(page.getByRole("button", { name: /Search this area/ })).toBeVisible();
+  const boundedRequest = page.waitForRequest(request =>
+    request.method() === "POST" && new URL(request.url()).pathname === "/api/search");
+  await page.getByRole("button", { name: /Search this area/ }).click();
+  const boundedAnchor = (await boundedRequest).postDataJSON().anchor;
+  expect(boundedAnchor.longitude).toBeGreaterThanOrEqual(-5.6);
+  expect(boundedAnchor.longitude).toBeLessThanOrEqual(10);
+  expect(boundedAnchor.latitude).toBeGreaterThanOrEqual(41.2);
+  expect(boundedAnchor.latitude).toBeLessThanOrEqual(51.6);
 });
 
 test("390 px, keyboard focus, draft facets, tile failure and reasoned duplicate review", async ({

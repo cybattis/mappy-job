@@ -105,11 +105,7 @@ export const RealSearchPanel: React.FC = () => {
     [detailOpen, setDetailOpen] = useState(false),
     [detailError, setDetailError] = useState<string | null>(null),
     [detailRevision, setDetailRevision] = useState(0);
-  const [status, setStatus] = useState<{
-      pending: number;
-      failed: number;
-    } | null>(null),
-    [reviewOpen, setReviewOpen] = useState(false),
+  const [reviewOpen, setReviewOpen] = useState(false),
     [pairs, setPairs] = useState<PossibleDuplicate[]>([]),
     [pairCursor, setPairCursor] = useState<string | null>(null),
     [reason, setReason] = useState(""),
@@ -123,13 +119,6 @@ export const RealSearchPanel: React.FC = () => {
     const controller = new AbortController();
     api<Category[]>("/api/search/categories", {}, controller.signal)
       .then(setCategories)
-      .catch(() => {});
-    api<{ pending: number; failed: number }>(
-      "/api/geography/status",
-      {},
-      controller.signal,
-    )
-      .then(setStatus)
       .catch(() => {});
     return () => {
       controller.abort();
@@ -564,12 +553,6 @@ export const RealSearchPanel: React.FC = () => {
         <p>
           Map center: {query.anchor.latitude.toFixed(5)},{" "}
           {query.anchor.longitude.toFixed(5)} · {query.radiusKm ?? 10} km.
-        </p>
-      )}
-      {status && (
-        <p className="geo-status">
-          Location resolution: {status.pending} pending · {status.failed}{" "}
-          failed. Unresolved locations stay broad.
         </p>
       )}
       {error && (

@@ -62,18 +62,22 @@ it("renders a usable warning when System status is unavailable or malformed", as
     vi.fn(async () => ({ ok: true, json: async () => [] })),
   );
   await act(async () => root.render(<SystemPanel mode="banner" />));
-  expect(element.textContent).toContain("System status unavailable");
+  expect(element.textContent).toContain("Unavailable");
+  expect(element.querySelector("a")?.getAttribute("aria-label")).toContain("Catalog status: Unavailable");
+  expect(element.querySelector("[role=alert]")).toBeNull();
   expect(element.querySelector("a")?.getAttribute("href")).toBe("#system");
 });
 it("shows factual Source state and requires exact snapshot confirmation before enabling restore", async () => {
   vi.stubGlobal(
     "fetch",
-    vi.fn(async () => ({ ok: true, json: async () => status })),
+    vi.fn(async (url: string) => ({ ok: true, json: async () => url === "/api/geography/status" ? { pending: 7, failed: 2 } : status })),
   );
   await act(async () => root.render(<SystemPanel mode="page" />));
   expect(element.textContent).toContain("2 available");
   expect(element.textContent).toContain("FRANCE_TRAVAIL_INCOMPLETE");
   expect(element.textContent).toContain("informational");
+  expect(element.textContent).toContain("nationwide coverage is incomplete");
+  expect(element.textContent).toContain("7 pending · 2 failed");
   const restore = [...element.querySelectorAll("button")].find(
     (button) => button.textContent === "Restore backup",
   )!;
@@ -118,4 +122,35 @@ it("uses the local JSON action endpoint for dry run and reports a failed Source 
     }),
   );
   expect(element.textContent).toContain("Source run failed");
+});
+
+it("keeps warnings compact in the catalog and exposes details only on the System page", async () => {
+  const fetch = vi.fn(async (url: string) => ({ ok: true, json: async () =>
+    url === "/api/geography/status" ? { pending: 7, failed: 2 } : {
+      ...status, logWarning: "Operational log unavailable", backupWarning: "No verified backup",
+    },
+  }));
+  vi.stubGlobal("fetch", fetch);
+  await act(async () => root.render(<SystemPanel mode="banner" />));
+  expect(element.querySelectorAll("a")).toHaveLength(1);
+  expect(element.textContent).toBe("Status · Needs attention");
+  expect(element.textContent).not.toMatch(/FRANCE_TRAVAIL|available|backup|reconciliation/);
+  expect(element.querySelector("[role=alert]")).toBeNull();
+  expect(fetch.mock.calls.some(([url]) => url === "/api/geography/status")).toBe(false);
+  await act(async () => root.render(<SystemPanel mode="page" />));
+  expect(element.textContent).toContain("FRANCE_TRAVAIL_INCOMPLETE");
+  expect(element.textContent).toContain("Operational log unavailable");
+  expect(element.textContent).toContain("No verified backup");
+  expect(element.textContent).toContain("7 pending · 2 failed");
+});
+it.each([
+  { running: false, label: "Up to date" },
+  { running: true, label: "Updating" },
+])("reports healthy catalog state without a warning: $label", async ({ running, label }) => {
+  vi.stubGlobal("fetch", vi.fn(async () => ({ ok: true, json: async () => ({
+    ...status, running, sources: [{ ...status.sources[0], health: "healthy" }],
+  }) })));
+  await act(async () => root.render(<SystemPanel mode="banner" />));
+  expect(element.textContent).toBe(`Status · ${label}`);
+  expect(element.querySelector("a")?.getAttribute("href")).toBe("#system");
 });

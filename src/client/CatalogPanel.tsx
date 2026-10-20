@@ -185,7 +185,7 @@ export const CatalogPanel: React.FC = () => {
             <p role="status">
               {nextCursor
                 ? "No verified listings in this page. Load more to continue searching."
-                : "No verified listings available. Sample atlas remains open without Source credentials."}
+                : "No verified listings available. Review Source availability in System status."}
             </p>
           )}
           <ul className="job-list">

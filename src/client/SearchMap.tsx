@@ -11,6 +11,20 @@ import { clusterCards, fanOffset } from "./map-clusters.js";
 export const IGN_STYLE =
   "https://data.geopf.fr/annexes/ressources/vectorTiles/styles/PLAN.IGN/standard.json";
 export type SearchMapHandle = { focusCard: (id: string) => void };
+type NavigationBounds = [[number, number], [number, number]];
+// Viewport envelopes, not administrative borders or listing-location evidence.
+const mainlandBounds: NavigationBounds = [[-5.6, 41.2], [10, 51.6]];
+const overseasBounds: NavigationBounds[] = [
+  [[-61.9, 15.7], [-60.9, 16.6]], // Guadeloupe
+  [[-61.3, 14.3], [-60.7, 14.95]], // Martinique
+  [[-54.7, 2], [-51.5, 5.9]], // French Guiana
+  [[55.1, -21.5], [55.95, -20.8]], // Réunion
+  [[44.95, -13.1], [45.4, -12.5]], // Mayotte
+];
+const navigationBounds = (longitude: number, latitude: number) =>
+  overseasBounds.find(([[west, south], [east, north]]) =>
+    longitude >= west && longitude <= east && latitude >= south && latitude <= north,
+  ) ?? mainlandBounds;
 export const SearchMap = forwardRef<
   SearchMapHandle,
   {
@@ -46,6 +60,9 @@ export const SearchMap = forwardRef<
         style: IGN_STYLE,
         center: [2.35, 46.6],
         zoom: 5,
+        minZoom: 5,
+        maxBounds: mainlandBounds,
+        renderWorldCopies: false,
         attributionControl: false,
       });
     } catch {
@@ -93,6 +110,9 @@ export const SearchMap = forwardRef<
           location.longitude == null
         )
           return;
+        programmatic.current = true;
+        instance.setMaxBounds(navigationBounds(location.longitude, location.latitude));
+        // Changing bounds may itself emit moveend before the focus movement.
         programmatic.current = true;
         const options = {
           center: [location.longitude, location.latitude] as [number, number],
