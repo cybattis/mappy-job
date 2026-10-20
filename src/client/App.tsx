@@ -42,7 +42,7 @@ export const App: React.FC = () => {
   };
   return (
     <>
-      <nav className="source-nav" aria-label="Application pages">
+      <nav className={`source-nav${view === "catalog" ? " catalog-nav" : ""}`} aria-label="Application pages">
         <button
           type="button"
           aria-pressed={view === "catalog"}
@@ -61,8 +61,8 @@ export const App: React.FC = () => {
         <button type="button" aria-pressed={view === "about"} onClick={() => navigate("about")}>About the data</button>
         <button type="button" aria-pressed={view === "system"} onClick={() => navigate("system")}>System status</button>
         <div className="nav-utilities">
-          <ThemeToggle />
           {view !== "system" && <SystemPanel mode="banner" />}
+          <ThemeToggle />
         </div>
       </nav>
       <SourceStatusPanel
