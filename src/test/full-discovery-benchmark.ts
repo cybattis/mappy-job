@@ -51,6 +51,7 @@ const phase = async (name: string, action: () => Promise<unknown>) => {
   return ms;
 };
 let peakRssBytes = process.memoryUsage().rss;
+const maximumRssBytes = () => Math.max(peakRssBytes, process.memoryUsage().rss, process.resourceUsage().maxRSS * 1024);
 const sampler = setInterval(() => { peakRssBytes = Math.max(peakRssBytes, process.memoryUsage().rss); }, 200);
 sampler.unref();
 const isolated = await startIsolatedPostgis(undefined, { storageDirectory: directory });
@@ -276,7 +277,7 @@ try {
     allHttpRequestsSucceeded: samples.every(value => value.status === 200),
     warmP95: warmP95Ms <= 2_000, coldMaximum: coldMaxMs <= 5_000,
     canonicalLoad: loadMs <= 1_800_000, projectionRebuild: rebuildMs <= 1_800_000,
-    startup: startupMs <= 30_000, appMemory: Math.max(peakRssBytes, process.memoryUsage().rss) <= 2_000_000_000,
+    startup: startupMs <= 30_000, appMemory: maximumRssBytes() <= 2_000_000_000,
     databaseSize: Math.max(Number(databaseBeforeRebuild.bytes), Number(databaseAfterRebuild.bytes)) <= 20_000_000_000,
   };
   report.acceptance = { fullScale: rows === 500_000, checks };
@@ -286,7 +287,7 @@ try {
   report.failure = error instanceof Error ? { name: error.name, message: error.message } : { name: "Unknown failure" };
   process.exitCode = 1;
 } finally {
-  clearInterval(sampler); report.peakAppRssBytes = Math.max(peakRssBytes, process.memoryUsage().rss);
+  clearInterval(sampler); report.peakAppRssBytes = maximumRssBytes();
   report.samples = samples;
   try { await save(); }
   finally {

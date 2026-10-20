@@ -257,13 +257,20 @@ export async function reconcileGrouping(
     .execute();
   const byId = new Map(rows.map((row) => [row.id, row]));
   const parents = new Map(rows.map((row) => [row.id, row.id]));
-  const members = new Map(rows.map((row) => [row.id, new Set([row.id])]));
+  type ComponentValues = string | Set<string>;
+  const componentSize = (values: ComponentValues) => typeof values === "string" ? (values ? 1 : 0) : values.size;
+  const componentArray = (values: ComponentValues): string[] => typeof values === "string" ? (values ? [values] : []) : [...values];
+  const members = new Map<string, ComponentValues>();
+  for (const row of rows) members.set(row.id, row.id);
   const componentIdentities = new Map(
     rows.map((row) => [row.id, identities(row)]),
   );
-  const componentContracts = new Map(
-    rows.map((row) => [row.id, new Set(contract(row) ? [contract(row)] : [])]),
-  );
+  // Singleton components need no Set allocation. Promote on their first merge.
+  const componentContracts = new Map<string, ComponentValues>();
+  for (const row of rows) {
+    const value = contract(row);
+    componentContracts.set(row.id, value);
+  }
   const forbidden = new Map<string, Set<string>>();
   for (const override of overrides)
     if (override.kind === "keep-separate") {
@@ -298,21 +305,21 @@ export async function reconcileGrouping(
     if (a === b) return false;
     let small = members.get(a)!,
       large = members.get(b)!;
-    if (small.size > large.size) {
+    if (componentSize(small) > componentSize(large)) {
       [a, b] = [b, a];
       [small, large] = [large, small];
     }
-    for (const id of small)
+    for (const id of componentArray(small))
       for (const denied of forbidden.get(id) ?? [])
-        if (large.has(denied)) return false;
+        if (typeof large === "string" ? large === denied : large.has(denied)) return false;
     if (!manual) {
       const aContracts = componentContracts.get(a)!,
         bContracts = componentContracts.get(b)!;
       if (
         urlEvidence &&
-        aContracts.size &&
-        bContracts.size &&
-        new Set([...aContracts, ...bContracts]).size > 1
+        componentSize(aContracts) &&
+        componentSize(bContracts) &&
+        new Set([...componentArray(aContracts), ...componentArray(bContracts)]).size > 1
       )
         return false;
       for (const [name, ids] of componentIdentities.get(a)!) {
@@ -321,15 +328,21 @@ export async function reconcileGrouping(
       }
     }
     parents.set(a, b);
-    for (const id of small) large.add(id);
+    const mergedMembers = large instanceof Set ? large : new Set([large]);
+    for (const id of componentArray(small)) mergedMembers.add(id);
+    members.set(b, mergedMembers);
     members.delete(a);
     for (const [name, ids] of componentIdentities.get(a)!) {
       const known = componentIdentities.get(b)!.get(name) ?? new Set<string>();
       for (const id of ids) known.add(id);
       componentIdentities.get(b)!.set(name, known);
     }
-    for (const value of componentContracts.get(a)!)
-      componentContracts.get(b)!.add(value);
+    const previousContracts = componentContracts.get(b)!;
+    const mergedContracts = previousContracts instanceof Set ? previousContracts : new Set(componentArray(previousContracts));
+    for (const value of componentArray(componentContracts.get(a)!)) mergedContracts.add(value);
+    componentContracts.set(b, mergedContracts);
+    componentContracts.delete(a);
+    componentIdentities.delete(a);
     if (!manual) automaticMerges++;
     return true;
   };
@@ -441,7 +454,7 @@ export async function reconcileGrouping(
     }
   }
   const components = [...members.values()]
-    .map((set) => [...set].sort())
+    .map((values) => componentArray(values).sort())
     .sort((a, b) => a[0].localeCompare(b[0]));
   const old = new Map<string, Listing>();
   for (const row of rows) old.set(row.opportunity_id, row);
