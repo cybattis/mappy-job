@@ -9,3 +9,4 @@ test-results/
 playwright-report/
 .scratch/france-job-map/37-benchmarks/
 .scratch/france-job-map/37-live-reports/
+.idea
