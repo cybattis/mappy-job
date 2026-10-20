@@ -42,37 +42,43 @@ export const runMigrations = async (
   const db = createDatabase(dbUrl, { purpose: "maintenance" });
 
   try {
-    const result = await migrateDatabase({
-      hasDatabase: () => checkDatabaseHasTables(db),
-      getPendingMigrations: async () => {
-        const migrator = new Migrator({
-          db: db as unknown as Kysely<unknown>,
-          provider: new AppMigrationProvider(),
+    return await db.connection().execute(async (connection) => {
+      // Hold one session lock across the dump and migrations, before Kysely takes its own lock.
+      await sql`select pg_advisory_lock(1835102320, 23)`.execute(connection);
+      try {
+        return await migrateDatabase({
+          hasDatabase: () => checkDatabaseHasTables(connection),
+          getPendingMigrations: async () => {
+            const migrator = new Migrator({
+              db: connection as unknown as Kysely<unknown>,
+              provider: new AppMigrationProvider(),
+            });
+            const migrations = await migrator.getMigrations();
+            return migrations
+              .filter((migration) => !migration.executedAt)
+              .map((migration) => migration.name);
+          },
+          createBackup: () => backupOperations.create(dbUrl, resolvedBackupDir),
+          verifyBackup: (filePath) => backupOperations.verify(filePath),
+          finalizeBackup: async (filePath) => {
+            await pruneBackups(resolvedBackupDir, 7, filePath);
+          },
+          applyMigrations: async () => {
+            const migrator = new Migrator({
+              db: connection as unknown as Kysely<unknown>,
+              provider: new AppMigrationProvider(),
+            });
+            const { error, results } = await migrator.migrateToLatest();
+            if (error) {
+              throw error;
+            }
+            return results?.map((r) => r.migrationName) ?? [];
+          },
         });
-        const migrations = await migrator.getMigrations();
-        return migrations
-          .filter((migration) => !migration.executedAt)
-          .map((migration) => migration.name);
-      },
-      createBackup: () => backupOperations.create(dbUrl, resolvedBackupDir),
-      verifyBackup: (filePath) => backupOperations.verify(filePath),
-      finalizeBackup: async (filePath) => {
-        await pruneBackups(resolvedBackupDir, 7, filePath);
-      },
-      applyMigrations: async () => {
-        const migrator = new Migrator({
-          db: db as unknown as Kysely<unknown>,
-          provider: new AppMigrationProvider(),
-        });
-        const { error, results } = await migrator.migrateToLatest();
-        if (error) {
-          throw error;
-        }
-        return results?.map((r) => r.migrationName) ?? [];
-      },
+      } finally {
+        await sql`select pg_advisory_unlock(1835102320, 23)`.execute(connection);
+      }
     });
-
-    return result;
   } finally {
     await db.destroy();
   }
