@@ -1,29 +1,41 @@
+/* Dark palette inspired by https://www.radix-ui.com/. */
 :root {
   color-scheme: light dark;
-  --page-bg: light-dark(#ede9df, #101813);
-  --page-glow: light-dark(#f9f7ee, #1c3023);
-  --surface: light-dark(#faf9f4, #19241d);
-  --input-bg: light-dark(#fffdf7, #111b15);
-  --text: light-dark(#23322b, #e4ede5);
-  --muted: light-dark(#5c655d, #afc0b0);
-  --subtle: light-dark(#697269, #a2b4a5);
-  --border: light-dark(#bdc2b3, #435447);
-  --control-border: light-dark(#949f8e, #627563);
-  --accent: light-dark(#a3512d, #e9aa79);
-  --focus: light-dark(#cc6c39, #fac18a);
-  --primary-bg: light-dark(#254836, #b6d6bb);
-  --primary-fg: light-dark(#fffdf7, #14291a);
-  --selection-bg: light-dark(#edf1e6, #2a3d2d);
-  --map-bg: light-dark(#dce4d9, #18291e);
-  --warning-bg: light-dark(#fff4da, #3b2c1d);
-  --overlay: light-dark(#17231e80, #050a07b3);
+  --page-bg: light-dark(#ede9df, #111113);
+  --page-glow-secondary: light-dark(#ede9df00, #241c34);
+  --body-font: "Trebuchet MS", sans-serif;
+  --card-font: Georgia, serif;
+  --nav-weight: 700;
+  --page-glow: light-dark(#f9f7ee, #142433);
+  --surface: light-dark(#faf9f4, #212225);
+  --input-bg: light-dark(#fffdf7, #18191b);
+  --text: light-dark(#23322b, #edeef0);
+  --muted: light-dark(#5c655d, #b0b4ba);
+  --subtle: light-dark(#697269, #a7adb5);
+  --border: light-dark(#bdc2b3, #363a3f);
+  --control-border: light-dark(#949f8e, #646974);
+  --accent: light-dark(#a3512d, #9eb1ff);
+  --focus: light-dark(#cc6c39, #b1a9ff);
+  --primary-bg: light-dark(#254836, #3e63dd);
+  --primary-fg: light-dark(#fffdf7, #ffffff);
+  --selection-bg: light-dark(#edf1e6, #1f2d5c);
+  --map-bg: light-dark(#dce4d9, #18191b);
+  --warning-bg: light-dark(#fff4da, #30251c);
+  --overlay: light-dark(#17231e80, #08090cb3);
   --shadow: light-dark(#0003, #0008);
-  --healthy: light-dark(#326044, #9acb9f);
-  --updating: light-dark(#416c83, #9cc8e0);
+  --healthy: light-dark(#326044, #3dd68c);
+  --updating: light-dark(#416c83, #9eb1ff);
   accent-color: var(--primary-bg);
 }
 :root[data-theme="light"] { color-scheme: light; }
-:root[data-theme="dark"] { color-scheme: dark; }
+:root[data-theme="dark"] {
+  color-scheme: dark;
+  --body-font: -apple-system, BlinkMacSystemFont, "Segoe UI", Helvetica, Arial, sans-serif;
+  --card-font: var(--body-font);
+  --nav-weight: 500;
+  --control-radius: 6px;
+  --panel-radius: 8px;
+}
 ::placeholder { color: var(--muted); opacity: 1; }
 .nav-utilities { display: flex; align-items: center; gap: 8px; margin-inline-start: auto; max-inline-size: 100%; }
 .source-nav .theme-toggle { display: grid; place-items: center; flex: 0 0 42px; min-height: 42px; padding: 9px; }
@@ -32,5 +44,12 @@
 :root .maplibregl-ctrl-group button + button { border-color: var(--border); }
 :root[data-theme="dark"] .maplibregl-ctrl-icon { filter: invert(.9); }
 @media (prefers-color-scheme: dark) {
+  :root:not([data-theme="light"]) {
+    --body-font: -apple-system, BlinkMacSystemFont, "Segoe UI", Helvetica, Arial, sans-serif;
+    --card-font: var(--body-font);
+    --nav-weight: 500;
+    --control-radius: 6px;
+    --panel-radius: 8px;
+  }
   :root:not([data-theme="light"]) .maplibregl-ctrl-icon { filter: invert(.9); }
 }

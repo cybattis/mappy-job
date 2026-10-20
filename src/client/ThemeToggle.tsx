@@ -26,7 +26,7 @@ export const ThemeToggle: React.FC = () => {
   useEffect(() => {
     document.documentElement.dataset.theme = dark ? "dark" : "light";
     document.querySelector('meta[name="theme-color"]')?.setAttribute(
-      "content", dark ? "#101813" : "#ede9df",
+      "content", dark ? "#111113" : "#ede9df",
     );
   }, [dark]);
   const toggle = () => {

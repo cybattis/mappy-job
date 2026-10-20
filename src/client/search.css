@@ -5,6 +5,7 @@
   font-size: clamp(38px, 5vw, 72px);
 }
 .search-bar {
+  border-radius: var(--panel-radius, 0);
   display: flex;
   flex-wrap: wrap;
   gap: 12px;
@@ -36,7 +37,7 @@
   border: 1px solid var(--control-border);
   background: var(--input-bg);
   color: var(--text);
-  border-radius: 3px;
+  border-radius: var(--control-radius, 3px);
 }
 .search-bar button,
 .search-sheet button,
@@ -50,7 +51,7 @@
   border: 1px solid var(--control-border);
   background: var(--surface);
   color: var(--text);
-  border-radius: 3px;
+  border-radius: var(--control-radius, 3px);
   min-height: 42px;
 }
 .search-bar button[type="submit"],
@@ -107,6 +108,7 @@
   min-width: 0;
 }
 .result-section {
+  border-radius: var(--panel-radius, 0);
   padding: 20px;
   background: var(--surface);
   border: 1px solid var(--border);
@@ -144,8 +146,7 @@
 }
 .search-card strong {
   font:
-    23px Georgia,
-    serif;
+    23px var(--card-font);
 }
 .search-card small,
 .search-card span {
@@ -165,11 +166,13 @@
   min-width: 0;
 }
 .real-map {
+  border-radius: var(--panel-radius, 0);
   position: relative;
   border: 1px solid var(--border);
   background: var(--map-bg);
 }
 .real-map .map-canvas {
+  border-radius: var(--panel-radius, 0) var(--panel-radius, 0) 0 0;
   min-height: 520px;
   height: min(65vh, 720px);
 }
@@ -251,6 +254,7 @@
   padding: 12px 0;
 }
 .search-sheet fieldset {
+  border-radius: var(--panel-radius, 0);
   border: 1px solid var(--border);
   padding: 16px;
   margin: 18px 0;

@@ -585,8 +585,8 @@ test("dark theme follows the system, preserves search drafts and persists across
   const theme = page.getByRole("button", { name: "Dark theme", exact: true });
   await expect(theme).toHaveAttribute("aria-pressed", "true");
   await expect(page.locator("html")).toHaveCSS("color-scheme", "dark");
-  await expect(page.locator(".search-bar")).toHaveCSS("background-color", "rgb(25, 36, 29)");
-  await expect(page.locator(".maplibregl-ctrl-group")).toHaveCSS("background-color", "rgb(25, 36, 29)");
+  await expect(page.locator(".search-bar")).toHaveCSS("background-color", "rgb(33, 34, 37)");
+  await expect(page.locator(".maplibregl-ctrl-group")).toHaveCSS("background-color", "rgb(33, 34, 37)");
   await page.getByLabel("Role, employer or keywords").fill("ingenieur");
   await theme.focus();
   await page.keyboard.press("Space");
@@ -599,9 +599,8 @@ test("dark theme follows the system, preserves search drafts and persists across
   await expect(page.locator("html")).toHaveCSS("color-scheme", "dark");
   await page.getByRole("button", { name: "Filters (0)", exact: true }).click();
   const sheet = page.getByRole("dialog");
-  await expect(sheet).toHaveCSS("background-color", "rgb(25, 36, 29)");
-  const contrast = await sheet.evaluate(element => {
-    const style = getComputedStyle(element);
+  await expect(sheet).toHaveCSS("background-color", "rgb(33, 34, 37)");
+  const contrasts = await page.locator(".search-sheet, .search-bar button[type=submit], .catalog-status-pill").evaluateAll(elements => {
     const luminance = (color: string) => {
       const channels = color.match(/[\d.]+/g)!.slice(0, 3).map(Number).map(value => {
         const channel = value / 255;
@@ -609,14 +608,18 @@ test("dark theme follows the system, preserves search drafts and persists across
       });
       return channels[0] * 0.2126 + channels[1] * 0.7152 + channels[2] * 0.0722;
     };
-    const foreground = luminance(style.color), background = luminance(style.backgroundColor);
-    return (Math.max(foreground, background) + 0.05) / (Math.min(foreground, background) + 0.05);
+    return elements.map(element => {
+      const style = getComputedStyle(element);
+      const foreground = luminance(style.color), background = luminance(style.backgroundColor);
+      return (Math.max(foreground, background) + 0.05) / (Math.min(foreground, background) + 0.05);
+    });
   });
-  expect(contrast).toBeGreaterThanOrEqual(4.5);
+  expect(contrasts).toHaveLength(3);
+  contrasts.forEach(contrast => expect(contrast).toBeGreaterThanOrEqual(4.5));
   await page.keyboard.press("Escape");
   await page.getByRole("button", { name: "System status", exact: true }).click();
   await expect(page.locator("html")).toHaveCSS("color-scheme", "dark");
-  await expect(page.locator(".owner-controls button").first()).toHaveCSS("background-color", "rgb(25, 36, 29)");
+  await expect(page.locator(".owner-controls button").first()).toHaveCSS("background-color", "rgb(33, 34, 37)");
   await page.setViewportSize({ width: 390, height: 844 });
   expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth + 1)).toBe(true);
 });
