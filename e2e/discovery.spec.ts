@@ -587,10 +587,24 @@ test("dark theme follows the system, preserves search drafts and persists across
   await expect(page.locator("html")).toHaveCSS("color-scheme", "dark");
   await expect(page.locator(".search-bar")).toHaveCSS("background-color", "rgb(33, 34, 37)");
   await expect(page.locator(".maplibregl-ctrl-group")).toHaveCSS("background-color", "rgb(33, 34, 37)");
+  await expect(page.locator(".maplibregl-canvas")).toHaveCSS("filter", /invert/);
+  const statusBadge = page.getByRole("link", { name: /Catalog status:.*Open System status/ });
+  const menuGeometry = () => page.locator(".source-nav button").evaluateAll(buttons =>
+    buttons.map(button => {
+      const box = button.getBoundingClientRect();
+      return { x: box.x, y: box.y, width: box.width, height: box.height };
+    }));
+  const withStatus = await menuGeometry();
+  await statusBadge.evaluate(element => { element.style.display = "none"; });
+  expect(await menuGeometry()).toEqual(withStatus);
+  await page.locator(".catalog-status-pill").evaluate(element => { element.style.removeProperty("display"); });
+  await statusBadge.focus();
+  await expect(page.locator(".catalog-status-label")).toBeVisible();
   await page.getByLabel("Role, employer or keywords").fill("ingenieur");
   await theme.focus();
   await page.keyboard.press("Space");
   await expect(theme).toHaveAttribute("aria-pressed", "false");
+  await expect(page.locator(".maplibregl-canvas")).toHaveCSS("filter", "none");
   await expect(page.getByLabel("Role, employer or keywords")).toHaveValue("ingenieur");
   await page.keyboard.press("Space");
   await page.emulateMedia({ colorScheme: "light" });

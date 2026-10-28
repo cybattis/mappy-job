@@ -2,7 +2,10 @@
 
 The moon button switches between light and dark themes. The app follows your
 system appearance until you choose a theme, then remembers that choice in this
-browser. Theme changes preserve the current search and selected page.
+browser. Theme changes preserve the current search and selected page. The compact
+status dot uses a fixed slot beside the theme switch; hover or keyboard focus
+reveals its label. Dark mode also darkens the basemap canvas while keeping
+application markers, controls and attribution separate.
 
 Open `http://127.0.0.1:3081/#catalog` after a committed Source import containing
 current listings with checked application links. Validated France Travail

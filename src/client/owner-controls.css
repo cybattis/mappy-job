@@ -32,8 +32,12 @@
   align-items: center;
   align-self: center;
   gap: 7px;
-  margin-inline-start: auto;
-  padding: 6px 10px;
+  position: relative;
+  justify-content: center;
+  flex: 0 0 28px;
+  width: 28px;
+  height: 28px;
+  padding: 0;
   max-inline-size: 100%;
   box-sizing: border-box;
   border: 1px solid var(--border);
@@ -44,6 +48,23 @@
   line-height: 1.4;
   text-decoration: none;
 }
+.catalog-status-label {
+  position: absolute;
+  inset-block-start: calc(100% + 8px);
+  /* Align with the theme switch so the label also fits at 200% zoom. */
+  inset-inline-end: -50px;
+  width: max-content;
+  max-width: min(240px, calc(100vw - 32px));
+  padding: 8px 10px;
+  border: 1px solid var(--border);
+  border-radius: 6px;
+  background: var(--surface);
+  box-shadow: 0 4px 12px var(--shadow);
+  pointer-events: none;
+  visibility: hidden;
+  z-index: 10;
+}
+.catalog-status-pill:is(:hover, :focus-visible) .catalog-status-label { visibility: visible; }
 .catalog-status-pill:focus-visible { outline: 3px solid var(--accent); outline-offset: 3px; }
 .catalog-status-dot { flex: 0 0 7px; height: 7px; border-radius: 50%; background: var(--subtle); }
 .catalog-status-healthy .catalog-status-dot { background: var(--healthy); }

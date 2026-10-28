@@ -17,6 +17,7 @@
   --accent: light-dark(#a3512d, #9eb1ff);
   --focus: light-dark(#cc6c39, #b1a9ff);
   --primary-bg: light-dark(#254836, #3e63dd);
+  --pin-fg: light-dark(#fffdf7, #111113);
   --primary-fg: light-dark(#fffdf7, #ffffff);
   --selection-bg: light-dark(#edf1e6, #1f2d5c);
   --map-bg: light-dark(#dce4d9, #18191b);
@@ -33,12 +34,14 @@
   --body-font: -apple-system, BlinkMacSystemFont, "Segoe UI", Helvetica, Arial, sans-serif;
   --card-font: var(--body-font);
   --nav-weight: 500;
+  --map-filter: invert(.94) hue-rotate(180deg) saturate(.65) brightness(.85) contrast(.92);
   --control-radius: 6px;
   --panel-radius: 8px;
 }
 ::placeholder { color: var(--muted); opacity: 1; }
-.nav-utilities { display: flex; align-items: center; gap: 8px; margin-inline-start: auto; max-inline-size: 100%; }
-.source-nav .theme-toggle { display: grid; place-items: center; flex: 0 0 42px; min-height: 42px; padding: 9px; }
+.nav-utilities { display: flex; align-items: center; flex: 0 0 78px; width: 78px; gap: 8px; margin-inline-start: auto; max-inline-size: 100%; }
+.source-nav .theme-toggle { margin-inline-start: auto; display: grid; place-items: center; flex: 0 0 42px; min-height: 42px; padding: 9px; }
+.real-map .maplibregl-canvas { filter: var(--map-filter, none); }
 .theme-toggle svg { width: 20px; height: 20px; }
 :root .maplibregl-ctrl-group { background: var(--surface); }
 :root .maplibregl-ctrl-group button + button { border-color: var(--border); }
@@ -48,6 +51,7 @@
     --body-font: -apple-system, BlinkMacSystemFont, "Segoe UI", Helvetica, Arial, sans-serif;
     --card-font: var(--body-font);
     --nav-weight: 500;
+    --map-filter: invert(.94) hue-rotate(180deg) saturate(.65) brightness(.85) contrast(.92);
     --control-radius: 6px;
     --panel-radius: 8px;
   }

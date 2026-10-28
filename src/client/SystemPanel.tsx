@@ -126,7 +126,7 @@ export const SystemPanel: React.FC<{ mode: "page" | "banner" }> = ({
         aria-label={`Catalog status: ${labels[state]}. Open System status`}
       >
         <span className="catalog-status-dot" aria-hidden="true" />
-        <span>Status · {labels[state]}</span>
+        <span className="catalog-status-label">Status · {labels[state]}</span>
       </a>
     );
   }
